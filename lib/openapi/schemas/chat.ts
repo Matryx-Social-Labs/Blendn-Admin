@@ -68,7 +68,7 @@ const ReactionSchema = z.object({
 
 /** What a sponsored message's `metadata` says beyond its marker, on both room histories. */
 const SPONSORED_METADATA =
-  "A sponsored message (`sponsored_message_id`) also carries `sponsor_name`, its brand's name, when the brand has one (SCRUM-1072): absent otherwise, never empty. The content keeps its `📣 [Sponsored]` head."
+  "A sponsored message (`sponsored_message_id`) also carries `sponsor_name`, its brand's name, when the brand has one and it is the name the running creative was approved under (SCRUM-1072, SCRUM-1540): absent otherwise, never empty. The content keeps its `📣 [Sponsored]` head."
 
 export const ChatMessageSchema = z
   .object({

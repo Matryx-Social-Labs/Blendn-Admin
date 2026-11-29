@@ -52,7 +52,14 @@
       "mutation": "IM1 drop the sponsor_name spread from the row's metadata. IM2 drop sponsorName from the emit. IM3 the room history route rewrites metadata (sponsor_name removed, an owner key added). IM4 the event history route drops sponsor_name. Unit: M1 no field (3 failing), M2 ']' kept (2), M3 '' when no name (2), M4 brand written into the head as '[Announcement from X]' (3), M5 no clip (1), M6 no invisible-character strip (4).",
       "observed": "IM1-IM4: 1 failing each (the named case; IM2 read off a real socket); unit M1-M6 as listed; all green restored",
       "date": "2026-11-29",
-      "source": "growth/10 SCRUM-1072"
+      "source": "growth/10 SCRUM-1072",
+      "amended": "growth/10a SCRUM-1540, 2026-11-29, on blendn_t10a (db:migrate). Guards added: a creative approved through decideCreative, then a rename through saveMyBrand, sends no sponsor_name; approving the next revision with the old name is refused and leaves it pending; approved under the new name, the next send carries it. Mutations, each on a copy and restored: (M1) lib/sponsored-scheduler.ts `reviewed` is any sponsor row, without comparing approved_sponsor_name; (M3) lib/creative-review-actions.ts the shown-name comparison replaced by `if (false)`; (M4) approved_sponsor_name not written. Observed: each 1 of 3 failing (the rename test); 3 of 3 restored."
+    },
+    "creative-approved-name.test.ts": {
+      "guards": "SCRUM-1540: decideCreative approves a creative together with the brand name its review card showed. The name is written in the same conditional update that records the approver and goes into the creative.approved audit details; an approval whose shown name differs from the brand's current name, exactly (a space, a case, none sent, a brand gone), writes nothing. A rejection needs no name and records none.",
+      "mutation": "Each applied to a copy of lib/creative-review-actions.ts and restored from it. (M3) the shown-name comparison replaced by `if (false)`. (M4) approved_sponsor_name removed from the conditional update.",
+      "observed": "M3: 6 failing (the five refusals and the brand-gone refusal). M4: 3 failing (the write, the no-brand write, the rejection). Restored; all green.",
+      "date": "2026-11-29"
     },
     "wave-push.itest.ts": {
       "guards": "SCRUM-1527 on a db:migrate database through the real route: the `wave` enum value and profiles.push_waves (NOT NULL default true); one bell row and one Expo message to the person waved at, title the event, body the sentence, wire data {type: group_message, eventId, chatGroupId, notificationId} on channel messages, no id, handle, pseudonym or name of the sender; GET /notifications serves the row as its room titled with the sentence; none for a recipient who left, a block, waves off (the wave still stored), a wave back that makes a match (the match push only); the 4th wave in an hour stored and listed with no row or push and one capped log line. After review: waves switched off through PUT /me/notification-preferences; a suspended recipient refused with nothing written; the hour rolls (rows 61 minutes old no longer count); a Flow 9 token gets channel matches; at night on the event's clock the checked-in recipient rings at once while the same push to somebody never checked in there is held.",
@@ -995,7 +1002,8 @@
       "mutation": "Replace lib/sponsored-scheduler.ts with an empty stub (`export {}`), run this suite, revert",
       "observed": "21 failing",
       "date": "2026-08-25",
-      "source": "run-at-integration-merge"
+      "source": "run-at-integration-merge",
+      "amended": "growth/10a SCRUM-1540, 2026-11-29. Guards added ('is the name a reviewer approved'): the name is sent only when the brand's current name equals the running creative's approved_sponsor_name, compared exactly before cleaning; otherwise it is absent and one warning names only the campaign id; a creative with no approved name sends none. Mutations on a copy, restored: (M1) `reviewed` is any sponsor row: 5 failing; (M2) both names passed through roomSponsorName before comparing: 2 failing (trailing space, line break)."
     },
     "suspension-blast-radius.test.ts": {
       "guards": "see the test's own docblock; the mutation below proves it is not vacuous Since step 18 (M6): the jwt callback consults suspension through the one rule, isRevoked(token, account) in lib/session-revocation.ts, and that rule must itself read suspended_at. Since SCRUM-1247 the jwt callback, currentUser and the dashboard socket read the account through sessionAccount (lib/org-membership.ts): the gate is that the file calls sessionAccount/signinAccount and isRevoked, and ACCOUNT_COLUMNS selects u.suspended_at and u.\"deletedAt\".",

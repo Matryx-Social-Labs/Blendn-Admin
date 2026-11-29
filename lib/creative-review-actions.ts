@@ -111,10 +111,18 @@ export async function getCreativeQueue(): Promise<CreativeQueueRow[]> {
   }))
 }
 
+/**
+ * `shownBrandName` is the brand name the reviewer's card displayed
+ * (`CreativeQueueRow.brandName`). An approval is of that name too: it is stored
+ * as `approved_sponsor_name`, and a room names the brand only while it is still
+ * called exactly that (`sendOne`, `lib/sponsored-scheduler.ts`; SCRUM-1540).
+ * The argument only refuses a stale card; what is stored is the name read here.
+ */
 export async function decideCreative(
   creativeId: string,
   decisionInput: "approve" | "reject",
-  note?: string
+  note?: string,
+  shownBrandName?: string | null
 ): Promise<void> {
   const admin = await requireAdmin()
   // Before anything else: a word this queue does not take is refused (M2).
@@ -133,6 +141,7 @@ export async function decideCreative(
           id: true,
           event_id: true,
           sponsor_id: true,
+          sponsor: { select: { name: true } },
           creatives: { select: { id: true }, orderBy: { created_at: "desc" }, take: 1 },
         },
       },
@@ -143,6 +152,12 @@ export async function decideCreative(
 
   const isLatest = creative.message.creatives[0]?.id === creative.id
   const status = decision === "approve" ? "approved" : "rejected"
+  // Compared exactly, as the scheduler compares it. A rename between this read and the write below leaves the
+  // stored name stale, and a stale name only ever sends no name.
+  const brandName = creative.message.sponsor?.name ?? null
+  if (decision === "approve" && (shownBrandName ?? null) !== brandName) {
+    throw new Refusal("The brand was renamed while you were reviewing. Reload the page and review it again.")
+  }
 
   await db.$transaction(async (tx) => {
     // Conditional on still pending: of two reviews racing, one writes and the
@@ -153,6 +168,7 @@ export async function decideCreative(
         moderation_status: status,
         approved_by: decision === "approve" ? admin.id : null,
         approved_at: decision === "approve" ? new Date() : null,
+        approved_sponsor_name: decision === "approve" ? brandName : null,
       },
     })
     refuseUnlessDecided(decided.count)
@@ -167,6 +183,7 @@ export async function decideCreative(
         eventId: creative.message.event_id,
         sponsorId: creative.message.sponsor_id,
         wasLatest: isLatest,
+        ...(decision === "approve" ? { sponsorName: brandName } : {}),
         note: trimmed || null,
       },
     })
