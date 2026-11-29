@@ -3,9 +3,9 @@ import { type Prisma, PrismaClient } from "@prisma/client"
 import { eraseAccount } from "../lib/account-erasure"
 import { ACCOUNT_MIN_AGE, ageFrom, dateOfBirthRefusal, isKnownMinor, parseDateOfBirth } from "../lib/age"
 import { auditInTx } from "../lib/audit-log"
-import { performCheckout } from "../lib/checkout"
 import { isStaffEmail } from "../lib/company"
 import { closeDb, db as appDb } from "../lib/db"
+import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
 
 /**
  * Accounts known to be under 18 (SCRUM-1169, D-026).
@@ -16,7 +16,9 @@ import { closeDb, db as appDb } from "../lib/db"
  *
  * A known age under 18 takes part nowhere (`participationDenial`, lib/age.ts).
  * `--apply` stamps `profiles.under_18_since = now()` on every live account with
- * a known age under 18 and no stamp, once: a stamp is never moved. A stamp
+ * a known age under 18 and no stamp, once: a stamp is never moved. It clears
+ * the birth date, the stored age, the orientation fields and the push tokens with it
+ * (`stampUnder18`, the profile PUT's lock too). A stamp
  * locks the account (`accountBlockReason`, lib/mobile-auth.ts). An account
  * with a staff role or an organisation membership is never stamped or erased
  * here: it is listed apart, for a person to look at. `--apply` then ends every stamped
@@ -136,37 +138,11 @@ async function knownMinors(db: PrismaClient, now: Date, where: Prisma.profilesWh
   return rows.filter((row) => isKnownMinor(row)).map((row) => row.id)
 }
 
-/** Stamp every live, unstamped account with a known age under 18. A stamp already set is never moved. */
+/** Stamp every live, unstamped account with a known age under 18, as the profile PUT does (`stampUnder18`). */
 export async function stampKnownMinors(db: PrismaClient, now: Date): Promise<string[]> {
   const ids = await knownMinorsUnstamped(db, now)
-  if (ids.length > 0) await db.profiles.updateMany({ where: { id: { in: ids }, under_18_since: null }, data: { under_18_since: now } })
+  await stampUnder18(db, ids, now)
   return ids
-}
-
-/**
- * End every open check-in of a live stamped account, the way a check-out does.
- * One that fails is named (`<check-in id>: <error>`) and the rest still end;
- * one another writer closed first is `unchanged`.
- */
-export async function endStampedCheckIns(
-  db: PrismaClient,
-  now: Date
-): Promise<{ checkedOut: string[]; unchanged: string[]; failed: string[] }> {
-  const open = await db.event_check_ins.findMany({
-    where: { status: "checked_in", user: { deletedAt: null, profile: { is: { under_18_since: { not: null } } } } },
-    select: { id: true },
-  })
-  const run = { checkedOut: [] as string[], unchanged: [] as string[], failed: [] as string[] }
-  for (const { id } of open) {
-    try {
-      const result = await performCheckout(id, "manual", now)
-      if (result?.changed) run.checkedOut.push(result.userId)
-      else run.unchanged.push(id)
-    } catch (error) {
-      run.failed.push(`${id}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  return run
 }
 
 /**

@@ -79,14 +79,16 @@ it("still stores it for an adult", async () => {
   expect(row.show_orientation).toBe(true)
 })
 
-it("refuses a birth date that would make an adult 17, and leaves the orientation as it was", async () => {
+it("locks an adult who enters a birth date of 17, and takes the orientation with it", async () => {
   const { id, token } = await person("nou-drop", twentyFive())
-  expect((await put(id, token, { orientations: ["gay"], show_orientation: true })).status).toBe(200)
-  // A new birth date under 18 is refused since SCRUM-330; nothing on the row moves.
-  expect((await put(id, token, { dateOfBirth: seventeen() })).status).toBe(400)
+  expect((await put(id, token, { orientations: ["gay"], interested_in: ["man"], show_orientation: true })).status).toBe(200)
+  // A new birth date under 18 locks the account (D-027) and keeps none of a child's orientation.
+  expect((await put(id, token, { dateOfBirth: seventeen() })).status).toBe(403)
   const row = await db.profiles.findUniqueOrThrow({ where: { id } })
-  expect(row.orientations).toEqual(["gay"])
-  expect(row.show_orientation).toBe(true)
+  expect(row.under_18_since).not.toBeNull()
+  expect(row.orientations).toEqual([])
+  expect(row.interested_in).toEqual([])
+  expect(row.show_orientation).toBe(false)
 })
 
 it("takes the stored orientation with it when the age is cleared to unknown", async () => {

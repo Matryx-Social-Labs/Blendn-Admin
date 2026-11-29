@@ -4384,17 +4384,28 @@ Three rules follow from that:
   cleared on account deletion along with the rest of the profile.
 
 Malformed input is **400, not a silent no-op**: a date that does not parse, is
-in the future, or implies an age outside 18–100 is refused, because storing
-nothing while telling the user their profile saved is the worse failure.
+in the future, or implies an age over 100 is refused, because storing
+nothing while telling the user their profile saved is the worse failure. A real
+date under 18 is not malformed: it locks the account (below).
 
 Five consequences worth knowing about:
 
 - **Age and intent may be sent together.** The gate reads the age *after* the
   request, so the onboarding screens can save both in one call. Works with
   `dateOfBirth` in place of `age`, with the same precedence as everywhere else.
-- **A new age or `dateOfBirth` under 18 is refused (400)** since SCRUM-330, so
-  "set 25, tick dating, set 15" never lands. Clearing the age (`age: null`, no
-  birth date on file) makes it unknown, and unknown strips the tag.
+- **A new age or `dateOfBirth` under 18 locks the account** (D-027), so
+  "set 25, tick dating, set 15" never lands. The answer is **403** `FORBIDDEN`,
+  `reasonCode` `AGE_RESTRICTED`, “Blend’n is for people 18 and over. If your
+  date of birth is wrong, write to grievance@blendn.app.”, and nothing else the
+  request carried is written. `profiles.under_18_since` is set (a stamp already
+  set is kept), no birth date or stored age is kept, and the orientation, `interested_in`,
+  `show_orientation` and the account's push tokens are cleared; the account's
+  next request is refused at once, its open sockets close and its open
+  check-ins end. From then on it is a stamped account (below): an adult date
+  sent after it is a bare 401, as every route is, and an account stamped before
+  this server has read the stamp gets the same 403 for any `age` or
+  `dateOfBirth`. Clearing the age (`age: null`, no birth date on file) makes it
+  unknown, and unknown strips the tag.
 - **Finishing onboarding needs an adult on file.** `onboarded: true` on a profile
   that is not yet onboarded is **403** "Blend'n is for people 18 and over. Add
   your date of birth to finish." unless the age after the request is 18+ — send
@@ -4413,8 +4424,10 @@ Five consequences worth knowing about:
   a derived age under 18, or `profiles.under_18_since` set, onboarded or not.
   The same routes, and accepting a message request, answer **403** with `errorCode` and `reasonCode` both
   `AGE_RESTRICTED` and “Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app.” The
-  stamp is set by `scripts/under-18-accounts.ts --apply --limit <n>` (never on
-  an account with a staff role or an organisation membership), which ends the
+  stamp is set by an under-18 entry on `PUT /profiles/:userId` (above), and by
+  `scripts/under-18-accounts.ts --apply --limit <n>` (never on
+  an account with a staff role or an organisation membership), which clears the
+  same fields and ends the
   stamped accounts' open check-ins and erases a stamped account 14 days on
   through the same erasure as `DELETE /account`; staff clear it with
   `--correct` on a corrected birth date. **A stamp locks the account**: sign-in,

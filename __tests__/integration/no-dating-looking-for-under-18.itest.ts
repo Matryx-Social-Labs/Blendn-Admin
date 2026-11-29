@@ -67,13 +67,13 @@ it("still records it for an adult", async () => {
   expect((await db.profiles.findUniqueOrThrow({ where: { id } })).looking_for).toEqual(["dating", "open"])
 })
 
-it("refuses a birth date that would make an adult 17, and keeps what they chose", async () => {
-  // A new birth date under 18 is refused outright since SCRUM-330, so the
-  // "set 25, tick dating, set 17" route to a minor in the pool is closed at the door.
+it("locks an adult who enters a birth date of 17, so the account is in no pool", async () => {
+  // A new birth date under 18 locks the account (D-027), so the "set 25, tick
+  // dating, set 17" route to a minor in the pool is closed at the door.
   const { id, token } = await person("ndl-drop", yearsAgo(25))
   expect((await put(id, token, { looking_for: ["Dating", "travel"] })).status).toBe(200)
-  expect((await put(id, token, { dateOfBirth: yearsAgo(17) })).status).toBe(400)
-  expect((await db.profiles.findUniqueOrThrow({ where: { id } })).looking_for).toEqual(["Dating", "travel"])
+  expect((await put(id, token, { dateOfBirth: yearsAgo(17) })).status).toBe(403)
+  expect((await db.profiles.findUniqueOrThrow({ where: { id } })).under_18_since).not.toBeNull()
 })
 
 // No date of birth: the age is the stored number, or unknown (OAuth accounts).
@@ -85,11 +85,15 @@ async function personByAge(label: string, age: number | null) {
   return { id, token: signAccessToken(id, email) }
 }
 
-it("refuses an age number under 18, and strips dating when the age is cleared to unknown", async () => {
+it("locks an account that enters an age number under 18", async () => {
   const { id, token } = await personByAge("ndl-agenum", 25)
+  expect((await put(id, token, { age: 15 })).status).toBe(403)
+  expect((await db.profiles.findUniqueOrThrow({ where: { id } })).under_18_since).not.toBeNull()
+})
+
+it("strips dating when the age is cleared to unknown", async () => {
+  const { id, token } = await personByAge("ndl-agenull", 25)
   expect((await put(id, token, { looking_for: ["dating", "networking"] })).status).toBe(200)
-  expect((await put(id, token, { age: 15 })).status).toBe(400)
-  expect((await db.profiles.findUniqueOrThrow({ where: { id } })).looking_for).toEqual(["dating", "networking"])
   // Unknown may not date: the one way left to lose the age, and it takes the tag with it.
   expect((await put(id, token, { age: null })).status).toBe(200)
   expect((await db.profiles.findUniqueOrThrow({ where: { id } })).looking_for).toEqual(["networking"])
