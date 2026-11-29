@@ -1477,7 +1477,9 @@ report: the person you reported still reads, hears and sees you type. The
 Lobby (the list, one post, the preview, the room's card, `lobby.newCount`)
 leaves out the same people plus friends, as the lists above; an ask to such a
 post is the 404 of a post that is gone, and `GET /board/requests`, the room
-card's counts and the ask cap leave out asks from anybody your chat hides.
+card's counts and the ask cap leave out asks to or from anybody your chat
+hides. An ask from somebody the post's author reported is taken and answered
+as any is, and silenced: the author is never pushed or shown it.
 Nobody is told.
 
 ### A member a host banned from the room

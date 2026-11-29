@@ -87,8 +87,8 @@ export async function GET(request: NextRequest) {
      */
     const [liveIn, settledIn, lapsedIn, liveOut, settledOut, lapsedOut] = await Promise.all([
       // An ask silenced at ask time (`silenced_at`) is never shown to its author.
-      // An ask from somebody blocked either way is not shown: the block is the
-      // answer, and accepting is refused on it anyway.
+      // An ask from somebody blocked either way, a closed pair or somebody you
+      // reported is not shown (`keptApartIn`), and accepting is refused on it anyway.
       db.board_requests.findMany({
         where: { to_user_id: user.userId, ...reachable, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blockedIds }, ...liveRequest(now) },
         orderBy: newest,
@@ -194,7 +194,7 @@ export async function GET(request: NextRequest) {
     const shape = (r: (typeof rows)[number]) => {
       const mine = r.from_user_id === user.userId
       const counterpart = mine ? r.to_user_id : r.from_user_id
-      // To the asker, an ask to somebody blocked either way reads as an ask on a
+      // To the asker, an ask to somebody their chat hides (`keptApartIn`) reads as an ask on a
       // withdrawn post: no words, not live (see `outstandingAsk`).
       const postGone = r.post.deleted_at !== null || (mine && blocked.has(r.to_user_id))
       return {

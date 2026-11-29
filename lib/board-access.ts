@@ -126,7 +126,8 @@ export function isLiveRequest(
  * five outstanding who could suddenly ask a sixth has been told one of the five
  * said no.
  *
- * And a block reads as a withdrawn post. Somebody blocked either way vanishes
+ * And a block reads as a withdrawn post. Somebody blocked either way (or a
+ * closed pair, or somebody the asker reported: `keptApartIn`) vanishes
  * from the asker's board, and their post with it; an ask on it that stayed
  * live, with the post's words, while the post itself was gone, would tell the
  * asker the difference between "they took it down" and "they shut me out". So
