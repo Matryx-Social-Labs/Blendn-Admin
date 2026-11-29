@@ -3394,22 +3394,28 @@
       "observed": "M2404: 3 of 7 failing (organizer, venue_owner, sponsor see no Help). M2405: 2 of 7 (the admin sees Help; the fail-closed roles). M2406: 4 of 7 (each host sees it twice, and the route inventory holds it). M2407: 1 of 7 (the organizer's plan card gone). Restored each from a copy; 7 of 7 green.",
       "date": "2026-11-29"
     },
+    "occupancy-hero-plural.test.tsx": {
+      "guards": "SCRUM-1539: the Live tab's occupancy hero agrees its noun with the number of guests at 0, 1 and 2, with and without staff inside (a noun keyed on everyone inside fails): the split (\"1 guest\"), the fill line (\"fill 1% — 1 guest of capacity 150\"), and the progressbar's aria-label and aria-valuetext say the same words; staff reads \"1 staff\" / \"2 staff\" and is hidden at 0; over capacity reads \"2 guests against capacity 1\"; a venue's held-back bucket keeps \"Under 5 guests\".",
+      "mutation": "Each applied in components/dashboard/occupancy-hero.tsx and restored with git checkout from a commit. (M2408) the split's {guestNoun(guestsInside)} back to the literal \"guests\". (M2409) aria-valuetext's noun back to \"guests\". (M2410) aria-label's noun back to \"guests\". (M2411) the fill line's noun back to \"guests\". (M2412) guestNoun returns \"guests\" for every n. (M2413) the split's noun keyed on inside (guests + staff). (M2414) aria-label's noun keyed on exact.inside.",
+      "observed": "M2408: 2 of 15 failing (\"never reads 1 guests\" at 1 guest, with and without staff; the positive phrase also matches the fill line, so it alone would not see the split). M2409, M2410, M2411, M2412: 4 of 15 each. M2413: 1 of 15 (1 guest with 3 staff). M2414: 3 of 15. Restored each; 15 of 15 green. The over-capacity line has no mutant: over capacity needs a capacity of at least 1 (lib/occupancy.ts), so at least 2 guests, and its noun is always plural.",
+      "date": "2026-11-29"
+    },
     "sentiment-oracle.test.ts": {
       "guards": "SCRUM-1546 (D-066 item 3): a hand-written table of lines a person here would write (emoji-only, lit, vibe, fire, plain good/bad/boring, Hinglish praise and complaint, controls) never has the word list settle a label that person would not give; plain chatter still settles neutral without a call; every safety cue returns null from classifyWithLexicon.",
-      "mutation": "N0: today's lib/sentiment/lexicon.ts (RED commit b311fea1). (M2408) lib/sentiment/lexicon.ts: the UNREAD_OPINION check removed from the neutral shortcut.",
-      "observed": "N0: 19 of 53 failing (every opinion word inside an English sentence settled neutral/other at 0.8: this is lit, what a vibe, the music is bad, this party is mast, the dj left :( ...). M2408: the same 19 of 53. Restored from a copy; 53 of 53 green.",
+      "mutation": "N0: today's lib/sentiment/lexicon.ts (RED commit b311fea1). (M2415) lib/sentiment/lexicon.ts: the UNREAD_OPINION check removed from the neutral shortcut.",
+      "observed": "N0: 19 of 53 failing (every opinion word inside an English sentence settled neutral/other at 0.8: this is lit, what a vibe, the music is bad, this party is mast, the dj left :( ...). M2415: the same 19 of 53. Restored from a copy; 53 of 53 green.",
       "date": "2026-11-29"
     },
     "sentiment-small-room.test.ts": {
       "guards": "SCRUM-1546 (D-066 item 2): in a room under SMALL_ROOM_MESSAGES (50) a word-list-neutral line joins the model batch (49 sent, 50 not); a 500-message room keeps the shortcut; word-list positives settle as today; a caller with no size keeps the shortcut; with no model the small room's line gets lexiconFallback (lexicon, 0.3) and nothing throws.",
-      "mutation": "N0: today's lib/sentiment/classify.ts (RED commit b311fea1). (M2409) lib/sentiment/classify.ts: the small-room test made always true for a settled result (no line held back).",
-      "observed": "N0: 5 of 8 failing (no constant, the 10- and 49-message lines never sent, the no-model fallback 0.8 not 0.3). M2409: 4 of 8. Restored from a copy; 8 of 8 green.",
+      "mutation": "N0: today's lib/sentiment/classify.ts (RED commit b311fea1). (M2416) lib/sentiment/classify.ts: the small-room test made always true for a settled result (no line held back).",
+      "observed": "N0: 5 of 8 failing (no constant, the 10- and 49-message lines never sent, the no-model fallback 0.8 not 0.3). M2416: 4 of 8. Restored from a copy; 8 of 8 green.",
       "date": "2026-11-29"
     },
     "mood-floor.test.tsx": {
       "guards": "SCRUM-1546 (D-066 item 1): 20 labelled messages from 5 people; 10 short neutral lines, 25 from 3 people, 19 from 5 and 20 from 4 are not readable, 30 from 6 is; an authorless (purged) row counts one person; the digest carries moodRead and a host-only activity (writers a few under five, null once an author is gone; poll votes on revealed polls only, null with none); a venue gets none and no poll read; the Overview panel under the floor says so with the counts, draws no bar and names no mood, 'yet' only while the window is open; the mood alert does not fire under the floor, a safety line still alerts, and the venue copy carries moodRead and no mood alert.",
-      "mutation": "N0: today's lib (RED commit b311fea1). (M2410) lib/live-metrics.ts: moodSliding ignores moodRead. (M2411) lib/feedback-digest.ts: moodReadable drops the people half. (M2412) components/dashboard/event-insights-panels.tsx: NightMoodPanel draws the bar whatever moodRead says.",
-      "observed": "N0: 20 of 22 failing (no constants, no moodRead or activity, no too-few line, alert fired at 15 of 18). M2410: 2 of 22 (the host and venue mood alerts under the floor). M2411: 2 of 22 (25 from 3 and 20 from 4 read as a mood). M2412: 2 of 22 (the bar and the moods drawn under the floor). Each restored from a copy; 22 of 22 green.",
+      "mutation": "N0: today's lib (RED commit b311fea1). (M2417) lib/live-metrics.ts: moodSliding ignores moodRead. (M2418) lib/feedback-digest.ts: moodReadable drops the people half. (M2419) components/dashboard/event-insights-panels.tsx: NightMoodPanel draws the bar whatever moodRead says.",
+      "observed": "N0: 20 of 22 failing (no constants, no moodRead or activity, no too-few line, alert fired at 15 of 18). M2417: 2 of 22 (the host and venue mood alerts under the floor). M2418: 2 of 22 (25 from 3 and 20 from 4 read as a mood). M2419: 2 of 22 (the bar and the moods drawn under the floor). Each restored from a copy; 22 of 22 green.",
       "date": "2026-11-29"
     }
   },

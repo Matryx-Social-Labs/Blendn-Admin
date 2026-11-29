@@ -16,7 +16,9 @@ import { realEventsWhere } from "../lib/event-kind"
  * staging's pre-deploy step (`.railway/railway.ts`) runs this after the migrations. It runs
  * inside Railway's network, so it never meets the internal hostname that
  * `railway run` hands a laptop, and changing the variable is the whole of a
- * password rotation — Railway redeploys and this re-asserts it.
+ * password rotation — Railway redeploys and this re-asserts it: on these four,
+ * on `seed-qa`'s other people (`SEED_PERSONAS`) and on the standing QA
+ * attendees that exist (`STANDING_QA_ATTENDEES`), the password only on those two.
  *
  * Before this, the password existed only on the command line of whoever last
  * ran `seed-qa`. On 2026-09-22 a run without it gave every account a random
@@ -161,11 +163,20 @@ export const SEED_PERSONAS: readonly string[] = [
   "kabir.venue@blendn.app",
 ]
 
+/**
+ * The standing QA attendees: `seed-audit-fixtures.ts` writes `qa.auditfx.N@blendn.app` once, with the seed
+ * password of that day, and the device lanes sign in as them. Re-asserted here like the personas, by prefix so a
+ * fixture added later is covered too, or the first rotation locks it out (SCRUM-1547: .11 and .12 answered 401 on
+ * 2026-11-29). Not every `qa.*`: sign-up throwaways carry their own passwords.
+ */
+export const STANDING_QA_ATTENDEES = { startsWith: "qa.auditfx.", endsWith: "@blendn.app" } as const
+
 export interface TestAccountsWorld {
   accounts: readonly TestAccount[]
   orgNames: Record<OrgKey, string>
   retired: readonly string[]
   personas: readonly string[]
+  standingAttendees: { startsWith: string; endsWith: string }
 }
 
 const WORLD: TestAccountsWorld = {
@@ -173,6 +184,7 @@ const WORLD: TestAccountsWorld = {
   orgNames: TEST_ORG_NAMES,
   retired: RETIRED_TEST_ACCOUNTS,
   personas: SEED_PERSONAS,
+  standingAttendees: STANDING_QA_ATTENDEES,
 }
 
 /** Same cost as `create-dashboard-user.ts` and `seed-qa.ts`. */
@@ -260,20 +272,27 @@ export async function ensureTestAccounts(
   }
 
   await retire(db, world.retired, users.organiser, orgs.events.id)
-  await reassertPersonaPasswords(db, world.personas, password)
+  await reassertPersonaPasswords(db, world, password)
 
   return { users, orgs }
 }
 
 /**
- * The password, and nothing else. Never created here — that is `seed-qa`'s
- * job, with the profile and interests that make an attendee usable — and
- * never unsuspended or un-banned: a tester may be halfway through doing that
- * to one on purpose.
+ * The password, and nothing else, on the personas and the standing QA
+ * attendees. Never created here — that is `seed-qa`'s and
+ * `seed-audit-fixtures`' job, with the profile and interests that make an
+ * attendee usable — and never unsuspended or un-banned: a tester may be
+ * halfway through doing that to one on purpose. A standing attendee somebody
+ * deleted gets no password back.
  */
-async function reassertPersonaPasswords(db: PrismaClient, emails: readonly string[], password: string) {
+async function reassertPersonaPasswords(db: PrismaClient, world: TestAccountsWorld, password: string) {
   const people = await db.user.findMany({
-    where: { email: { in: [...emails] } },
+    where: {
+      OR: [
+        { email: { in: [...world.personas] } },
+        { email: world.standingAttendees, role: "attendee", deletedAt: null },
+      ],
+    },
     select: { id: true, password: true },
   })
   const stale: string[] = []
@@ -285,7 +304,7 @@ async function reassertPersonaPasswords(db: PrismaClient, emails: readonly strin
     where: { id: { in: stale } },
     data: { password: await bcrypt.hash(password, HASH_COST) },
   })
-  console.log(`  password re-asserted on ${stale.length} seed persona(s)`)
+  console.log(`  password re-asserted on ${stale.length} seed persona(s) and standing QA attendee(s)`)
 }
 
 async function renameFormer(db: PrismaClient, account: TestAccount) {
