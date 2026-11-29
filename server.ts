@@ -2,6 +2,7 @@ import { readFileSync } from "fs"
 import { createServer } from "http"
 import next from "next"
 import { initSocketServer, stopAllOpsBroadcasts } from "./lib/socket-server"
+import { startBlocklistRefresh, stopBlocklistRefresh } from "./lib/account-blocklist"
 import { flushProductEvents } from "./lib/product-events"
 import { stopSponsoredScheduler } from "./lib/sponsored-scheduler"
 // #265's import, kept deliberately: the naive resolution drops it and
@@ -93,6 +94,8 @@ app.prepare().then(() => {
   console.log(`[${new Date().toISOString()}] > Initializing Socket.io...`)
   const io = initSocketServer(httpServer)
   console.log(`[${new Date().toISOString()}] > Socket.io initialized`)
+  // The blocked-accounts set re-read on a timer, so an open socket of an account blocked elsewhere is closed.
+  startBlocklistRefresh()
 
   /*
    * A deliberate step, not a side effect of the line above.
@@ -120,6 +123,7 @@ app.prepare().then(() => {
     // and the process waits out the forced-exit timeout. #264 moved this out of
     // socket-server, so it is `stopSponsoredScheduler`, not `.stopAll()`.
     stopSponsoredScheduler()
+    stopBlocklistRefresh()
     stopBackgroundWork()
     // The fifth timer. `startOpsBroadcast` arms a 5s interval per event any
     // time someone opens a live ops screen, and this was the one loop the

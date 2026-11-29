@@ -8,7 +8,7 @@ import { blockCounterparties } from "./conversations"
 import { db } from "./db"
 import { ticketingOn } from "./env"
 import { photoFor } from "./lobby-photo"
-import { notStrangersTo, strangersApartBetween } from "./room-people"
+import { notStrangersTo, REACHABLE, strangersApartBetween } from "./room-people"
 
 /**
  * The Lobby's reads (SCRUM-1026): what the screens need from one event's
@@ -52,6 +52,7 @@ export function livePostsWhere(event: { id: string; ticketing_mode: string }, hi
     event_id: event.id,
     deleted_at: null,
     author_id: { notIn: [...hidden] },
+    author: REACHABLE,
     ...(hidesTickets(event) && { OR: [{ sub_kind: null }, { sub_kind: { not: "ticket" } }] }),
   }
 }

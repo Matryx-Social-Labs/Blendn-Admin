@@ -615,9 +615,10 @@ export async function acceptCrewInvite(
 
     const members = await tx.crew_members.findMany({
       where: { crew_id: crewId },
-      select: { user_id: true, user: { select: { suspended_at: true, deletedAt: true } } },
+      select: { user_id: true, user: { select: { suspended_at: true, deletedAt: true, profile: { select: { under_18_since: true } } } } },
     })
-    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
+    // Still here as the invite door reads it (`REACHABLE`): not deleted, suspended or locked.
+    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt && !m.user.profile?.under_18_since).map((m) => m.user_id)
     const [user1_id, user2_id] = conversationPair(userId, invite.invited_by)
     const [friends, apart] = await Promise.all([
       tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
