@@ -12,12 +12,13 @@ jest.mock("@/lib/moderation/openai-moderation", () => ({ checkImageContent: jest
 jest.mock("@/lib/tigris", () => ({
   ...jest.requireActual("@/lib/tigris"),
   withdrawFromPublic: jest.fn().mockResolvedValue(undefined),
+  deleteFile: jest.fn().mockResolvedValue(undefined),
   // Every object exists unless a test says otherwise.
   objectPresence: jest.fn().mockResolvedValue("present"),
 }))
 
 import { checkImageContent } from "@/lib/moderation/openai-moderation"
-import { objectPresence, withdrawFromPublic } from "@/lib/tigris"
+import { deleteFile, objectPresence, withdrawFromPublic } from "@/lib/tigris"
 import { MAX_ATTEMPTS_PER_DAY_AFTER, PER_USER_SLOTS, SWEEP_SETTLE_MS, sweepUnmoderatedPhotos } from "@/lib/photo-sweeper"
 import { db, closeDb, makeUser, onboard } from "./helpers"
 
@@ -93,6 +94,16 @@ describe("the unchecked-photo sweep", () => {
     await sweepUnmoderatedPhotos()
     const profile = await db.profiles.findUniqueOrThrow({ where: { id: p.id }, select: { photos: true, blur_photo: true } })
     expect(profile).toEqual({ photos: [p.photo], blur_photo: null })
+  })
+
+  it("deletes a photo its owner removed while it waited, once the second look passes it (SCRUM-1393)", async () => {
+    const p = await person()
+    await db.profiles.update({ where: { id: p.id }, data: { photos: [] } })
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await sweepUnmoderatedPhotos()
+    expect(deleteFile).toHaveBeenCalledWith(`profile/${p.id}/main-sealed`)
+    expect(deleteFile).not.toHaveBeenCalledWith(`profile/${p.id}/blur-sealed`)
+    expect(await checkedOf(p.photo)).toBe(true)
   })
 
   it("leaves a photo the vendor still cannot judge on the list for the next pass", async () => {

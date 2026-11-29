@@ -31,6 +31,7 @@ import { readJson, isUuid } from "@/lib/api-input"
 import { isRefusal, refusalResponse } from "@/lib/crews/crews"
 import { likePersonAsCrew } from "@/lib/crews/like"
 import { crewWavesAt } from "@/lib/crews/waves"
+import { notifyWave } from "@/lib/wave-push"
 
 interface RouteParams {
   params: Promise<{ eventId: string }>
@@ -76,7 +77,11 @@ const waveable = { kind: "attendee" as const, user: { ...REACHABLE, ...LISTED_IN
  *
  * The socket ping (`room:wave`) is the live half; the received list
  * (`GET` here, `GET /waves` for Banter) is the half that survives the
- * recipient not looking. There is no push for a single wave (P-A).
+ * recipient not looking. **The push** (SCRUM-1527, D-060) goes with the ping, to
+ * the person waved at, only for a new wave while both are inside now
+ * (`insideNow`, and `theirs` read their open check-in): a wave back is a
+ * match's push, or reaches somebody who may have left. `notifyWave` says
+ * what, and caps it at three an hour.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -210,7 +215,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     } else {
       // Named for every wave (the same reads), pinged only to somebody whose lists show the sender.
       const fromName = await roomNameOf(eventId, fromUserId, toUserId)
-      if (!hidden.has(fromUserId)) emitRoomWave(toUserId, { eventId, fromUserId, fromName })
+      if (!hidden.has(fromUserId)) {
+        emitRoomWave(toUserId, { eventId, fromUserId, fromName })
+        // Fire and forget, as the match's push: a push never fails the wave that caused it.
+        if (insideNow && !answering) notifyWave(eventId, toUserId).catch(() => {})
+      }
     }
 
     return successResponse({ sent: true, ...outcome })
