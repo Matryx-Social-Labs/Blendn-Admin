@@ -56,6 +56,11 @@ async function guest(label: string, baseURL: string | undefined) {
   users.push(u.id)
   await db.profiles.create({ data: { id: u.id, name: `${tag} ${label}`, onboarded: true, age: 30 } })
   await db.chat_group_members.create({ data: { chat_group_id: roomId, user_id: u.id, anonymous_name: `${tag} Pseudo ${label}` } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row. Cascades with the event.
+  const occurrence = await db.event_occurrences.findFirstOrThrow({ where: { event_id: eventId }, select: { id: true } })
+  await db.event_check_ins.create({
+    data: { event_id: eventId, occurrence_id: occurrence.id, user_id: u.id, status: "checked_out", check_in_time: new Date(Date.now() - HOUR), check_out_time: new Date() },
+  })
   const app = await playwrightRequest.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer ${signAccessToken(u.id, u.email)}` } })
   contexts.push(app)
   return { id: u.id, app }
