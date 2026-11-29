@@ -563,10 +563,18 @@ describe("the wave's push (SCRUM-1527, D-060): one, to the person waved at, only
     expect(mockNotifyWave).not.toHaveBeenCalled()
   })
 
-  it("a push that fails never fails the wave", async () => {
-    mockNotifyWave.mockRejectedValue(new Error("boom"))
-    const res = await wave()
-    expect(res.status).toBe(200)
-    expect(waves.has(`${EVENT}|${ME}|${THEM}`)).toBe(true)
+  it("a push that fails never fails the wave, nor escapes as an unhandled rejection", async () => {
+    const unhandled = jest.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      mockNotifyWave.mockRejectedValue(new Error("boom"))
+      const res = await wave()
+      expect(res.status).toBe(200)
+      expect(waves.has(`${EVENT}|${ME}|${THEM}`)).toBe(true)
+      await new Promise((r) => setImmediate(r))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
   })
 })

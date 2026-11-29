@@ -187,8 +187,19 @@ describe("the per-kind push switches", () => {
     expect(put.status).toBe(200)
     expect((await put.json()).data).toEqual({ matches: true, crew: false, night: true, waves: true })
     const row = await db.profiles.findUniqueOrThrow({ where: { id } })
-    expect([row.push_matches, row.push_crew, row.push_night]).toEqual([true, false, true])
+    expect([row.push_matches, row.push_crew, row.push_night, row.push_waves]).toEqual([true, false, true, true])
     expect((await (await prefs(token)).json()).data).toEqual({ matches: true, crew: false, night: true, waves: true, mutedRooms: 0 })
+  })
+
+  it("PUT { waves: false } is stored, answers all four, survives another key's PUT, and turns back on (SCRUM-1527)", async () => {
+    const me = await person("pf-sw-waves")
+    const token = tokenOf(me)
+    expect((await (await prefs(token, "PUT", { waves: false })).json()).data).toEqual({ matches: true, crew: true, night: true, waves: false })
+    const row = await db.profiles.findUniqueOrThrow({ where: { id: me } })
+    expect([row.push_matches, row.push_crew, row.push_night, row.push_waves]).toEqual([true, true, true, false])
+    expect((await (await prefs(token, "PUT", { crew: false })).json()).data).toEqual({ matches: true, crew: false, night: true, waves: false })
+    expect((await (await prefs(token)).json()).data).toEqual({ matches: true, crew: false, night: true, waves: false, mutedRooms: 0 })
+    expect((await (await prefs(token, "PUT", { waves: true })).json()).data.waves).toBe(true)
   })
 
   it("refuses an empty body, a non-boolean and a key it does not know, and changes nothing", async () => {

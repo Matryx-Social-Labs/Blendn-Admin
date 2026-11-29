@@ -43,14 +43,14 @@
     },
     "room-waves.test.ts": {
       "guards": "SCRUM-1527: POST /events/:id/waves pushes the person waved at once, only for a new one-way wave while both are inside now and the ping is not held (unmatched, reported); never for a duplicate, a refusal, a block, a wave back that makes a match, or a wave back where either has left; a failed push never fails the wave.",
-      "mutation": "(NC) origin/dev fc6d6420 (no lib/wave-push). (M1) the condition `insideNow && !answering` replaced by true. (M2) notifyWave called before the hidden check, outside the ping's branch.",
-      "observed": "NC: the suite fails to compile. M1: 2 of 46 failing. M2: 5 of 46 failing. Restored; 46 of 46.",
+      "mutation": "(NC) origin/dev fc6d6420 (no lib/wave-push). (M1) the condition `insideNow && !answering` replaced by true. (M2) notifyWave called before the hidden check, outside the ping's branch. (N1) the route's `.catch(() => {})` replaced by `void`.",
+      "observed": "NC: the suite fails to compile. M1: 2 of 46 failing. M2: 5 of 46 failing. Restored; 46 of 46. N1: the unhandled-rejection case failing. Restored.",
       "date": "2026-11-29"
     },
     "wave-push.itest.ts": {
-      "guards": "SCRUM-1527 on a db:migrate database through the real route: the `wave` enum value and profiles.push_waves (NOT NULL default true); one bell row and one Expo message to the person waved at, title the event, body the sentence, wire data {type: group_message, eventId, chatGroupId, notificationId} on channel messages, no id, handle, pseudonym or name of the sender; GET /notifications serves the row as its room titled with the sentence; none for a recipient who left, a block, waves off (the wave still stored), a wave back that makes a match (the match push only); the 4th wave in an hour stored and listed with no row or push and one capped log line.",
-      "mutation": "(M5) the wave's wire downgrade to group_message removed. (M6) delivery computed from the downgraded payload (rooms) instead of the wave. (M3) cap > 3. (M4) preference check removed.",
-      "observed": "M5: 2 of 8 failing. M6: 1 of 8 failing. M3: 1 of 8 failing. M4: 1 of 8 failing. Restored; 8 of 8 on blendn_t00p1 (db:migrate).",
+      "guards": "SCRUM-1527 on a db:migrate database through the real route: the `wave` enum value and profiles.push_waves (NOT NULL default true); one bell row and one Expo message to the person waved at, title the event, body the sentence, wire data {type: group_message, eventId, chatGroupId, notificationId} on channel messages, no id, handle, pseudonym or name of the sender; GET /notifications serves the row as its room titled with the sentence; none for a recipient who left, a block, waves off (the wave still stored), a wave back that makes a match (the match push only); the 4th wave in an hour stored and listed with no row or push and one capped log line. After review: waves switched off through PUT /me/notification-preferences; a suspended recipient refused with nothing written; the hour rolls (rows 61 minutes old no longer count); a Flow 9 token gets channel matches; at night on the event's clock the checked-in recipient rings at once while the same push to somebody never checked in there is held.",
+      "mutation": "(M5) the wave's wire downgrade to group_message removed. (M6) delivery computed from the downgraded payload (rooms) instead of the wave. (M3) cap > 3. (M4) preference check removed. (N2) the PUT's push_waves mapping removed. (N3) the open check-in exemption removed from quiet hours (outTonight keeps only RSVPs). (N4) the cap counts all time.",
+      "observed": "M5: 2 of 8 failing. M6: 1 of 8 failing. M3: 1 of 8 failing. M4: 1 of 8 failing. Restored; 8 of 8 on blendn_t00p1 (db:migrate). N2: 2 of 52 failing (with profile-friends-push-gaps.itest.ts). N3: 1 of 11 failing. N4: 1 of 11 failing. Restored; 11 of 11.",
       "date": "2026-11-29"
     },
     "plan-market.test.ts": {

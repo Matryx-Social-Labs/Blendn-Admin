@@ -38,6 +38,7 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putIn
 /* eslint-disable @typescript-eslint/no-require-imports */
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
 const bellRoute = require("@/app/api/mobile/notifications/route") as typeof import("@/app/api/mobile/notifications/route")
+const prefsRoute = require("@/app/api/mobile/me/notification-preferences/route") as typeof import("@/app/api/mobile/me/notification-preferences/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type Handler = (req: NextRequest, ctx: { params: Promise<never> }) => Promise<Response>
@@ -83,9 +84,9 @@ async function wave(from: Person, to: Person) {
   return res.status
 }
 
-const waveRows = (p: Person) =>
+const waveRows = (p: Pick<Person, "id">) =>
   db.notifications.findMany({ where: { user_id: p.id, kind: "wave" }, select: { title: true, body: true, data: true, held_until: true } })
-const pushesTo = (p: Person) => sent.mock.calls.flatMap(([msgs]) => msgs).filter((m) => m.to === `ExponentPushToken[itest-${p.id}]`)
+const pushesTo = (p: Pick<Person, "id">) => sent.mock.calls.flatMap(([msgs]) => msgs).filter((m) => m.to === `ExponentPushToken[itest-${p.id}]`)
 const leave = (p: Person) =>
   db.event_check_ins.updateMany({ where: { event_id: eventId, user_id: p.id }, data: { status: "checked_out", check_out_time: new Date() } })
 
@@ -174,6 +175,15 @@ describe("no push", () => {
     expect(pushesTo(flo)).toEqual([])
   })
 
+  it("to a suspended recipient: refused as not here, nothing written", async () => {
+    const nia = await person("wp-nia")
+    const oz = await person("wp-oz")
+    await db.user.update({ where: { id: oz.id }, data: { suspended_at: new Date() } })
+    expect(await wave(nia, oz)).toBe(403)
+    expect(await waveRows(oz)).toEqual([])
+    expect(pushesTo(oz)).toEqual([])
+  })
+
   it("across a block, either way", async () => {
     const gil = await person("wp-gil")
     const hal = await person("wp-hal")
@@ -183,10 +193,17 @@ describe("no push", () => {
     expect(pushesTo(hal)).toEqual([])
   })
 
-  it("to somebody who switched waves off: the wave stands, no row and no push", async () => {
+  it("to somebody who switched waves off in settings: the wave stands, no row and no push", async () => {
     const ivy = await person("wp-ivy")
     const jo = await person("wp-jo")
-    await db.profiles.update({ where: { id: jo.id }, data: { push_waves: false } })
+    const off = await prefsRoute.PUT(
+      new NextRequest("http://localhost/api/mobile/me/notification-preferences", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${jo.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ waves: false }),
+      })
+    )
+    expect((await off.json()).data).toEqual({ matches: true, crew: true, night: true, waves: false })
     expect(await wave(ivy, jo)).toBe(200)
     expect(await db.event_waves.count({ where: { event_id: eventId, from_id: ivy.id, to_id: jo.id } })).toBe(1)
     expect(await waveRows(jo)).toEqual([])
@@ -218,5 +235,52 @@ describe("three an hour per recipient", () => {
     expect(await db.event_waves.count({ where: { event_id: eventId, to_id: mo.id } })).toBe(4)
     expect(info.mock.calls.filter(([m]) => m === "Wave push capped")).toEqual([["Wave push capped", { eventId }]])
     info.mockRestore()
+
+    // The hour rolls: three rows from 61 minutes ago no longer count, and the next wave pushes.
+    await db.notifications.updateMany({ where: { user_id: mo.id, kind: "wave" }, data: { created_at: new Date(Date.now() - 61 * 60 * 1000) } })
+    expect(await wave(await person("wp-s5"), mo)).toBe(200)
+    expect(pushesTo(mo)).toHaveLength(4)
+  })
+})
+
+describe("where it lands", () => {
+  it("on a Flow 9 build, the matches channel, still opening the room", async () => {
+    const pia = await person("wp-pia")
+    const quin = await person("wp-quin")
+    await db.push_tokens.updateMany({ where: { user_id: quin.id }, data: { channel_set: 2 } })
+    await wave(pia, quin)
+    expect(pushesTo(quin)).toEqual([expect.objectContaining({ channelId: "matches", data: expect.objectContaining({ type: "group_message", chatGroupId: groupId }) })])
+  })
+
+  it("at night on the event's clock it rings at once for the checked-in recipient, while the same push to somebody out is held", async () => {
+    // A zone where it is 23:00-09:00 now: these eight are never more than 5.5 h apart, and the quiet span is 10 h.
+    const zones = ["Pacific/Honolulu", "America/Los_Angeles", "America/Toronto", "Europe/London", "Europe/Moscow", "Asia/Kolkata", "Asia/Tokyo", "Pacific/Auckland"]
+    const hourIn = (zone: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date()))
+    const night = zones.find((z) => hourIn(z) >= 23 || hourIn(z) < 9)!
+    const was = (await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { timezone: true } })).timezone
+    const quietHours = process.env.PUSH_QUIET_HOURS
+    delete process.env.PUSH_QUIET_HOURS
+    await db.events.update({ where: { id: eventId }, data: { timezone: night } })
+    try {
+      const rae = await person("wp-rae")
+      const sol = await person("wp-sol")
+      expect(await wave(rae, sol)).toBe(200)
+      expect(pushesTo(sol)).toHaveLength(1)
+      expect(await waveRows(sol)).toEqual([expect.objectContaining({ held_until: null })])
+
+      // Control: the same push to somebody with no open check-in is held to 09:00, so the case above is not vacuous.
+      // Never checked in here (a check-in row for the event would exempt them too), with a device.
+      const out = { id: await makeUser("wp-out") }
+      users.push(out.id)
+      await onboard(out.id)
+      await db.push_tokens.create({ data: { user_id: out.id, token: `ExponentPushToken[itest-${out.id}]`, platform: "ios" } })
+      await wavePush.notifyWave(eventId, out.id)
+      expect(pushesTo(out)).toEqual([])
+      expect((await waveRows(out))[0]?.held_until).toBeInstanceOf(Date)
+    } finally {
+      await db.events.update({ where: { id: eventId }, data: { timezone: was } })
+      if (quietHours === undefined) delete process.env.PUSH_QUIET_HOURS
+      else process.env.PUSH_QUIET_HOURS = quietHours
+    }
   })
 })

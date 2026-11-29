@@ -41,7 +41,8 @@ export async function notifyWave(eventId: string, recipientId: string): Promise<
       data: { type: "wave", eventId, ...(room && { chatGroupId: room.id }) },
     })
   } catch (error) {
-    logger.warn("Wave push failed", { eventId, error: error instanceof Error ? error.message : String(error) })
+    // `error`, which reaches Sentry: a failure here stops every wave push, and a warn is seen by nobody.
+    logger.error("Wave push failed", { eventId, error: error instanceof Error ? error.message : String(error) })
     return false
   }
 }

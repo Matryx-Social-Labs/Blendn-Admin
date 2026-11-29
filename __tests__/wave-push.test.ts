@@ -116,5 +116,5 @@ it("never throws: a failed read is logged and sends nothing, so the wave that ca
   mockDb.notifications.count.mockRejectedValue(new Error("pool exhausted"))
   await expect(notifyWave(EVENT, TO)).resolves.toBe(false)
   expect(mockSend).not.toHaveBeenCalled()
-  expect(mockLog.warn).toHaveBeenCalledWith("Wave push failed", { eventId: EVENT, error: "pool exhausted" })
+  expect(mockLog.error).toHaveBeenCalledWith("Wave push failed", { eventId: EVENT, error: "pool exhausted" })
 })
