@@ -150,8 +150,9 @@ beforeEach(() => {
   audit.mockResolvedValue(undefined)
 })
 
-const message = (path: string, key: string) =>
-  `Sexual image pulled (${path}). A person must check it for a minor or a non-consensual image. key ${key} user ${USER}\nMore from this user in the next 10 minutes go to the audit log only.\nhttps://dash.test/dashboard/moderation`
+// No key and no user id: the page leaves the platform; the audit row it links to holds both.
+const message = (path: string) =>
+  `Sexual image pulled (${path}). A person must check it for a minor or a non-consensual image.\nMore from this user in the next 10 minutes go to the audit log only.\nhttps://dash.test/dashboard/audit?action=moderation.sexual_image_hold`
 /** Every line the hold logged so far, at any level, as one string. */
 const logged = () =>
   JSON.stringify(Object.values(logger).flatMap((f) => (f as jest.Mock).mock.calls.filter(([m]) => String(m).startsWith("Sexual image"))))
@@ -168,10 +169,18 @@ describe.each(PATHS)("an image hide naming sexual on the $name", (path) => {
 
     path.expectPulled()
     expect(page).toHaveBeenCalledTimes(1)
-    expect(page).toHaveBeenCalledWith(message(path.path, path.key))
+    expect(page).toHaveBeenCalledWith(message(path.path))
     expect(audit).toHaveBeenCalledTimes(1)
     // No actor: the platform did this, as for every automated row (lib/audit-log.ts `actsFor`).
     expect(audit).toHaveBeenCalledWith(expect.anything(), auditEntry(path.path, path.key))
+  })
+
+  it("pages a body naming neither the storage key nor the user id", async () => {
+    await path.run(SEXUAL_HIDE)
+    const body = page.mock.calls[0][0] as string
+    expect(body).toBe(message(path.path))
+    expect(body).not.toContain(path.key)
+    expect(body).not.toContain(USER)
   })
 
   it("goes to the page channel, never the ordinary staff alert (D-032)", async () => {
