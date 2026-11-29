@@ -133,6 +133,19 @@ it("an under-18 report and a spam report, filed through the route: one page nami
   expect((await sweep(await pastNow())).page).toEqual([])
 })
 
+it("a threat report, filed through the route, pages at once", async () => {
+  const [reporter, reported] = [await person("up_threat_reporter"), await person("up_threat_reported")]
+  await sweep(await pastNow())
+  await new Promise((resolve) => setTimeout(resolve, 1_500))
+
+  expect((await report(reporter, reported.id, "threat")).status).toBe(201)
+  const got = await sweep(await pastNow())
+
+  expect(got.page).toHaveLength(1)
+  expect(got.page[0]).toMatch(/^1 urgent report \(threat 1\)\.\nhttps?:\/\/\S+\/dashboard\/moderation$/)
+  expect(got.staff[0]).toMatch(/^1 new report;/)
+})
+
 it("spam alone pages nobody (control)", async () => {
   const [reporter, reported] = [await person("up_spam_reporter"), await person("up_spam_reported")]
   await sweep(await pastNow())

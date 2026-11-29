@@ -33,13 +33,13 @@ describe("report reasons", () => {
     }
   })
 
-  it("is urgent for exactly the four register reasons", () => {
+  it("is urgent for the four register reasons and a threat", () => {
     const urgent = Object.entries(REPORT_REASONS).filter(([, r]) => r.urgent).map(([v]) => v).sort()
-    expect(urgent).toEqual(["child_safety", "impersonation", "intimate_image", "under_18"])
+    expect(urgent).toEqual(["child_safety", "impersonation", "intimate_image", "threat", "under_18"])
   })
 
-  it("gives the sweep's page those four as URGENT_REASONS", () => {
-    expect([...URGENT_REASONS].sort()).toEqual(["child_safety", "impersonation", "intimate_image", "under_18"])
+  it("gives the sweep's page those five as URGENT_REASONS", () => {
+    expect([...URGENT_REASONS].sort()).toEqual(["child_safety", "impersonation", "intimate_image", "threat", "under_18"])
   })
 
   it("puts threats and the urgent reasons in S1, harassment in S2, spam and other in S3", () => {
