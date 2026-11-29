@@ -104,7 +104,8 @@ describe("GET /chat/groups/:id/messages: write and status, every kind of room", 
     const c = await crewOf(owner, [m])
     await db.chat_group_members.updateMany({ where: { chat_group_id: c.roomId, user_id: m.id }, data: { status: "muted", muted_at: new Date(), muted_by: owner.id } })
     const state = await writeOf(m, c.roomId)
-    expect(state.write).toEqual({ allowed: false, reason: "muted", reasonCode: "muted", message: null })
+    // A person muted them, and not a member of staff: `host` (`mutedByOf`).
+    expect(state.write).toEqual({ allowed: false, reason: "muted", reasonCode: "muted", mutedBy: "host", message: null })
   })
 })
 
