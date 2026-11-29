@@ -74,11 +74,14 @@ it("announces the new pending reports of all three kinds and the severe flags, o
   await runStaffAlertSweep(sec(60))
   await runStaffAlertSweep(sec(120))
 
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  const text = JSON.parse(fetchMock.mock.calls[0][1].body).text as string
+  // The staff message, and a page for the threat report (an urgent reason), on the staff channel: no page channel is set.
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  const texts = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body).text as string)
+  const text = texts.find((t) => t.includes("new reports")) ?? ""
   expect(text).toContain("3 new reports")
   expect(text).toContain("5 severe flags")
-  for (const id of [reporter, reported, host, eventId, group.id]) expect(text).not.toContain(id)
+  expect(texts.find((t) => t !== text)).toMatch(/^1 urgent report \(threat 1\)\./)
+  for (const t of texts) for (const id of [reporter, reported, host, eventId, group.id]) expect(t).not.toContain(id)
 })
 
 /**
@@ -139,6 +142,16 @@ describe("profanity-only flags", () => {
     const w = nextWindow()
     await w.flag({ slur: 0.9 }, 0.9)
     expect(await w.sweep()).toContain("1 severe flag;")
+  })
+
+  it("alerts on a threat-phrase hide at any confidence, judged or not, alone or beside a swear word", async () => {
+    const w = nextWindow()
+    await w.flag({ threat: 0.5 }, 0.5)
+    await w.flag({ threat: 0.9, unjudged: 0.9 }, 0.9)
+    await w.flag({ profanity: 0.95, threat: 0.95 }, 0.95)
+    const text = await w.sweep()
+    expect(text).toContain("3 severe flags;")
+    expect(text).not.toContain("could not judge")
   })
 
   it("alerts on a line the model judged abusive", async () => {
