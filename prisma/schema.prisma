@@ -410,6 +410,8 @@ model profiles {
   push_crew               Boolean   @default(true)
   /// "After the night": rating_request.
   push_night              Boolean   @default(true)
+  /// "Waves": somebody in the room waved at you (SCRUM-1527). Off sends nothing, no bell row either (`lib/wave-push.ts`).
+  push_waves              Boolean   @default(true)
   /// "Offers from places" (step 12): off, no venue's offer reaches them. Off
   /// by default since S-5 (2026-10-24, D21): promotional consent is opt-in.
   /// Rows made before then keep the true they were given (a product call).
@@ -1483,6 +1485,9 @@ enum notification_kind {
   /// A moderator or the automatic check took your board post down (SV9). Ids
   /// only; nothing of the post's words, on a lock screen or in this row.
   board_post_removed
+  /// Somebody in the room waved at you, while you were both inside (SCRUM-1527). Names nobody; sent to every build as
+  /// the room's `group_message` (`payloadFor`), three an hour at most (`lib/wave-push.ts`).
+  wave
 }
 
 /// One line in the notifications centre — the bell in The Pulse's top bar.
@@ -3401,6 +3406,11 @@ model sponsored_creatives {
   moderation_status moderation_status_type @default(pending)
   approved_by       String?
   approved_at       DateTime?              @db.Timestamptz(6)
+  /// The brand's name as the reviewer saw it when approving (SCRUM-1540). A
+  /// room names the brand only while `sponsors.name` still equals it, exactly;
+  /// otherwise the app says "Partner". Null when rejected, pending, or approved
+  /// before this column existed.
+  approved_sponsor_name String?
   created_at        DateTime               @default(now()) @db.Timestamptz(6)
 
   message event_sponsored_messages  @relation(fields: [message_id], references: [id], onDelete: Cascade)

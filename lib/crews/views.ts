@@ -9,6 +9,7 @@ import { blocksBetween } from "./blocks"
 import { CREW_TAG_IDEAS, openInviteWhere, tagView } from "./crews"
 import { crewPlansOf } from "./plans"
 import { crewBadges, nightsTogether } from "./signals"
+import { REACHABLE } from "../room-people"
 
 /**
  * Crews as their own members see them (`GET /crews`, `GET /crews/:id`).
@@ -50,7 +51,7 @@ const crewSelect = {
   hidden_at: true,
   room: { select: { id: true } },
   members: {
-    where: { user: { suspended_at: null, deletedAt: null } },
+    where: { user: REACHABLE },
     select: memberSelect,
     orderBy: { joined_at: "asc" as const },
   },
@@ -154,8 +155,8 @@ function crewView(
   }
 }
 
-/** The crew's members the invite door reads: everybody still here (not suspended, not deleted). */
-const ACTIVE_MEMBERS = { where: { user: { suspended_at: null, deletedAt: null } }, select: { user_id: true } } as const
+/** The crew's members the invite door reads: everybody still here (`REACHABLE`: not deleted, suspended or locked). */
+const ACTIVE_MEMBERS = { where: { user: REACHABLE }, select: { user_id: true } } as const
 
 /**
  * Would the accept take this invite (`acceptCrewInvite`, step 9 review H4)?

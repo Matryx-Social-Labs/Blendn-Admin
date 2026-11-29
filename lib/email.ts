@@ -6,6 +6,7 @@ import { db } from "./db"
 import { logger } from "./logger"
 import { BILLING_PLANS, grossRupees, gstSplit, planDay, rupees } from "./billing-plans"
 import { MIN_ATTENDEES } from "./connection-metrics"
+import type { Stage } from "./event-insights"
 import { dashboardHost, emailReplyTo, publicSiteOrigin } from "./env"
 import {
   approvedHtml,
@@ -494,7 +495,8 @@ export function ticketOrderEmail(opts: { subject: string; heading: string; parag
 
 /**
  * The host's morning results mail (SCRUM-1282). Free figures only, each already through `lib/disclosure`'s floor by
- * the caller: `checkedIn` null is under the floor, `averageRating` null is fewer than five raters. No names, no
+ * the caller: `checkedIn` null is under the floor, `averageRating` null is fewer than five raters, `met` null is the
+ * Overview's "Did people meet" held (fewer than 8 came), so the mail has no met line. No names, no
  * pseudonyms, no paid figure and no Plus (r-pricing "Do not"). No time either, so there is no zone to label.
  */
 export interface NightResults {
@@ -502,6 +504,8 @@ export interface NightResults {
   checkedIn: number | null
   averageRating: number | null
   ratingCount: number
+  /** The Overview's "Met someone" stage (SCRUM-1526): who was in a connection, and their share of who came. */
+  met: Stage | null
   moodMessages: number
   overviewUrl: string
   nextUrl: string
@@ -522,6 +526,11 @@ const count = (n: number) => n.toLocaleString("en-US")
 export function resultsEmail(r: NightResults) {
   const lines = [
     r.checkedIn === null ? "Fewer than 5 people checked in on Blend’n." : `${count(r.checkedIn)} people checked in on Blend’n.`,
+    // The funnel row's count and share as a sentence, like its neighbours; at nobody met, the panel's own sentence.
+    // `count` is never 1: a connection puts two people in it.
+    ...(r.met
+      ? [r.met.count === 0 ? "No connections: a pair counts once both say yes." : `${count(r.met.count)} people met someone, ${r.met.pct}% of those who came.`]
+      : []),
     r.averageRating === null
       ? "Guests are asked to rate the night today. The average shows on the results page once 5 people have rated."
       : `${r.averageRating.toFixed(1)} average rating from ${count(r.ratingCount)} people.`,

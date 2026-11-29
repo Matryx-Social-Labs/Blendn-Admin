@@ -2,7 +2,7 @@ import { logger } from "../logger"
 import { db } from "../db"
 import { emitChatMessageHidden, emitChatMemberMuted } from "../socket-server"
 import { AUTO_MUTE_HIDDEN_COUNT, AUTO_MUTE_WINDOW_MS, UNJUDGED_KEY } from "./config"
-import type { ModerationResult } from "./types"
+import type { ModerationResult, MutedBy } from "./types"
 
 /**
  * Hide a message: set moderation_status, soft-delete, and notify via socket.
@@ -180,7 +180,9 @@ export async function checkAndAutoMute(
         chatGroupId,
         userId,
         true,
-        "Auto-muted due to repeated policy violations"
+        "Auto-muted due to repeated policy violations",
+        undefined,
+        await mutedByOf(null)
       )
 
       logger.warn("User auto-muted due to repeated violations", {
@@ -317,19 +319,40 @@ function mapSource(
   }
 }
 
+/** A person's mute, by who applied it: a member of staff is Blend'n, anybody else running the night is the host. */
+export function mutedByRole(muterRole: string): Exclude<MutedBy, "auto"> {
+  return muterRole === "app_admin" ? "staff" : "host"
+}
+
 /**
- * Why a muted person cannot post, in words that are true.
- *
- * Both send routes said "Your messages have been flagged for policy
- * violations" to everyone muted — including somebody an organiser had muted
- * by hand with zero flags. Driven from the dashboard: Mute, then the phone
- * was told it had violated a policy. `muted_by` is the difference between an
- * organiser's decision and the pipeline's; say which.
+ * Who muted somebody, from their row's `muted_by`, as the one word the muted
+ * person is told (`MutedBy`): NULL is the room's filter, anybody else is a
+ * person, told apart by their role. Undefined when the muter's account is
+ * gone or cannot be read: muted, by nobody named, which is what a client does
+ * with an absent value, so a failed lookup never fails the read or the refusal
+ * it rides on. Never throws. Call it only for a member who is muted.
  */
-export function mutedRefusal(membership: { muted_by: string | null }): string {
-  return membership.muted_by
-    ? "The host has muted you in this room."
-    : "You are muted in this room. Your messages have been flagged for policy violations."
+export async function mutedByOf(mutedById: string | null): Promise<MutedBy | undefined> {
+  if (mutedById === null) return "auto"
+  try {
+    const muter = await db.user.findUnique({ where: { id: mutedById }, select: { role: true } })
+    if (!muter) logger.warn("Muter account not found; mute shown as by nobody named", { mutedById })
+    return muter ? mutedByRole(muter.role) : undefined
+  } catch (error) {
+    logger.error("Muter lookup failed; mute shown as by nobody named", { mutedById, error: String(error) })
+    return undefined
+  }
+}
+
+/**
+ * Why a muted person cannot post, in words that are true: the host's mute
+ * names the host, the filter's says it was the filter, and a mute by staff or
+ * by nobody known names nobody.
+ */
+export function mutedRefusal(mutedBy: MutedBy | undefined): string {
+  if (mutedBy === "host") return "The host has muted you in this room."
+  if (mutedBy === "auto") return "You are muted in this room. Your messages have been flagged for policy violations."
+  return "You are muted in this room."
 }
 
 // Lives with the room's read rule, which a poll read needs without this

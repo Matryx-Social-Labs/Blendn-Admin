@@ -56,6 +56,13 @@ export const ErrorResponseSchema = z
           "`RATE_LIMITED` (429 on the friend routes, with `retryAfter`). " +
           "Read `reasonCode ?? errorCode`."
       ),
+    mutedBy: z
+      .enum(["auto", "host", "staff"])
+      .optional()
+      .describe(
+        "On a 403 `USER_MUTED`: who muted you, `auto` (the room's filter), `host` (a person running the event) or `staff` (Blend'n). " +
+          "Never an id. Absent when nobody can be named; treat an absent or unknown value as muted, by nobody named."
+      ),
     retryAfter: z
       .number()
       .int()

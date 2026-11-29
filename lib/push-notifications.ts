@@ -9,7 +9,7 @@ import { db } from "./db"
 import { hit } from "./rate-limit-store"
 import { isRoomMuted } from "./room-mute"
 import { badgeCountsFor } from "./badge-count"
-import { characters, clipCharacters } from "./utils"
+import { clip } from "./utils"
 import { beganAsRequest } from "./conversation-identity"
 import { quietHolds } from "./quiet-hours"
 
@@ -18,7 +18,7 @@ const expo = new Expo()
 
 // Types for notification payloads
 export interface NotificationData {
-  type: "private_message" | "group_message" | "event_checkin" | "event_update" | "event_cancelled" | "announcement" | "message_request" | "message_request_response" | "waitlist_promoted" | "match" | "reveal_request" | "reveal" | "board_request" | "board_request_accepted" | "board_match" | "board_host_post" | "friend_request" | "friend_accepted" | "rating_request" | "crew_invite" | "crew_here" | "blend" | "venue_offer" | "event_changed" | "report_actioned" | "board_post_removed"
+  type: "private_message" | "group_message" | "event_checkin" | "event_update" | "event_cancelled" | "announcement" | "message_request" | "message_request_response" | "waitlist_promoted" | "match" | "reveal_request" | "reveal" | "board_request" | "board_request_accepted" | "board_match" | "board_host_post" | "friend_request" | "friend_accepted" | "rating_request" | "crew_invite" | "crew_here" | "blend" | "venue_offer" | "event_changed" | "report_actioned" | "board_post_removed" | "wave"
   conversationId?: string
   chatGroupId?: string
   eventId?: string
@@ -144,6 +144,7 @@ function deliveryForFlow9(data: NotificationData): Delivery {
     case "board_request":
     case "board_request_accepted":
     case "board_match":
+    case "wave":
       return { channelId: "matches" }
     // Only the host's latest note is true.
     case "board_host_post":
@@ -178,11 +179,18 @@ function deliveryForFlow9(data: NotificationData): Delivery {
  * What a build that predates a kind is sent in its place. `event_changed` is an
  * `event_update` to it, which it opens on the event, and so is `event_cancelled`; every other new kind opens
  * nothing there and is sent as itself.
+ *
+ * A wave (SCRUM-1527) is a `group_message` to every build: no build knows `wave`, and that is the type every installed
+ * build opens on the event's room (`chatGroupId`, `eventId`), keeps off the screen of somebody already reading the
+ * room, and shows as a person's capsule. Its delivery is still its own (`deliveryFor(data)`), never the room's.
  */
 function payloadFor(data: NotificationData | undefined, channelSet: number | null): NotificationData | undefined {
   if ((data?.type === "event_changed" || data?.type === "event_cancelled") && (channelSet ?? 0) < CHANNEL_SET_FLOW9) {
     return { ...data, type: "event_update" }
   }
+  // `kind: "wave"` is how a build that knows waves tells one from a reply (installed builds read `kind` for crew and
+  // Blend rooms only, so an event's room still opens).
+  if (data?.type === "wave") return { ...data, type: "group_message", kind: "wave" }
   return data
 }
 
@@ -206,7 +214,10 @@ export function declaredChannelSet(headers: Headers): number | null {
  * time, never write time: the row stays what happened, and a phone that has
  * updated reads it as `event_changed` from then on.
  */
-export function bellRowFor<T extends { kind: string; data?: unknown }>(row: T, channelSet: number | null): T {
+export function bellRowFor<T extends { kind: string; data?: unknown; body?: string }>(row: T, channelSet: number | null): T {
+  // A wave keeps its kind and opens its room (`payloadFor`); a build that does not know the kind titles the row with the
+  // sentence, not with the event's name alone.
+  if (row.kind === "wave") return { ...row, title: row.body, data: payloadFor(row.data as NotificationData, channelSet) }
   if ((row.kind !== "event_changed" && row.kind !== "event_cancelled") || (channelSet ?? 0) >= CHANNEL_SET_FLOW9) return row
   return { ...row, kind: "event_update", data: payloadFor(row.data as NotificationData, channelSet) }
 }
@@ -613,7 +624,7 @@ async function pushToDevices(options: SendNotificationOptions, notificationId: s
         data: withRowId(payloadFor(data, channelSet), notificationId) as Record<string, unknown>,
         badge,
         priority: "high",
-        ...deliveryFor(payloadFor(data, channelSet), channelSet),
+        ...deliveryFor(data, channelSet),
       })
     }
 
@@ -740,7 +751,7 @@ export async function sendBulkPushNotifications(
           data: { ...withRowId(payload, rowIds.get(userId)), userId } as Record<string, unknown>,
           badge: options.badge ?? badges.get(userId),
           priority: "high",
-          ...deliveryFor(payload, channelSet),
+          ...deliveryFor(data, channelSet),
         })
       }
     }
@@ -1175,11 +1186,6 @@ export async function notifyLobbyHostPost(
     body: clip(body, 120),
     data: { type: "board_host_post", eventId: event.id, hostPostId },
   })
-}
-
-/** A preview at most `max` characters long, cut between graphemes so an emoji is never halved (`clipCharacters`). */
-export function clip(text: string, max: number): string {
-  return characters(text) > max ? clipCharacters(text, max - 3) + "..." : text
 }
 
 /**

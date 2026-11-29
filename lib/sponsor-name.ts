@@ -1,3 +1,27 @@
+import { clip } from "./utils"
+
+/** The longest brand name the dashboard takes (`brandSchema`, `lib/sponsor-actions.ts`). */
+export const SPONSOR_NAME_MAX = 120
+
+/**
+ * What a brand name loses before a room shows it: control characters, bidi
+ * marks and overrides, zero-width spaces and `]`. Not ZWJ or ZWNJ (U+200D,
+ * U+200C), which Indic scripts and emoji sequences are written with.
+ */
+const UNSHOWN = /[\p{Cc}\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF\]]/gu
+
+/**
+ * A brand's name as a room shows it beside a sponsored message
+ * (`metadata.sponsor_name`, the socket's `sponsorName`; SCRUM-1072): one line,
+ * single spaces, nothing invisible, at most `SPONSOR_NAME_MAX`. Undefined when
+ * nothing visible is left, so the field is absent rather than empty and the app
+ * says "Partner".
+ */
+export function roomSponsorName(name: string | null | undefined): string | undefined {
+  const clean = (name ?? "").replace(/\s/g, " ").replace(UNSHOWN, "").replace(/ +/g, " ").trim()
+  return /[^\u200C\u200D ]/u.test(clean) ? clip(clean, SPONSOR_NAME_MAX) : undefined
+}
+
 /**
  * The normalised form of a brand name, used to catch duplicates.
  *

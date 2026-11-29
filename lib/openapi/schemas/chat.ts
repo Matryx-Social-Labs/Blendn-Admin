@@ -66,13 +66,17 @@ const ReactionSchema = z.object({
     .openapi({ description: "Whether the authenticated caller is one of them." }),
 })
 
+/** What a sponsored message's `metadata` says beyond its marker, on both room histories. */
+const SPONSORED_METADATA =
+  "A sponsored message (`sponsored_message_id`) also carries `sponsor_name`, its brand's name, when the brand has one and it is the name the running creative was approved under (SCRUM-1072, SCRUM-1540): absent otherwise, never empty. The content keeps its `📣 [Sponsored]` head."
+
 export const ChatMessageSchema = z
   .object({
     id: z.string().uuid(),
     type: z.string(),
     content: z.string().nullable().openapi({ description: "Message text. Null when moderation_hidden is true." }),
     moderation_hidden: z.boolean().optional().openapi({ description: "True if this message was hidden by moderation. Content will be null. Only returned to the message sender." }),
-    metadata: z.unknown().nullable(),
+    metadata: z.unknown().nullable().openapi({ description: SPONSORED_METADATA }),
     pollId: z
       .string()
       .uuid()
@@ -103,6 +107,12 @@ export const RoomMuteSchema = z
   })
   .openapi("RoomMute")
 
+/** Who muted the caller (`mutedByOf`, `lib/moderation/actions.ts`): one word, never an id. */
+export const MutedBySchema = z
+  .enum(["auto", "host", "staff"])
+  .describe("Who muted you, while `reason` is `muted` and only then: `auto` (the room's filter), `host` (a person running the event) or `staff` (Blend'n). Never an id. Absent when nobody can be named; treat an absent or unknown value as muted, by nobody named. Additive.")
+  .openapi("MutedBy")
+
 /** Whether the room takes writes from the caller, and why not (`mayWriteToRoom`, `lib/chat-window.ts`). */
 export const RoomWriteSchema = z
   .object({
@@ -111,6 +121,7 @@ export const RoomWriteSchema = z
       .enum(["archived", "locked", "window_closed", "not_open_yet", "hidden", "not_live", "muted", "banned", "left"])
       .nullable()
       .describe("Null when `allowed`."),
+    mutedBy: MutedBySchema.optional(),
     message: z
       .string()
       .nullable()
@@ -304,7 +315,7 @@ export const GroupChatMessageSchema = z
     parent_id: z.string().uuid().nullable(),
     type: z.enum(["text", "image", "video", "system", "sponsored", "announcement", "poll"]),
     content: z.string().nullable().describe("Null when `moderation_hidden`."),
-    metadata: z.unknown().nullable(),
+    metadata: z.unknown().nullable().describe(SPONSORED_METADATA),
     is_edited: z.boolean(),
     edited_at: z.string().datetime().nullable(),
     is_pinned: z.boolean(),
@@ -348,6 +359,7 @@ export const GroupMessagesResponseSchema = z
         allowed: z.boolean().describe("May you send here now."),
         reason: z.string().nullable().describe("Why not: `locked`, `archived`, `window_closed`, `not_open_yet`, `hidden`, `not_live`, `muted`, `banned`, `left` or `not_member`."),
         reasonCode: z.string().nullable().describe("Equal to `reason`, under the name every refusal carries."),
+        mutedBy: MutedBySchema.optional(),
         message: z.string().nullable().describe("A sentence for a closed room; null for a mute, ban or leave."),
       })
       .describe("Whether you may write, for every kind of room (the answer `POST` gives), so the composer needs no second door read. Additive."),

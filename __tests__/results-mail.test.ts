@@ -17,6 +17,9 @@ const mockRatingGroups = jest.fn()
 jest.mock("@/lib/rating-batches", () => ({ publishedRatingGroups: (...a: unknown[]) => mockRatingGroups(...a) }))
 const mockDigest = jest.fn()
 jest.mock("@/lib/feedback-digest", () => ({ buildFeedbackDigest: (...a: unknown[]) => mockDigest(...a) }))
+// The Overview's own read of the night (lib/event-insights.ts): the mail's met figure is its funnel's "Met someone".
+const mockInsights = jest.fn()
+jest.mock("@/lib/event-insights", () => ({ eventInsights: (...a: unknown[]) => mockInsights(...a) }))
 
 import { sendResultsMails } from "@/lib/results-mail"
 import { RATING_REQUEST_ENDED_WITHIN_MS } from "@/lib/services/event-notifications.service"
@@ -42,7 +45,11 @@ let fetchStatus: (to: string) => number = () => 200
 /** `results_mailed_at` as the database would keep it: the conditional update wins once. */
 let mailedAt: Date | null = null
 
-function world(o: { attendees?: number; raters?: [number, number, number, number, number]; feedback?: number; members?: { id: string; email: string }[] } = {}) {
+type Funnel = { held: true; floor: number } | { held: false; met: { count: number; pct: number } }
+
+function world(
+  o: { attendees?: number; raters?: [number, number, number, number, number]; feedback?: number; members?: { id: string; email: string }[]; funnel?: Funnel } = {}
+) {
   mailedAt = null
   mockDb.events.findMany.mockImplementation(async () => (mailedAt ? [] : [EVENT]))
   mockDb.events.updateMany.mockImplementation(async (args: { where: { results_mailed_at: null }; data: { results_mailed_at: Date } }) => {
@@ -61,6 +68,8 @@ function world(o: { attendees?: number; raters?: [number, number, number, number
   )
   // The host's view of the Overview's mood panel: its total is exact for a host at any size (moodSplit, "host").
   mockDigest.mockResolvedValue({ total: o.feedback ?? 0 })
+  // Held unless a test says otherwise, so the suites above read the mail as it was before the met line.
+  mockInsights.mockResolvedValue({ attendees: o.attendees ?? 42, funnel: o.funnel ?? { held: true, floor: 8 } })
   mockDb.email_suppressions.findUnique.mockResolvedValue(null)
 }
 
@@ -365,4 +374,99 @@ describe("zero check-ins (Fable advisor pick, 2026-11-26)", () => {
 it("never throws: it runs on a timer in the server process", async () => {
   mockDb.events.findMany.mockRejectedValue(new Error("db down"))
   await expect(sendResultsMails(TEN_IST)).resolves.toBe(0)
+})
+
+/*
+ * SCRUM-1526: the printed leave-behind promises "how many actually met". The figure is the Overview's own: its
+ * "Did people meet" panel's "Met someone" row, through the same read (`eventInsights`) and so the same floor. Below the
+ * floor the mail has no met line at all; above it with nobody met, what the panel says for that case.
+ */
+describe("met someone (SCRUM-1526)", () => {
+  const met = (count: number, pct: number): Funnel => ({ held: false, met: { count, pct } })
+  /** The HTML as read: its stylesheet and attributes carry pixel sizes, hex colours and "100%", not figures. */
+  const visible = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, " ")
+  const mailed = async () => {
+    expect(await sendResultsMails(TEN_IST)).toBe(2)
+    return sent[0]
+  }
+
+  it("reads the night through the Overview's own function, for this event", async () => {
+    await sendResultsMails(TEN_IST)
+    expect(mockInsights).toHaveBeenCalledWith(EVENT.id)
+  })
+
+  it("above the floor: the Overview's figure as a sentence, in the text and the HTML", async () => {
+    world({ attendees: 42, funnel: met(12, 29) })
+    const mail = await mailed()
+    expect(mail.text).toContain("\n12 people met someone, 29% of those who came.\n")
+    expect(mail.html).toContain("12 people met someone, 29% of those who came.")
+    // In the funnel's order: after who came, before the rating.
+    expect(mail.text.indexOf("checked in on Blend’n.")).toBeLessThan(mail.text.indexOf("met someone"))
+    expect(mail.text.indexOf("met someone")).toBeLessThan(mail.text.indexOf("rate the night"))
+    expect(mail.html.indexOf("checked in on Blend’n.")).toBeLessThan(mail.html.indexOf("met someone"))
+    expect(mail.html.indexOf("met someone")).toBeLessThan(mail.html.indexOf("rate the night"))
+    // No dashboard row dropped between sentences.
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/Met someone:|·/)
+  })
+
+  it("a large night prints the count as the Overview does (en-US grouping)", async () => {
+    world({ attendees: 12480, funnel: met(6240, 50) })
+    const mail = await mailed()
+    expect(mail.text).toContain("6,240 people met someone, 50% of those who came.")
+    expect(mail.html).toContain("6,240 people met someone, 50% of those who came.")
+  })
+
+  it("below the floor: no met line at all, no zero, no held figure", async () => {
+    world({ attendees: 7, funnel: { held: true, floor: 8 } })
+    const mail = await mailed()
+    for (const part of [mail.text, mail.html]) {
+      expect(part).not.toMatch(/met someone/i)
+      expect(part).not.toMatch(/held back|connection/i)
+    }
+  })
+
+  it("above the floor with nobody met: only the panel's own sentence for that case, no zero in front of it", async () => {
+    world({ attendees: 9, funnel: met(0, 0) })
+    const mail = await mailed()
+    const line = "No connections: a pair counts once both say yes."
+    expect(mail.text).toContain(`\n${line}\n`)
+    expect(mail.html).toContain(`>${line}<`)
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/met someone|\b0 people|0%|·/i)
+  })
+
+  it("counts only: nothing of the funnel but the met stage reaches the mail", async () => {
+    mockInsights.mockResolvedValue({
+      attendees: 42,
+      funnel: { held: false, met: { count: 12, pct: 29 }, reachedOut: { count: 20, pct: 48 }, connections: 777, byWay: { waves: 555, lobby: 0, requests: 0 } },
+      lobby: { posts: 333 },
+    })
+    const mail = await mailed()
+    expect(visible(mail.html)).toContain("12 people met someone, 29% of those who came.")
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
+  })
+
+  it("an insights read that throws costs the met line, not the mail, and says so in the log", async () => {
+    // A huge night's connectionCounts past the 8 s statement timeout, or a pool timeout: the rest of the mail still goes.
+    const error = jest.spyOn(console, "error").mockImplementation(() => {})
+    world({ attendees: 42, funnel: met(12, 29) })
+    mockInsights.mockRejectedValue(new Error("canceling statement due to statement timeout"))
+    expect(await sendResultsMails(TEN_IST)).toBe(2)
+    expect(sent[0].text).toContain("42 people checked in on Blend’n.")
+    expect(sent[0].text).not.toMatch(/met someone/i)
+    expect(mailedAt).toEqual(TEN_IST)
+    expect(error.mock.calls.flat().join(" ")).toMatch(/Results mail: met line left out[\s\S]*e0000000-0000-4000-8000-000000000001[\s\S]*statement timeout/)
+    error.mockRestore()
+  })
+
+  it("is read once per night, not per recipient", async () => {
+    await sendResultsMails(TEN_IST)
+    expect(mockInsights).toHaveBeenCalledTimes(1)
+  })
+
+  it("the zero check-in mail is unchanged: no met line, and no insights read behind it", async () => {
+    world({ attendees: 0, funnel: { held: true, floor: 8 } })
+    expect(await sendResultsMails(TEN_IST)).toBe(2)
+    expect(sent[0].text).not.toMatch(/met someone/i)
+    expect(mockInsights).not.toHaveBeenCalled()
+  })
 })

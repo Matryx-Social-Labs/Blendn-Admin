@@ -268,7 +268,8 @@ A phone signed out everywhere is refused with the same message and no code. A so
 already open when its account is deleted, suspended or stamped is closed by the
 server: at once when a route in the server made the change, and at the server's next
 read of its blocked-accounts set when another process did
-(`scripts/under-18-accounts.ts`).
+(`scripts/under-18-accounts.ts`). The server re-reads that set every 30 seconds
+whether or not a request arrives.
 
 **Update required.** The app sends `X-App-Version` (native only). When
 `MOBILE_MIN_APP_VERSION` is set and the header is a plain dotted version
@@ -800,10 +801,10 @@ events, so the id is gone and answers like any unknown id.
 
 ### Notifications: preferences, row details, badge (Flow 9)
 
-**`GET` / `PUT /me/notification-preferences`**: `{ matches, crew, night }`, all
+**`GET` / `PUT /me/notification-preferences`**: `{ matches, crew, night, waves }`, all
 booleans, all `true` by default. `PUT` takes any non-empty subset (a missing key is
 left as it is; an unknown key or a non-boolean is a 400 `VALIDATION_FAILED`) and
-answers all three. `GET` also says **`mutedRooms`**, an integer: how many rooms you
+answers all four. `GET` also says **`mutedRooms`**, an integer: how many rooms you
 have silenced, exactly the ones `GET /me/muted-rooms` lists, counted up to **1000**
 (show "999+" at 1000); a person with more than 10,000 muted rooms to look through reads a lower bound. `PUT` does not send it. The send path honours the switches, on
 the single and the bulk sender:
@@ -813,13 +814,14 @@ the single and the bulk sender:
 | `matches`, Matches and friends | `match`, `reveal_request`, `reveal`, `friend_request`, `friend_accepted`, `board_request`, `board_request_accepted` |
 | `crew`, Your crew | `crew_invite`, `crew_here`, `blend` |
 | `night`, After the night | `rating_request` |
+| `waves`, Waves | `wave`, and its bell row too (SCRUM-1527) |
 
-They stop the **push only**; the bell row is written first, as for `push_enabled`
+`matches`, `crew` and `night` stop the **push only**; the bell row is written first, as for `push_enabled`
 (the master, which is still on top of these). **Offers keep their own pair**,
 `GET/PUT /me/offers` (`enabled`, `pushes`), and are *opt-in* by App Store rule:
 `pushes` defaults off. A DM, a message request, a room reply (muted per room), an
 event's change and a report's outcome have no switch here. Stored as
-`profiles.push_matches`, `push_crew`, `push_night`.
+`profiles.push_matches`, `push_crew`, `push_night`, `push_waves`.
 
 **`GET /notifications`** items gain, all optional:
 
@@ -1315,8 +1317,22 @@ anonymous conversation.
   you here) may be sent until the room closes (`chatWindowState`: the event's end
   plus its window, or a venue day's reset), even if either of you has left.
 - **One-way** sends `room:wave` to them. **Mutual** sends `room:match` to both
-  instead, and the match push to the earlier waver only. **No push for a single
-  wave.**
+  instead, and the match push to the earlier waver only.
+- **The wave push** (SCRUM-1527): a new one-way wave while both of you are
+  checked in now pushes the person waved at, once: title the event's name
+  (60 characters, then "..."), body "Someone at {event} waved at you". Nothing of
+  the sender: no name, pseudonym, photo or id, on the lock screen or in `data`.
+  Sent with the ping and only where the ping goes; a wave back sends none (it is
+  a match's push, or one of you may have left). At most **3 an hour** per
+  recipient, counted from their `wave` bell rows; a later wave is stored, listed
+  and pinged as ever, with no push and no bell row. Nothing for somebody whose
+  `waves` switch is off. On the wire `data` is `{ type: "group_message",
+  kind: "wave", chatGroupId, eventId, notificationId }`, which every installed
+  build opens on the event's room (it reads `kind` for crew and Blend rooms
+  only); a build that knows waves keys on `kind: "wave"`; the bell row's `kind` is `wave`, its `title` the body's
+  sentence, and its `data` the same room shape. Android channel `messages`
+  (`matches` on a Flow 9 build); quiet hours never hold it, since its recipient
+  is checked in.
 - **Limits, read before anything about the recipient** (so a 429 says nothing
   about them): 20 per room per hour, 60 a day; an account under 24 h old 5 per
   room per hour and 15 a day; once 20 of your waves in the last 24 h are
@@ -2647,6 +2663,22 @@ back as a single `NOT_CHECKED_IN` covering several unrelated situations, so the
 app either showed the wrong reason or let someone type a paragraph and then threw
 it away. `closesAt` lets the room show an honest countdown.
 
+**`mutedBy`** (additive) says who muted you, while `reason` is `muted` and only
+then: `auto` (the room's filter), `host`
+(a person running the event, from the dashboard) or `staff` (Blend'n). It is
+one word, never an id or a name. It is absent when nobody can be named (the
+muter's account is gone), and on a server older than this field: treat an
+absent or unknown value as muted, by nobody named. `GET
+/chat/groups/:chatGroupId/messages` carries it in its `write` too, and a 403
+`USER_MUTED` on a send or a reaction carries it beside `error`, whose sentence
+follows the same word:
+
+| `mutedBy` | `error` |
+|---|---|
+| `host` | The host has muted you in this room. |
+| `auto` | You are muted in this room. Your messages have been flagged for policy violations. |
+| `staff`, or absent | You are muted in this room. |
+
 **`status`** (S-12, additive) is the room's own state, `active`, `locked`
 (the organizer's lock) or `archived`, the same for everybody in it. Read the lock from it,
 not from `write.reason`: that is the caller's own answer, and names their
@@ -2712,6 +2744,8 @@ turned up, or who left an hour ago, has a room whose event is mid-flight.
 | limit | int | Messages per page (default 50) |
 
 **The shape is the stored row, snake_case** — `created_at`, `is_edited`, `edited_at`, `parent_id`, `client_id`, `deleted_at`, `deleted_by`, `moderation_status`, plus `moderation_hidden`, `user`, `reactions` (tallies), `parent_message` (`{ id, type, metadata, content, user: { id, name } }` or null) and `_count.replies`. It is not the camelCase message of `GET /events/:eventId/chat`; `pagination` is `{ hasMore, nextCursor }`. The response also carries `status` (the room's state) and `write: { allowed, reason, reasonCode, message }` — whether you may send now, for every kind of room (event, crew, Mix, Lobby post), the answer `POST` gives (`reason` is `locked`, `archived`, `window_closed`, `not_open_yet`, `hidden`, `not_live`, `muted`, `banned`, `left` or `not_member`; `reasonCode` equals it; `message` is a sentence for a closed room and null for a mute, ban or leave). `GET /events/:eventId/chat`'s `write` carries `reasonCode` too. In a **crew's** room `user.image` (and the participants' `avatar`, and `userImage` on the socket's `chat:message`) is the member's photo, except for a member who chose to keep themselves anonymous; no other kind of room sends one.
+
+**A sponsored message names its brand (SCRUM-1072).** In this history and in `GET /events/:eventId/chat`, a sponsored send's `metadata` is returned as stored (the event route nulls it on a message moderation hid; this one does not): `sponsored_message_id`, `creative_id`, `sponsor_id`, `media_url` / `media_type` on a photo or a clip, and `sponsor_name`, the brand's name (one line, no control, bidi or zero-width characters, at most 120 characters), when the brand has one and it is the name the running creative was approved under (compared exactly; SCRUM-1540). Otherwise, or with no usable name, the key is absent, never empty: after a rename the app says "Partner" until a creative is approved under the new name. The content keeps its `📣 [Sponsored]` head, which builds that predate the field read to say "Partner" and to keep an advert out of the chat list. The socket's `chat:message` carries the same name as `message.sponsorName`.
 
 **Who may read (SCRUM-205):** an `active`, `muted` or `left` member. A `banned` member gets `403 USER_BANNED` — "The host has removed you from this room." when a person pressed Ban. A ban nobody pressed is the one a suspension leaves behind, and only a restored account can reach this point, so it reads "Your account was restored, but you are not back in this room yet. Check in at the event to rejoin it." Checking in lifts that ban (SCRUM-291). A draft or deleted event's room (or a closed room of any other kind) answers `404 NOT_FOUND`; when the caller has a membership row it also carries `reasonCode: "ROOM_CLOSED"`, `roomKind` and `roomName`, so the app can say what closed. A caller with no membership row gets the bare 404, so a guessed id never learns a name. The same rule (`roomReadDenial`, `lib/chat-window.ts`) governs `GET …/participants`, `GET /events/:eventId/chat` and the socket's `join:chat`; before it, the three GETs served the room to anybody with a membership row, banned included.
 
@@ -2807,7 +2841,7 @@ does not offer Delist.
 | POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
 | GET | `/conversations/:id` | Get conversation |
 | GET | `/conversations/:id/messages` | Get messages |
-| POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below |
+| POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
 | DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
 #### Opening a thread, delivery, replies and retries (SCRUM-406, 408, 409, 410)
@@ -3187,7 +3221,7 @@ un-reveal anything already seen — nothing can.
 |--------|----------|-------------|
 | GET | `/message-requests` | List pending requests |
 | POST | `/message-requests` | Send a message request |
-| POST | `/message-requests/:id/respond` | Accept / decline / block |
+| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has |
 
 **Only an accept tells the sender** (SCRUM-621): a push and a bell row, "Message
 request accepted" / "Your message request was accepted", naming nobody (launch
@@ -4352,17 +4386,28 @@ Three rules follow from that:
   cleared on account deletion along with the rest of the profile.
 
 Malformed input is **400, not a silent no-op**: a date that does not parse, is
-in the future, or implies an age outside 18–100 is refused, because storing
-nothing while telling the user their profile saved is the worse failure.
+in the future, or implies an age over 100 is refused, because storing
+nothing while telling the user their profile saved is the worse failure. A real
+date under 18 is not malformed: it locks the account (below).
 
 Five consequences worth knowing about:
 
 - **Age and intent may be sent together.** The gate reads the age *after* the
   request, so the onboarding screens can save both in one call. Works with
   `dateOfBirth` in place of `age`, with the same precedence as everywhere else.
-- **A new age or `dateOfBirth` under 18 is refused (400)** since SCRUM-330, so
-  "set 25, tick dating, set 15" never lands. Clearing the age (`age: null`, no
-  birth date on file) makes it unknown, and unknown strips the tag.
+- **A new age or `dateOfBirth` under 18 locks the account** (D-027), so
+  "set 25, tick dating, set 15" never lands. The answer is **403** `FORBIDDEN`,
+  `reasonCode` `AGE_RESTRICTED`, “Blend’n is for people 18 and over. If your
+  date of birth is wrong, write to grievance@blendn.app.”, and nothing else the
+  request carried is written. `profiles.under_18_since` is set (a stamp already
+  set is kept), no birth date or stored age is kept, and the orientation, `interested_in`,
+  `show_orientation` and the account's push tokens are cleared; the account's
+  next request is refused at once, its open sockets close and its open
+  check-ins end. From then on it is a stamped account (below): an adult date
+  sent after it is a bare 401, as every route is, and an account stamped before
+  this server has read the stamp gets the same 403 for any `age` or
+  `dateOfBirth`. Clearing the age (`age: null`, no birth date on file) makes it
+  unknown, and unknown strips the tag.
 - **Finishing onboarding needs an adult on file.** `onboarded: true` on a profile
   that is not yet onboarded is **403** "Blend'n is for people 18 and over. Add
   your date of birth to finish." unless the age after the request is 18+ — send
@@ -4381,8 +4426,10 @@ Five consequences worth knowing about:
   a derived age under 18, or `profiles.under_18_since` set, onboarded or not.
   The same routes, and accepting a message request, answer **403** with `errorCode` and `reasonCode` both
   `AGE_RESTRICTED` and “Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app.” The
-  stamp is set by `scripts/under-18-accounts.ts --apply --limit <n>` (never on
-  an account with a staff role or an organisation membership), which ends the
+  stamp is set by an under-18 entry on `PUT /profiles/:userId` (above), and by
+  `scripts/under-18-accounts.ts --apply --limit <n>` (never on
+  an account with a staff role or an organisation membership), which clears the
+  same fields and ends the
   stamped accounts' open check-ins and erases a stamped account 14 days on
   through the same erasure as `DELETE /account`; staff clear it with
   `--correct` on a corrected birth date. **A stamp locks the account**: sign-in,
@@ -4400,6 +4447,22 @@ Five consequences worth knowing about:
   match or invite link), opening a friend's DM, a wave, a like, a crew invite,
   a crew's like of a person and asking a Lobby post's author each answer such
   an account exactly as they answer an id nobody has, and write nothing.
+- **Such an account is listed and answered as a deleted one is** (`REACHABLE`).
+  It is in no list that shows a person: `GET /friends` (and its `count`),
+  `GET /friends/requests` both ways, `GET /message-requests` (and its
+  `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
+  request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
+  and `GET /board/requests`, a crew's members and the invites it sends (whose
+  accept is the 404 of a crew that does not exist), the waves waiting in a room,
+  the add-friend offer on a match and the people to rate after one. The counts
+  follow the lists: the app icon's badge (unread threads, message requests,
+  Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
+  /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
+  their own 404. A send into a conversation that already exists with it is
+  `404` "Conversation not found", as for a closed conversation, and writes
+  nothing; reading the thread's history is unchanged. Declining its message
+  request or Lobby ask answers as accepting does, `404`, as for an id nobody
+  has; `block` and the asker's own `withdraw` are unchanged.
 - **Check-in filters rather than refuses.** A profile written before this rule
   can still carry `dating`; copying it onto a check-in row drops it silently,
   because nobody should be kept out of a room over a stale profile field.
@@ -4590,7 +4653,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/uploads/presigned-url` | Get S3 presigned upload URL |
-| DELETE | `/uploads/delete` | Delete your own `profile` or `chat` upload; any other URL is `403` |
+| DELETE | `/uploads/delete` | Delete your own profile photo; any other URL (a chat upload included) is `403`. A photo moderation has not judged is kept until its verdict, one it pulled is held; the answer is `deleted: true` either way |
 
 ### POST /uploads/presigned-url
 ```json

@@ -12,6 +12,7 @@ import { db } from "./db"
 import { beat } from "./heartbeat"
 import { logger } from "./logger"
 import { placementIsRunnable } from "./placement-phase"
+import { roomSponsorName } from "./sponsor-name"
 import { attendeeLabel } from "./pseudonym"
 import { sweepExpiredGrants } from "./upload-grants"
 
@@ -425,13 +426,20 @@ async function sendOne(
    */
   const creative = await db.sponsored_creatives.findFirst({
     where: { message_id: campaign.id, moderation_status: "approved" },
-    select: { id: true, content: true, media_url: true, media_type: true },
+    select: { id: true, content: true, media_url: true, media_type: true, approved_sponsor_name: true },
     orderBy: { created_at: "desc" },
   })
   if (!creative) {
     await deactivate(campaign.id, token, "No approved creative to send.")
     return "deactivated"
   }
+
+  // The brand's name beside the content, never in it: installed builds read the head to keep an advert out of the chat list (SCRUM-1072).
+  // Only the name a reviewer approved this revision under, compared exactly; after a rename, none until the next approval (SCRUM-1540).
+  const sponsor = await db.sponsors.findUnique({ where: { id: campaign.sponsor_id }, select: { name: true } })
+  const reviewed = sponsor != null && sponsor.name === creative.approved_sponsor_name
+  if (sponsor && !reviewed) logger.warn("Sponsored send without its brand name", { campaignId: campaign.id })
+  const sponsorName = reviewed ? roomSponsorName(sponsor.name) : undefined
 
   const audience = await roomSnapshot(groupId, campaign.id)
 
@@ -517,6 +525,7 @@ async function sendOne(
         sponsored_message_id: campaign.id,
         creative_id: creative.id,
         sponsor_id: campaign.sponsor_id,
+        ...(sponsorName ? { sponsor_name: sponsorName } : {}),
         ...(creative.media_url
           ? { media_url: creative.media_url, media_type: creative.media_type }
           : {}),
@@ -543,6 +552,7 @@ async function sendOne(
     type,
     createdAt: created.created_at.toISOString(),
     userId: event.organizer_id,
+    sponsorName,
   })
 
   await finalize(campaign, token, now)
@@ -595,7 +605,7 @@ async function connected(groupId: string): Promise<number> {
 
 async function emit(
   groupId: string,
-  message: { id: string; content: string; type: string; createdAt: string; userId: string }
+  message: { id: string; content: string; type: string; createdAt: string; userId: string; sponsorName?: string }
 ): Promise<void> {
   try {
     const { emitChatMessage } = await import("./socket-server")
@@ -611,6 +621,7 @@ async function emit(
       kind: "sponsored",
       userId: message.userId,
       userName: "Sponsored",
+      ...(message.sponsorName ? { sponsorName: message.sponsorName } : {}),
       createdAt: message.createdAt,
     })
   } catch (error) {

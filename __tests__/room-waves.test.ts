@@ -51,6 +51,9 @@ jest.mock("@/lib/room-people", () => ({
 
 const mockEmitWave = jest.fn()
 jest.mock("@/lib/socket-server", () => ({ emitRoomWave: (...a: unknown[]) => mockEmitWave(...a) }))
+/** The wave's push (SCRUM-1527): who is pushed is decided here; what it says is wave-push.test.ts. */
+const mockNotifyWave = jest.fn()
+jest.mock("@/lib/wave-push", () => ({ notifyWave: (...a: unknown[]) => mockNotifyWave(...a) }))
 
 /** Stored waves, `event|from|to`; the cap the sender is at (null: under every cap); the room open or closed. */
 const waves = new Set<string>()
@@ -131,6 +134,7 @@ beforeEach(() => {
   mockRoomOpen.mockResolvedValue(true)
   mockOpenIfMutual.mockResolvedValue({ mutual: false })
   mockAnnounce.mockResolvedValue(undefined)
+  mockNotifyWave.mockResolvedValue(true)
   mockAuth.mockResolvedValue({ userId: ME, email: "me@b.com" })
   inside(ME, THEM)
   mockBlocked.mockResolvedValue(false)
@@ -502,5 +506,75 @@ describe("hosts never wave and are never waved at", () => {
       where.user_id === ME ? { id: "ci", kind: "staff" } : { id: "ci", kind: "attendee" }
     )
     expect((await (await wave()).json()).errorCode).toBe("NOT_CHECKED_IN")
+  })
+})
+
+describe("the wave's push (SCRUM-1527, D-060): one, to the person waved at, only while both are inside", () => {
+  it("a new wave between two people inside now pushes the recipient once, with the event and nothing of the sender", async () => {
+    expect((await wave()).status).toBe(200)
+    expect(mockNotifyWave).toHaveBeenCalledTimes(1)
+    expect(mockNotifyWave).toHaveBeenCalledWith(EVENT, THEM)
+  })
+
+  it("a second tap on the same person pushes nothing more (W1)", async () => {
+    await wave()
+    await wave()
+    expect(mockNotifyWave).toHaveBeenCalledTimes(1)
+  })
+
+  it("a refused wave (they are not inside) pushes nothing", async () => {
+    attendance([ME], [THEM])
+    expect((await wave()).status).toBe(403)
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a blocked pair pushes nothing", async () => {
+    mockBlocked.mockResolvedValue(true)
+    expect((await wave()).status).toBe(403)
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a sender the recipient's lists hide (an unmatch, a report) is stored but pushes nothing, as the ping is held", async () => {
+    mockHidden.mockResolvedValue(new Set([ME]))
+    expect((await wave()).status).toBe(200)
+    expect(mockEmitWave).not.toHaveBeenCalled()
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a wave back that makes a match is the match's push, never a second one", async () => {
+    waves.add(`${EVENT}|${THEM}|${ME}`)
+    mockOpenIfMutual.mockResolvedValue({ mutual: true, conversationId: "conv-1" })
+    expect((await wave()).status).toBe(200)
+    expect(mockAnnounce).toHaveBeenCalled()
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a wave back from somebody who has left pushes nothing: both must be inside now", async () => {
+    waves.add(`${EVENT}|${THEM}|${ME}`)
+    attendance([THEM], [ME])
+    expect((await wave()).status).toBe(200)
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a wave back to somebody who has left pushes nothing either", async () => {
+    waves.add(`${EVENT}|${THEM}|${ME}`)
+    attendance([ME], [THEM])
+    expect((await wave()).status).toBe(200)
+    expect(mockNotifyWave).not.toHaveBeenCalled()
+  })
+
+  it("a push that fails never fails the wave, nor escapes as an unhandled rejection", async () => {
+    const unhandled = jest.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      mockNotifyWave.mockRejectedValue(new Error("boom"))
+      const res = await wave()
+      expect(res.status).toBe(200)
+      expect(waves.has(`${EVENT}|${ME}|${THEM}`)).toBe(true)
+      await new Promise((r) => setImmediate(r))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
   })
 })

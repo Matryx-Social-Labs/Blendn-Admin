@@ -19,32 +19,35 @@ export const dynamic = "force-dynamic"
  *     friend request and its acceptance, a board ask and its answer.
  *   - `crew`    — Your crew: an invite, "We're here", a Blend.
  *   - `night`   — After the night: "How was it?".
+ *   - `waves`   — Somebody in the room waved at you (SCRUM-1527).
  *
- * All three default to true. They stop the PUSH only; the bell row is written
- * first (`recordNotification`). Offers have their own pair at `/me/offers`
+ * All four default to true. The first three stop the PUSH only; the bell row is
+ * written first (`recordNotification`). `waves` off sends nothing, bell row
+ * included (`lib/wave-push.ts`): the room's own wave list is where they wait. Offers have their own pair at `/me/offers`
  * (opt-in by App Store rule), and a DM, a room reply, an event's change and a
  * report's outcome have no switch here.
  *
  * GET also says **`mutedRooms`**: how many rooms you have silenced, the ones
  * `GET /me/muted-rooms` lists, counted up to 1000 (the app shows "999+").
  *
- * PUT takes any non-empty subset of real booleans and answers all three. A
+ * PUT takes any non-empty subset of real booleans and answers all four. A
  * key it does not know is refused, so a typo changes nothing.
  */
 const putSchema = z
-  .object({ matches: z.boolean().optional(), crew: z.boolean().optional(), night: z.boolean().optional() })
+  .object({ matches: z.boolean().optional(), crew: z.boolean().optional(), night: z.boolean().optional(), waves: z.boolean().optional() })
   .strict()
-  .refine((b) => b.matches !== undefined || b.crew !== undefined || b.night !== undefined, {
+  .refine((b) => Object.values(b).some((v) => v !== undefined), {
     message: "Say what to change",
   })
 
-const select = { push_matches: true, push_crew: true, push_night: true } as const
+const select = { push_matches: true, push_crew: true, push_night: true, push_waves: true } as const
 
 /** No profile row reads as the defaults, as the send path does. */
-const shape = (p: { push_matches: boolean; push_crew: boolean; push_night: boolean } | null) => ({
+const shape = (p: { push_matches: boolean; push_crew: boolean; push_night: boolean; push_waves: boolean } | null) => ({
   matches: p?.push_matches ?? true,
   crew: p?.push_crew ?? true,
   night: p?.push_night ?? true,
+  waves: p?.push_waves ?? true,
 })
 
 export async function GET(request: NextRequest) {
@@ -76,11 +79,12 @@ export async function PUT(request: NextRequest) {
 
     const parsed = putSchema.safeParse(await readJson(request))
     if (!parsed.success) return validationErrorResponse(parsed.error)
-    const { matches, crew, night } = parsed.data
+    const { matches, crew, night, waves } = parsed.data
     const data = {
       ...(matches !== undefined && { push_matches: matches }),
       ...(crew !== undefined && { push_crew: crew }),
       ...(night !== undefined && { push_night: night }),
+      ...(waves !== undefined && { push_waves: waves }),
     }
 
     const saved = await db.profiles.upsert({ where: { id: authUser.userId }, create: { id: authUser.userId, ...data }, update: data, select })

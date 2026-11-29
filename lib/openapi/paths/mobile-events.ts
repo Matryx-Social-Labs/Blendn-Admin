@@ -1207,7 +1207,8 @@ registry.registerPath({
     "stays pending). Withdrawing succeeds on a pending or declined ask and " +
     "again on a withdrawn one — a decline is never delivered to the asker, " +
     "so withdrawing one cannot be the place it lands; only an accepted ask is 409. " +
-    "Between people who already have a link (a friendship, any conversation open or closed, any friend request) an ask is decided when it is MADE: recorded as declined and silenced, pending to the asker, never shown to the author and never pushed. If the pair becomes linked between ask and accept, the accept answers 404 exactly as for an ask the author was never shown, and so does a block — there is no 409 for a closed pair any more.",
+    "Between people who already have a link (a friendship, any conversation open or closed, any friend request) an ask is decided when it is MADE: recorded as declined and silenced, pending to the asker, never shown to the author and never pushed. If the pair becomes linked between ask and accept, the accept answers 404 exactly as for an ask the author was never shown, and so does a block — there is no 409 for a closed pair any more. " +
+    "From an asker who is deleted, suspended or locked as known to be under 18, `accept` and `decline` are the same 404 as an ask that does not exist; `withdraw` is unchanged.",
   security: bearerAuth,
   request: {
     params: z.object({ requestId: z.string() }),

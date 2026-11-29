@@ -13,6 +13,7 @@ import { homeStateLabel, languageLabels, signLabel } from "@/lib/about-you"
 import { expertiseLabels } from "@/lib/expertise"
 import { profileBadges } from "@/lib/profile-badges"
 import { sharedInterestNames } from "@/lib/shared-interests"
+import { REACHABLE } from "@/lib/room-people"
 import {
   successResponse,
   unauthorizedResponse,
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const [user, conversation] = await Promise.all([
       db.user.findUnique({
-        where: { id: userId, deletedAt: null },
+        where: { id: userId, ...REACHABLE },
         select: {
           id: true,
           name: true,
