@@ -598,7 +598,10 @@ Do step 1, then the first of steps 2 to 6 that matches.
    `railway restart --yes`, or Restart in the console. It does not rebuild.
 4. **The last deploy caused it** (the outage began within an hour of the newest
    SUCCESS deployment). Roll back: in the console, Deployments, the previous SUCCESS
-   deployment, its ⋮ menu, Redeploy (`railway redeploy` can only repeat the newest).
+   deployment, its ⋮ menu, Redeploy. Only the console can pick a past deployment:
+   `railway redeploy` (CLI 5.71) takes no deployment id, and its `--commit <sha>`
+   deploys that commit from GitHub once, which has not been drilled and is not timed.
+   The console redeploy's own time is not measured yet (SCRUM-1405).
    An S1 skips the live-room check below. If that deployment's commit carried a
    migration, the schema stays: never hand-revert it, forward-fix in a new migration
    ([A migration is additive for one release](#a-migration-is-additive-for-one-release)).
@@ -638,11 +641,15 @@ finish the reminder pass in flight (up to 8 s), flush, close the pool and print
 "Socket.io and HTTP server closed", "Database pool closed" and "Exiting (0)";
 "Forced shutdown after timeout" means a drain hung and the process exited 1, "Shutdown
 stopped waiting for the reminder pass" that claimed reminders may be unsent, and
-"Shutdown step failed" names the step). **Those
-two are not applied yet:** the file reaches Railway only through `railway config
-apply` ([The deploy settings are on the Railway service](#the-deploy-settings-are-on-the-railway-service));
-staging after 2026-11-29, production with the production promotion. Until then
-Railway's default, 0 s of draining, kills the old process at once. So: **no deploy
+"Shutdown step failed" names the step). The file reaches Railway only through
+`railway config apply` ([The deploy settings are on the Railway service](#the-deploy-settings-are-on-the-railway-service)).
+**Staging has the two since 2026-11-29; production gets them with the production
+promotion.** Until then Railway's default, 0 s of draining, kills the old process
+at once. **The lines are not seen yet.** On staging's first deploy with the
+drain, the replaced process logged `npm error signal SIGTERM` 6 s after the
+SIGTERM, and none of the lines above. The start command is `npm run start`, and
+the log shows npm exiting on that signal (SCRUM-1569). Until that is fixed, treat the
+shutdown as not having run. So: **no deploy
 or promotion while a room is live** (an S1 rollback excepted). Before one, open
 `railway connect Postgres` for that environment, run
 `SET default_transaction_read_only = on;`, then this; both must be 0:
@@ -665,6 +672,18 @@ so the ceiling is 400 and one replica uses 20.
 expedited review in App Store Connect; Play has no expedited review, submit to the
 production track. Then retire the bad build once the fix is live (step 5). A server defect is a
 normal merge and promotion, or the rollback above.
+
+**Weekly: accounts under 18.** An account with a known age under 18 is locked by
+a stamp and erased 14 days after it (`scripts/under-18-accounts.ts`; the 14 days
+are for a birth date entered wrong). Once a week, in each environment, run the
+dry run as the RUNBOOK in the script's header says: `railway run -e <env>` with
+the database's public URL as `DATABASE_URL` for that one command, and
+`--environment <env>`. A person first checks the accounts it lists under "would
+not stamp or erase" (a staff role or an organisation membership); the script
+never stamps or erases them. Then `--apply --limit <n>`,
+with `n` the larger of its "would stamp" and "would erase" counts: it stamps the
+new ones and erases those stamped 14 or more days ago. Record the date, the
+environment, the mode and the counts, never the ids, on SCRUM-1169.
 
 **Monitoring.** Sentry, project `blendn-admin`. The app reports errors and
 traces only with `NEXT_PUBLIC_SENTRY_DSN` set. Server and edge events carry the
@@ -855,8 +874,11 @@ offers.
 **How long it takes (RTO).** `pg_restore` of a 4.5 MB dump of the 132 MB staging
 database into an empty Postgres took 6 s, measured 2026-11-29 (server up 3 s,
 restore 3 s, count check under 1 s); it grows with the data. **End to end** it
-is the restore plus pointing the web service at the copy, which is one redeploy;
-the redeploy's time, measured by the rollback drill, goes here (SCRUM-1405).
+is the restore plus pointing the web service at the copy, which is one redeploy.
+Measured on staging 2026-11-29 (SCRUM-1405): a `railway config apply` that rebuilt
+took 398 s from the command to `/api/health` 200 on the new deployment (about 6
+minutes of build, 11 s of deploy). A variable-only repoint is not measured; budget
+about 7 minutes on top of the restore until it is.
 
 #### Take a dump
 
