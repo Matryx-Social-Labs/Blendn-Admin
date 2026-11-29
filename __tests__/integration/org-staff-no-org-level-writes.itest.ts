@@ -18,7 +18,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 import { decidePlacement, saveMyBrand } from "@/lib/sponsor-actions"
 import { fileSponsorClaim } from "@/lib/sponsor-claim-actions"
 import { normaliseSponsorName } from "@/lib/sponsor-name"
-import { createVenue, retireVenue, setVenueHours, updateVenue } from "@/lib/venue-actions"
+import { createVenue, retireVenue, setVenueAmenities, setVenueHours, setVenueOpenOnBlendn, updateVenue } from "@/lib/venue-actions"
 import { fileVenueClaim } from "@/lib/venue-claim-actions"
 import { confirmVenueLink, disputeVenueLink } from "@/lib/venue-link-actions"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
@@ -66,6 +66,12 @@ async function team(label: string, userRole: user_role): Promise<Team> {
   return t
 }
 const as = (id: string, role: user_role) => { session = { user: { id, role } } }
+/** Make this member owner of another, unrelated organisation too: an edit right somewhere must not reach the org they are staff of. */
+async function alsoOwnerElsewhere(userId: string, label: string) {
+  const other = (await db.organisations.create({ data: { display_name: testId(label), status: "verified", kind: "company", may_sponsor: true } })).id
+  orgs.push(other)
+  await db.organisation_members.create({ data: { org_id: other, user_id: userId, role: "owner" } })
+}
 
 async function brand(org: string | null, name = `Zq${Math.random().toString(36).slice(2, 8)}`) {
   const b = await db.sponsors.create({ data: { name, name_key: normaliseSponsorName(name), org_id: org, claimed_at: org ? new Date() : null }, select: { id: true } })
@@ -136,6 +142,17 @@ describe("a brand's organisation", () => {
       decided_by: t.owner,
     })
 
+    // Staff here and owner of another organisation: that edit right reaches none of this brand's placements.
+    const third = await proposed()
+    const twoHats = await makeUser("brand-two-hats")
+    users.push(twoHats)
+    await db.user.update({ where: { id: twoHats }, data: { role: "sponsor" } })
+    await db.organisation_members.create({ data: { org_id: t.org, user_id: twoHats, role: "staff" } })
+    await alsoOwnerElsewhere(twoHats, "two-hats-elsewhere")
+    as(twoHats, "sponsor")
+    await expect(decidePlacement(third, true)).rejects.toThrow()
+    expect((await db.event_sponsors.findUniqueOrThrow({ where: { id: third }, select: { status: true } })).status).toBe("proposed")
+
     const second = await proposed()
     as(t.admin, "sponsor")
     await decidePlacement(second, false)
@@ -184,6 +201,11 @@ describe("a brand's campaign", () => {
     expect((await patch({ interval_minutes: 60 })).status).toBe(403)
     expect(await count()).toBe(1)
     expect(await read()).toEqual(before)
+
+    // Staff here and owner of another sponsoring organisation: no grant for this brand's event.
+    await alsoOwnerElsewhere(t.staff, "campaign-elsewhere")
+    expect((await create()).status).toBe(403)
+    expect(await count()).toBe(1)
 
     as(t.owner, "sponsor")
     expect((await create()).status).toBe(201)
@@ -269,14 +291,17 @@ describe("a venue's organisation", () => {
     }
   })
 
-  it("its staff may not edit, re-hour or retire its venue; its owner and admin edit it", async () => {
-    const read = () => db.venues.findUniqueOrThrow({ where: { id: owned }, select: { name: true, hours: true, deleted_at: true, updated_at: true } })
+  it("its staff may not edit, re-hour, re-equip, close or retire its venue; its owner and admin edit it", async () => {
+    const read = () =>
+      db.venues.findUniqueOrThrow({ where: { id: owned }, select: { name: true, hours: true, deleted_at: true, open_on_blendn: true, updated_at: true, _count: { select: { amenity_links: true } } } })
     const before = await read()
 
     as(t.staff, "venue_owner")
     await expect(updateVenue(owned, { name: "Staff renamed it" })).rejects.toThrow(STAFF)
     await expect(setVenueHours(owned, WEEK)).rejects.toThrow(STAFF)
     await expect(retireVenue(owned)).rejects.toThrow(STAFF)
+    await expect(setVenueAmenities(owned, [])).rejects.toThrow(STAFF)
+    await expect(setVenueOpenOnBlendn(owned, false)).rejects.toThrow(STAFF)
     expect(await read()).toEqual(before)
 
     for (const role of ["owner", "admin"] as const) {

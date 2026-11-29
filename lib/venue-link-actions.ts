@@ -51,16 +51,14 @@ function ownsFromClaim(
   )
 }
 
-type ClaimedVenueEvent = Parameters<typeof ownsFromClaim>[1]
-
 /**
  * Confirming or disputing a link is the venue's word about another org's event:
  * its owners' and admins', never its staff's, who operate the night (SCRUM-1428).
  */
-function refuseUnlessVenueSpeaks(actor: PermissionActor, event: ClaimedVenueEvent): void {
+function refuseUnlessVenueSpeaks(actor: PermissionActor, event: Parameters<typeof ownsFromClaim>[1]): void {
   if (actor.role === "app_admin") return
   if (!ownsFromClaim(actor.orgIds, event)) throw new Refusal("Forbidden")
-  if (!ownsFromClaim(actor.editOrgIds, event)) throw new Refusal("Only the venue organisation’s owners and admins can confirm or dispute this.")
+  if (!ownsFromClaim(actor.editOrgIds, event)) throw new Refusal("Only the venue organization’s owners and admins can confirm or dispute this.")
 }
 
 export interface VenueLinkedEvent {

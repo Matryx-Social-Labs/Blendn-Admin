@@ -242,9 +242,6 @@ export interface UpdateVenueInput {
   floors?: number | null
 }
 
-/** What `venueForWrite` tells a `staff` member of the venue's organisation. */
-const VENUE_STAFF_REFUSAL = "Only the venue organisation’s owners and admins can change this."
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** The building's floors, as the CHECK `venues_floors_range` allows. */
@@ -287,7 +284,7 @@ async function venueForWrite(
       : null
     if (!member) throw new Refusal("Forbidden")
     // Its owners and admins; staff run nights there and change nothing about the place (SCRUM-1428).
-    if (member.role === "staff") throw new Refusal(VENUE_STAFF_REFUSAL)
+    if (member.role === "staff") throw new Refusal("Only the venue organisation’s owners and admins can change this.")
   }
   return { id: venue.id, name: venue.name, owner_org_id: venue.owner_org_id }
 }

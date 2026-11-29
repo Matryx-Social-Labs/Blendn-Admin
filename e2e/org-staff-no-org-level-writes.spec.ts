@@ -28,8 +28,12 @@ const VENUE_SENTENCE = "Only the venue organisation’s owners and admins can ch
 const made: string[] = []
 let placementId: string | null = null
 let venueRestore: { id: string; capacity: number | null } | null = null
+let touched: string[] = []
+const started = new Date()
 
 test.afterAll(async () => {
+  // The owners' audit rows for this drive, then the rows it made.
+  await db.audit_logs.deleteMany({ where: { resource_id: { in: touched }, created_at: { gte: started } } })
   if (placementId) await db.event_sponsors.delete({ where: { id: placementId } })
   if (venueRestore) await db.venues.update({ where: { id: venueRestore.id }, data: { capacity: venueRestore.capacity } })
   await db.organisation_members.deleteMany({ where: { user_id: { in: made } } })
@@ -94,6 +98,8 @@ test("an org's staff member is refused its brand, its placements and its venue; 
   // The seeded venue owner's venue and its organisation.
   const venue = await db.venues.findFirstOrThrow({ where: { name: "The Humming Tree", deleted_at: null }, select: { id: true, owner_org_id: true, capacity: true } })
   venueRestore = { id: venue.id, capacity: venue.capacity }
+  touched = [placementId!, brand.id, venue.id]
+  const CAPACITY = venue.capacity === 321 ? 322 : 321
   const venueRow = () => db.venues.findUniqueOrThrow({ where: { id: venue.id }, select: { name: true, capacity: true, updated_at: true } })
 
   // ── staff of the brand's organisation ─────────────────────────────────────
@@ -121,7 +127,7 @@ test("an org's staff member is refused its brand, its placements and its venue; 
   context = await sessionFor(browser, baseURL!, venueStaff, "venue_owner")
   page = await context.newPage()
   await page.goto(`/dashboard/venues/${venue.id}`, { waitUntil: "domcontentloaded" })
-  await main(page).getByLabel("Capacity").fill("321")
+  await main(page).getByLabel("Capacity").fill(String(CAPACITY))
   await main(page).getByRole("button", { name: "Save", exact: true }).click()
   await expect(page.getByText(VENUE_SENTENCE)).toBeVisible({ timeout: 30_000 })
   expect(await venueRow(), "the venue reads back unchanged").toEqual(venueBefore)
@@ -147,9 +153,9 @@ test("an org's staff member is refused its brand, its placements and its venue; 
   context = await browser.newContext({ storageState: statePathFor("venue"), baseURL })
   page = await context.newPage()
   await page.goto(`/dashboard/venues/${venue.id}`, { waitUntil: "domcontentloaded" })
-  await main(page).getByLabel("Capacity").fill("321")
+  await main(page).getByLabel("Capacity").fill(String(CAPACITY))
   await main(page).getByRole("button", { name: "Save", exact: true }).click()
   await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 30_000 })
-  expect((await venueRow()).capacity, "the owner's save wrote the venue").toBe(321)
+  expect((await venueRow()).capacity, "the owner's save wrote the venue").toBe(CAPACITY)
   await context.close()
 })
