@@ -46,6 +46,8 @@ const queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknow
     ids.forEach((id, i) => rows.set(id, { sentiment: sentiments[i], category: categories[i], source: sources[i] }))
     return ids.map((message_id) => ({ message_id }))
   }
+  // Room sizes (D-066): every room here is a big one, so the word list's shortcut stands as these tests assume.
+  if (sql.includes("unnest")) return (values[1] as string[]).map((room) => ({ room, messages: 50 }))
   const open = waiting.filter((m) => !rows.has(m.id))
   if (sql.includes("OVER ()")) {
     reads.push("band")

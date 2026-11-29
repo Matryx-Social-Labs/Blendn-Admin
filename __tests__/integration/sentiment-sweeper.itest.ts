@@ -2,7 +2,7 @@ import { LAST_PASS_MS, MAX_MESSAGES_PER_SWEEP, MAX_SETTLED_PER_PASS, SCAN_WINDOW
 import { logger } from "@/lib/logger"
 import { readLiveSnapshot } from "@/lib/live-snapshot"
 
-import { classifyMessages } from "@/lib/sentiment/classify"
+import { classifyMessages, SMALL_ROOM_MESSAGES } from "@/lib/sentiment/classify"
 
 import { sqlCounter } from "./sql-count"
 import { cleanup, closeDb, db, makeEvent, makeUser } from "./helpers"
@@ -288,14 +288,14 @@ describe("only event rooms are classified (step 7)", () => {
 })
 
 describe("a pass is a few statements, however many messages it classifies", () => {
-  it("finds the work in one read and writes it in one", async () => {
+  it("finds the work in one read, sizes its rooms in one (D-066) and writes it in one", async () => {
     const { eventId } = await roomWith(Array.from({ length: 30 }, (_, i) => `GOOD set ${i}`))
     const counter = sqlCounter()
     try {
       const { result, sql } = await counter.during(() => sweepSentiment())
       console.info(`sentiment pass over ${result.classified}: ${sql.length} statements`)
       expect(result.classified).toBe(30)
-      expect(sql).toHaveLength(2)
+      expect(sql).toHaveLength(3)
     } finally {
       await counter.stop()
     }
@@ -360,6 +360,21 @@ describe("a pass is a few statements, however many messages it classifies", () =
     const mine = await db.chat_messages.findMany({ where: { chat_group_id: groupId }, select: { id: true } })
     expect(seen.filter((m) => mine.some((x) => x.id === m.id)).map((m) => m.room)).toEqual([groupId, groupId])
     expect(result).toEqual({ classified: 0, hasMore: true })
+  })
+
+  it("hands the classifier each room's size, counted to SMALL_ROOM_MESSAGES and no further (D-066)", async () => {
+    // Negative control: no size was passed, so a 3-message room's chatter was settled on the word list like a concert's.
+    const small = await roomWith(["one", "two", "three"])
+    const big = await roomWith(Array.from({ length: SMALL_ROOM_MESSAGES + 5 }, (_, i) => `line ${i}`))
+    let seen: Array<{ room?: string; roomMessages?: number }> = []
+    jest.mocked(classifyMessages).mockImplementationOnce(async (messages) => {
+      seen = messages
+      return Object.assign([], { deferred: 0 })
+    })
+    await sweepSentiment()
+    const sizeOf = (room: string) => new Set(seen.filter((m) => m.room === room).map((m) => m.roomMessages))
+    expect(sizeOf(small.groupId)).toEqual(new Set([3]))
+    expect(sizeOf(big.groupId)).toEqual(new Set([SMALL_ROOM_MESSAGES]))
   })
 })
 describe("one busy room does not starve the rest (G7)", () => {

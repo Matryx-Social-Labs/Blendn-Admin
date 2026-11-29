@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "./db"
 import { beat } from "./heartbeat"
 import { logger } from "./logger"
-import { BATCH_SIZE, classifyMessages } from "./sentiment/classify"
+import { BATCH_SIZE, classifyMessages, SMALL_ROOM_MESSAGES } from "./sentiment/classify"
 import { classifyWithLexicon, lexiconFallback } from "./sentiment/lexicon"
 
 /**
@@ -155,7 +155,8 @@ export async function sweepSentiment(): Promise<SentimentSweepResult> {
   if (batch.length === 0) return { classified: 0, hasMore: false }
 
   const rowOf = new Map(batch.map((m) => [m.id, m]))
-  const results = await classifyMessages(batch.map((m) => ({ id: m.id, text: m.content, room: m.chat_group_id })))
+  const sizes = await roomSizes([...new Set(batch.map((m) => m.chat_group_id))])
+  const results = await classifyMessages(batch.map((m) => ({ id: m.id, text: m.content, room: m.chat_group_id, roomMessages: sizes.get(m.chat_group_id) })))
 
   let written: { message_id: string }[]
   try {
@@ -181,6 +182,20 @@ export async function sweepSentiment(): Promise<SentimentSweepResult> {
     logger.error("Sentiment settle failed", { error: error instanceof Error ? error.message : String(error) })
   }
   return { classified: written.length + settled, hasMore: false }
+}
+
+/**
+ * Each room's text messages now, counted only up to `SMALL_ROOM_MESSAGES`: the classifier asks only whether a room is
+ * under it (D-066), so a concert room's count stops at the cap, through its (chat_group_id, created_at) index.
+ */
+async function roomSizes(rooms: string[]): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ room: string; messages: number }>>`
+    SELECT r.id AS room,
+           (SELECT count(*) FROM (SELECT 1 FROM chat_messages m
+                                   WHERE m.chat_group_id = r.id AND m.type = 'text' AND m.deleted_at IS NULL
+                                   LIMIT ${SMALL_ROOM_MESSAGES}) s)::int AS messages
+      FROM unnest(${rooms}::uuid[]) AS r(id)`
+  return new Map(rows.map((r) => [r.room, r.messages]))
 }
 
 /**

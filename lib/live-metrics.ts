@@ -56,6 +56,8 @@ export interface LiveFigures {
   openFlags: number
   /** Exact, but the negatives a band beside one held-back category (`discloseNegatives`, D-012): never exact anywhere. */
   sentiment: { positive: number; neutral: number; negative: number | CountRange }
+  /** Whether the window's labels are enough to read a mood (`moodReadable`, D-066). False: no bar, no mood, no mood alert. */
+  moodRead: boolean
   /** Negative + safety messages by category, last 30 minutes. */
   categories: Array<{ category: string; count: number }>
 }
@@ -148,6 +150,8 @@ export interface VenueLiveSnapshot {
   activeChatters30m: LiveCountBucket
   openFlags: number
   sentiment: { positive: LiveCountBucket; neutral: LiveCountBucket; negative: LiveCountBucket }
+  /** The host's `moodRead`: under the floor the venue is shown no mood either. */
+  moodRead: boolean
   /**
    * The complaint categories of the last 30 minutes, named without a count (`raisedCategories`, SCRUM-1500): a bucket
    * beside the negatives' narrowed a held one at its edges (negative 7, crowding "5-9": entry_queue 1 or 2).
@@ -291,7 +295,7 @@ export function deriveAlerts(
   // Decided and told on the disclosed figures (D-012): a band's midpoint, as the bar draws it, so the alert firing or
   // its words never narrow a held-back count the screen does not.
   const { positive, neutral, negative } = snapshot.sentiment
-  if (moodSliding(positive, neutral, midpoint(negative))) {
+  if (moodSliding(snapshot.moodRead, positive, neutral, midpoint(negative))) {
     alerts.push({
       kind: "mood_sliding",
       severity: "warning",
@@ -375,10 +379,9 @@ export function alertsForVenue<T extends { kind: string; body: string }>(alerts:
   })
 }
 
-/** The mood alert's rule. A threshold on a handful of messages is noise, not a mood. */
-function moodSliding(positive: number, neutral: number, negative: number): boolean {
-  const classified = positive + neutral + negative
-  return classified >= 10 && negative / classified >= 0.4
+/** The mood alert's rule, only over the floor (`moodRead`, D-066): a threshold on a handful of messages is noise, not a mood. */
+function moodSliding(moodRead: boolean, positive: number, neutral: number, negative: number): boolean {
+  return moodRead && negative / (positive + neutral + negative) >= 0.4
 }
 
 /**
@@ -388,7 +391,7 @@ function moodSliding(positive: number, neutral: number, negative: number): boole
  */
 function withVenueMood(s: LiveSnapshot, negatives: number): LiveAlert[] {
   const rest = s.alerts.filter((a) => a.kind !== "mood_sliding")
-  if (!moodSliding(s.sentiment.positive, s.sentiment.neutral, negatives)) return rest
+  if (!moodSliding(s.moodRead, s.sentiment.positive, s.sentiment.neutral, negatives)) return rest
   return [...rest, { kind: "mood_sliding", severity: "warning", title: "Mood sliding", body: "" }]
 }
 
@@ -425,6 +428,7 @@ export function forVenue(
       neutral: liveCountBucket(s.sentiment.neutral),
       negative: liveCountBucket(negatives),
     },
+    moodRead: s.moodRead,
     raised: raisedCategories(s.categories, negatives),
     alerts: alertsForVenue(withVenueMood(s, negatives)),
   }

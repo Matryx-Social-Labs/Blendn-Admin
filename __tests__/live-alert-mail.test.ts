@@ -56,6 +56,7 @@ const OVER: LiveFigures = {
   activeChatters30m: 12,
   openFlags: 0,
   sentiment: { positive: 0, neutral: 0, negative: 0 },
+  moodRead: false,
   categories: [],
 }
 const UNDER: LiveFigures = { ...OVER, inside: 50, guestsInside: 47, checkedInTotal: 50, fillPct: 47, overCapacity: false }

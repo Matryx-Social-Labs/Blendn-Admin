@@ -4,6 +4,7 @@ import { IconMessages } from "@tabler/icons-react"
 import { EventHeader } from "@/components/dashboard/event-header"
 import { Panel } from "@/components/dashboard/kit"
 import { RATING_BATCH } from "@/lib/disclosure"
+import { eventInsights } from "@/lib/event-insights"
 import { loadEventPage } from "@/lib/event-page"
 import { buildFeedbackDigest, QUOTES_PER_PAGE } from "@/lib/feedback-digest"
 
@@ -13,6 +14,7 @@ import { eventTitleFor } from "@/lib/dashboard-record-titles"
 import { countLabel, splitShares } from "@/lib/dashboard-format"
 
 import { CategoryBars, RaisedList } from "@/components/dashboard/charts"
+import { ActivityFigures, TooFewToRead } from "@/components/dashboard/event-insights-panels"
 import { EmptyState, RatingBars } from "@/components/dashboard/primitives"
 
 import { FeedbackFeed } from "./feedback-feed"
@@ -68,6 +70,9 @@ export default async function FeedbackPage({
   // Built from the event the loader read: one read, not two. A venue sees
   // every count of people held back under the floor.
   const digest = await buildFeedbackDigest(event, permissions.canEdit ? "host" : "venue", quotesPage)
+  // Mutual waves beside the mood, as the Overview's funnel tells them (held under its floor); a host's only.
+  const funnel = digest.activity ? (await eventInsights(event.id)).funnel : null
+  const mutualWaves = !funnel ? undefined : funnel.held ? "held back" : funnel.byWay ? countLabel(funnel.byWay.waves) : undefined
 
   // A venue's split is the "Nights here" row's (`moodSplit`): a few in words, a held total as its floor.
   const total = digest.total
@@ -153,65 +158,73 @@ export default async function FeedbackPage({
             question, and this answers it before a single word is read.
           */}
           <Panel bodyClassName="gap-2.5">
-            {shares ? (
-              <div className="flex h-3 overflow-hidden rounded-full bg-surface-raised">
-                <div className="bg-success" style={{ width: `${shares[0]}%` }} />
-                <div className="bg-border-strong" style={{ width: `${shares[1]}%` }} />
-                <div className="bg-destructive" style={{ width: `${shares[2]}%` }} />
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
-              <span>
-                <b className="font-bold tabular-nums text-success">{countLabel(positive)}</b> positive
-              </span>
-              <span>
-                <b className="font-bold tabular-nums text-foreground">{countLabel(neutral)}</b> neutral
-              </span>
-              <span>
-                {/* A band ("23–27", D-012) never breaks at its dash. */}
-                <b className="whitespace-nowrap font-bold tabular-nums text-destructive">{countLabel(negative)}</b>{" "}
-                negative
-              </span>
-            </div>
-            {/* The takeaway, stated rather than left to be inferred from a
-                chart — the point of classifying by category at all. */}
-            <p className="max-w-[60ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
-              {negative === "few" ? (
-                "Fewer than five messages were negative, so how many is held back: in a room this size it could point at somebody."
-              ) : negative === 0 ? (
-                "Nothing negative was classified. Read the messages anyway — the classifier is cautious, not omniscient."
-              ) : digest.view === "venue" ? (
-                /* No "N of M" for a venue: a category's count beside its exact negatives gives a held one back (SCRUM-1500). */
-                digest.raised.length > 0 ? (
-                  "The negatives are the takeaway. What they were about is listed; read them where they were said, in the Room chat you moderate."
-                ) : (
-                  "The negatives are the takeaway. Read them where they were said, in the Room chat you moderate."
-                )
-              ) : topIssue?.suppressed ? (
-                /* Below the disclosure floor the count is null and the quotes
-                   are held back too, so "<5 of 1 … read them" would promise a
-                   read the page cannot give. Name the category; that is what
-                   is disclosed. */
-                <>
-                  The negatives are the takeaway. Fewer than five people raised them, so the
-                  category is listed —{" "}
-                  <b className="font-medium text-foreground">{topIssue.category.replace(/_/g, " ")}</b>
-                  {" "}— and the messages are held back until more people say the same thing.
-                </>
-              ) : topIssue ? (
-                <>
-                  The negatives are the takeaway, and{" "}
-                  <b className="whitespace-nowrap font-medium text-foreground">
-                    {topIssue.count} of {countLabel(negative)}
-                  </b>{" "}
-                  are about{" "}
-                  <b className="font-medium text-foreground">{topIssue.category.replace(/_/g, " ")}</b>.
-                  With this few, read them — they are short.
-                </>
-              ) : (
-                "Negatives were recorded without a clear category. Read them directly."
-              )}
-            </p>
+            {/* Under the floor (D-066) no bar and no mood: the line says so, with what the host already sees. */}
+            {!digest.moodRead ? (
+              <TooFewToRead total={total} writers={digest.activity?.writers ?? null} windowOpen={digest.windowOpen} />
+            ) : (
+              <>
+                {shares ? (
+                  <div className="flex h-3 overflow-hidden rounded-full bg-surface-raised">
+                    <div className="bg-success" style={{ width: `${shares[0]}%` }} />
+                    <div className="bg-border-strong" style={{ width: `${shares[1]}%` }} />
+                    <div className="bg-destructive" style={{ width: `${shares[2]}%` }} />
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
+                  <span>
+                    <b className="font-bold tabular-nums text-success">{countLabel(positive)}</b> positive
+                  </span>
+                  <span>
+                    <b className="font-bold tabular-nums text-foreground">{countLabel(neutral)}</b> neutral
+                  </span>
+                  <span>
+                    {/* A band ("23–27", D-012) never breaks at its dash. */}
+                    <b className="whitespace-nowrap font-bold tabular-nums text-destructive">{countLabel(negative)}</b>{" "}
+                    negative
+                  </span>
+                </div>
+                {/* The takeaway, stated rather than left to be inferred from a
+                    chart — the point of classifying by category at all. */}
+                <p className="max-w-[60ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
+                  {negative === "few" ? (
+                    "Fewer than five messages were negative, so how many is held back: in a room this size it could point at somebody."
+                  ) : negative === 0 ? (
+                    "Nothing negative was classified. Read the messages anyway — the classifier is cautious, not omniscient."
+                  ) : digest.view === "venue" ? (
+                    /* No "N of M" for a venue: a category's count beside its exact negatives gives a held one back (SCRUM-1500). */
+                    digest.raised.length > 0 ? (
+                      "The negatives are the takeaway. What they were about is listed; read them where they were said, in the Room chat you moderate."
+                    ) : (
+                      "The negatives are the takeaway. Read them where they were said, in the Room chat you moderate."
+                    )
+                  ) : topIssue?.suppressed ? (
+                    /* Below the disclosure floor the count is null and the quotes
+                       are held back too, so "<5 of 1 … read them" would promise a
+                       read the page cannot give. Name the category; that is what
+                       is disclosed. */
+                    <>
+                      The negatives are the takeaway. Fewer than five people raised them, so the
+                      category is listed —{" "}
+                      <b className="font-medium text-foreground">{topIssue.category.replace(/_/g, " ")}</b>
+                      {" "}— and the messages are held back until more people say the same thing.
+                    </>
+                  ) : topIssue ? (
+                    <>
+                      The negatives are the takeaway, and{" "}
+                      <b className="whitespace-nowrap font-medium text-foreground">
+                        {topIssue.count} of {countLabel(negative)}
+                      </b>{" "}
+                      are about{" "}
+                      <b className="font-medium text-foreground">{topIssue.category.replace(/_/g, " ")}</b>.
+                      With this few, read them — they are short.
+                    </>
+                  ) : (
+                    "Negatives were recorded without a clear category. Read them directly."
+                  )}
+                </p>
+              </>
+            )}
+            {digest.activity ? <ActivityFigures activity={digest.activity} mutualWaves={mutualWaves} /> : null}
           </Panel>
 
           <div className="grid gap-5 @4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl/main:items-start">

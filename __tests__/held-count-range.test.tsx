@@ -65,6 +65,8 @@ const liveFigures = (sentiment: LiveFigures["sentiment"]): LiveFigures => ({
   activeChatters30m: 12,
   openFlags: 0,
   sentiment,
+  // The ticket's night is over the floor (61 messages from 15 people); the floor itself is mood-floor.test.tsx's.
+  moodRead: true,
   categories: [],
 })
 const moodAlert = (sentiment: LiveFigures["sentiment"]) =>
@@ -94,7 +96,7 @@ describe("the night in the ticket (negative 27, crowding 7 shown, entry_queue he
 
   it("gives the held count back nowhere: not in the digest's split, the bar, the panel or the alert", () => {
     const shares = splitShares([view.counts.positive, view.counts.neutral, view.counts.negative])
-    const panel = renderToStaticMarkup(createElement(NightMoodPanel, { mood: { counts: view.counts, total: view.total, categories: view.categories, topics: [] }, live: false, eventId: "evt" }))
+    const panel = renderToStaticMarkup(createElement(NightMoodPanel, { mood: { counts: view.counts, total: view.total, categories: view.categories, topics: [], moodRead: true, windowOpen: false, activity: null }, live: false, eventId: "evt" }))
     const alert = moodAlert({ positive: 25, neutral: 9, negative: view.negative })
     // Nothing equals it, and nothing is the exact negative (27) or total (61) on its own: those minus the shown 7 are it.
     // A band's edge is not the figure: 23–27 less 7 is 16–20, five values (the grid below proves it for every night).
@@ -137,6 +139,7 @@ describe("after the 180-day purge (a frozen tally)", () => {
       event_feedback: { findMany: jest.fn().mockResolvedValue(rowsRead) },
       chat_group_members: { count: jest.fn().mockResolvedValue(ROOM) },
       event_feedback_tallies: { findUnique: jest.fn().mockResolvedValue(frozen) },
+      chat_polls: { findMany: jest.fn().mockResolvedValue([]) },
     })
     const d = await buildFeedbackDigest({ id: "evt", title: "night", end_time: new Date("2026-05-01T22:00:00Z"), timezone: "UTC" }, "host", null)
     return { counts: d.counts, total: d.total, categories: d.categories }

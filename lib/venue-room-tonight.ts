@@ -100,7 +100,8 @@ export async function venueTonight(
     arriving: liveCountLabel(liveCountBucket(snapshot.checkInRate10m)),
     // Another host's night: the exact negatives, as the venue reads the night (`forVenue`); a word read off the band
     // would move with where the held count sits in it (SCRUM-1500). Its own: the band's middle, as its host reads it.
-    mood: venueMood({ ...snapshot.sentiment, negative: own ? midpoint(snapshot.sentiment.negative) : read.negatives })?.word ?? "quiet",
+    // Under the floor no word (D-066): too few labels say nothing about the room.
+    mood: (snapshot.moodRead ? venueMood({ ...snapshot.sentiment, negative: own ? midpoint(snapshot.sentiment.negative) : read.negatives })?.word : null) ?? "quiet",
     met: !own ? "hosts" : !social ? null : social.met.held ? "held" : metRange(social.met.connected, social.attendees),
     crews: !own ? "hosts" : social?.crews ? crewsCell(social.crews.here) : null,
     offers: redeemed === null ? null : offersBand(redeemed),

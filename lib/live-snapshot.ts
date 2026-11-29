@@ -339,6 +339,7 @@ export async function readLiveSnapshot(
     contributors: categoryContributors,
     topMessages,
     topics,
+    moodRead,
   } = tallyFeedback(feedback.map((row) => ({ sentiment: row.sentiment, category: row.category, topic: row.topic, userId: row.message?.user_id ?? null })))
 
   const categories = discloseCategories(categoryCounts, categoryContributors, roomSize, topMessages)
@@ -371,6 +372,7 @@ export async function readLiveSnapshot(
     openFlags,
     // Not the exact negatives beside one held-back category (D-012): the alerts read this too, and they are stored.
     sentiment: { ...sentiment, negative: discloseNegatives(sentiment.negative, categories, negatives) },
+    moodRead,
     categories: Array.from(categoryCounts.entries())
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count),

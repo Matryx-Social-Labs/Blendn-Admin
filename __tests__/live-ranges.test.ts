@@ -57,6 +57,7 @@ function hostSnapshot(over: Partial<LiveSnapshot> = {}): LiveSnapshot {
     activeChatters30m: 7,
     openFlags: 2,
     sentiment: { positive: 6, neutral: 3, negative: 1 },
+    moodRead: true,
     categories: [{ category: "entry_queue", count: null, suppressed: true }],
     alerts: [
       {
@@ -95,6 +96,7 @@ describe("forVenue", () => {
       checkInRate10m: "5-9",
       activeChatters30m: "5-9",
       sentiment: { positive: "5-9", neutral: "quiet", negative: "quiet" },
+      moodRead: true,
       // The window's one category is held and is all its negatives: named, it would be their count (SCRUM-1500).
       raised: [],
     })

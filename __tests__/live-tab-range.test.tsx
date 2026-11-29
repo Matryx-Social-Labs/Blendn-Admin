@@ -43,6 +43,7 @@ const figures = (over: Partial<LiveFigures> = {}): LiveFigures => ({
   activeChatters30m: 11,
   openFlags: 0,
   sentiment: { positive: 4, neutral: 2, negative: 0 },
+  moodRead: true,
   categories: [],
   ...over,
 })
@@ -70,6 +71,7 @@ const venue = (over: Partial<VenueLiveSnapshot> = {}): VenueLiveSnapshot => ({
   activeChatters30m: "10-19",
   openFlags: 0,
   sentiment: { positive: "quiet", neutral: "quiet", negative: "quiet" },
+  moodRead: true,
   raised: [],
   alerts: [],
   ...over,
