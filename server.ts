@@ -161,7 +161,7 @@ app.prepare().then(() => {
   process.on("SIGINT", shutdown)
 
   // Start server
-  console.log(`[${new Date().toISOString()}] > Starting HTTP server on ${hostname}:${port}...`)
+  console.log(`[${new Date().toISOString()}] > Starting HTTP server on ${hostname}:${port} (pid ${process.pid})...`)
   httpServer.listen(port, hostname, () => {
     console.log(`[${new Date().toISOString()}] > HTTP server listening`)
     console.log(`
