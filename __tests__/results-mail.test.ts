@@ -401,6 +401,8 @@ describe("met someone (SCRUM-1526)", () => {
     // In the funnel's order: after who came, before the rating.
     expect(mail.text.indexOf("checked in on Blend’n.")).toBeLessThan(mail.text.indexOf("Met someone"))
     expect(mail.text.indexOf("Met someone")).toBeLessThan(mail.text.indexOf("rate the night"))
+    expect(mail.html.indexOf("checked in on Blend’n.")).toBeLessThan(mail.html.indexOf("Met someone"))
+    expect(mail.html.indexOf("Met someone")).toBeLessThan(mail.html.indexOf("rate the night"))
   })
 
   it("a large night prints the count as the Overview does (en-US grouping)", async () => {
@@ -440,16 +442,28 @@ describe("met someone (SCRUM-1526)", () => {
     for (const part of [mail.text, visible]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
   })
 
-  it("an insights read that throws gives the night back, and nothing is sent", async () => {
-    mockInsights.mockRejectedValue(new Error("pool timeout"))
-    expect(await sendResultsMails(TEN_IST)).toBe(0)
-    expect(sent).toHaveLength(0)
-    expect(mockDb.events.updateMany).toHaveBeenLastCalledWith({ where: { id: EVENT.id, results_mailed_at: TEN_IST }, data: { results_mailed_at: null } })
+  it("an insights read that throws costs the met line, not the mail, and says so in the log", async () => {
+    // A huge night's connectionCounts past the 8 s statement timeout, or a pool timeout: the rest of the mail still goes.
+    const error = jest.spyOn(console, "error").mockImplementation(() => {})
+    world({ attendees: 42, funnel: met(12, 29) })
+    mockInsights.mockRejectedValue(new Error("canceling statement due to statement timeout"))
+    expect(await sendResultsMails(TEN_IST)).toBe(2)
+    expect(sent[0].text).toContain("42 people checked in on Blend’n.")
+    expect(sent[0].text).not.toMatch(/met someone/i)
+    expect(mailedAt).toEqual(TEN_IST)
+    expect(error.mock.calls.flat().join(" ")).toMatch(/Results mail: met line left out.*e0000000-0000-4000-8000-000000000001.*statement timeout/s)
+    error.mockRestore()
   })
 
-  it("the zero check-in mail is unchanged: no met line", async () => {
+  it("is read once per night, not per recipient", async () => {
+    await sendResultsMails(TEN_IST)
+    expect(mockInsights).toHaveBeenCalledTimes(1)
+  })
+
+  it("the zero check-in mail is unchanged: no met line, and no insights read behind it", async () => {
     world({ attendees: 0, funnel: { held: true, floor: 8 } })
     expect(await sendResultsMails(TEN_IST)).toBe(2)
     expect(sent[0].text).not.toMatch(/met someone/i)
+    expect(mockInsights).not.toHaveBeenCalled()
   })
 })

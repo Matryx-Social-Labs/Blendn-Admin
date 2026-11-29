@@ -6,7 +6,7 @@ import { db } from "./db"
 import { discloseHeadcount, discloseStars, spreadsByEventId } from "./disclosure"
 import { canonicalEmail, dashboardUrl, noCheckInsEmail, resultsEmail, sendEmail } from "./email"
 import { emailReplyTo } from "./env"
-import { eventInsights } from "./event-insights"
+import { eventInsights, type Stage } from "./event-insights"
 import { buildFeedbackDigest } from "./feedback-digest"
 import { realEventsWhere } from "./event-kind"
 import { nextLocalTime } from "./event-wall-clock"
@@ -84,15 +84,12 @@ export async function sendResultsMails(now: Date = new Date()): Promise<number> 
 async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: number }> {
   const orgId = event.organizer_org_id
   if (!orgId) return { sent: 0, failed: 0 }
-  const [attended, ratingGroups, mood, insights] = await Promise.all([
+  const [attended, ratingGroups, mood] = await Promise.all([
     nightHeadcount(event.id),
     publishedRatingGroups({ id: event.id }),
     // The Overview's "Mood — whole night" panel, built by the same call the event page makes (host view, no quotes),
     // so the mail's count is the panel's "classified msgs" and can never show what the panel holds back.
     buildFeedbackDigest(event, "host", null),
-    // The Overview's "Did people meet" read (SCRUM-1526): the frozen tally once there is one, the rows until then, with
-    // its floor applied. Its "Met someone" row is the mail's figure; held, the mail has no met line.
-    eventInsights(event.id),
   ])
 
   // The org's first mailed night only (Fable advisor, 2026-11-26); this event is already claimed, so it is excluded.
@@ -102,6 +99,7 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
     return { sent: 0, failed: 0 }
   }
 
+  const met = attended === 0 ? null : await metSomeone(event.id)
   const stars = discloseStars(spreadsByEventId(ratingGroups).get(event.id) ?? [0, 0, 0, 0, 0])
   const base = dashboardUrl()
   const nextUrl = `${base}/dashboard/events/new`
@@ -113,7 +111,7 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
           checkedIn: discloseHeadcount(attended),
           averageRating: stars.averageRating,
           ratingCount: stars.ratingCount,
-          met: insights.funnel.held ? null : insights.funnel.met,
+          met,
           moodMessages: typeof mood.total === "number" ? mood.total : 0,
           overviewUrl: `${base}/dashboard/events/${event.id}`,
           nextUrl,
@@ -122,6 +120,23 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
   )
   logger[result.failed ? "warn" : "info"]("Results mail sent", { eventId: event.id, ...result })
   return result
+}
+
+/**
+ * The Overview's "Met someone" for the night (SCRUM-1526), through the Overview's own read (`eventInsights`: the frozen
+ * tally once there is one, the rows until then, its 8-person floor applied); null when the panel holds it back. After
+ * the reads above rather than beside them, so the pass holds at most one Overview load's connections. A read that fails
+ * (a huge night past the statement timeout) costs the line, logged, never the mail: retrying would rerun it every pass
+ * for 34 h and then send nothing.
+ */
+async function metSomeone(eventId: string): Promise<Stage | null> {
+  try {
+    const { funnel } = await eventInsights(eventId)
+    return funnel.held ? null : funnel.met
+  } catch (error) {
+    logger.error("Results mail: met line left out", { eventId, error: error instanceof Error ? error.message : String(error) })
+    return null
+  }
 }
 
 type LifecycleMail = { subject: string; text: string; html: string }
