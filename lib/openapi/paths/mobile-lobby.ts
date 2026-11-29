@@ -94,7 +94,7 @@ registry.registerPath({
     PARTICIPATION_GATE +
     LIFECYCLE +
     "Going alone, and looking for somebody to go with. Readable by anyone who RSVP'd or saved the event. Authors are pseudonyms, the same handle the room uses; the " +
-    "request count is a number and never a list. Posts by anybody blocked either way, or a friend, are left out, and so are ticket posts on an event whose tickets are sold on Blend'n. " +
+    "request count is a number and never a list. Posts by anybody blocked either way, a closed pair, anybody you reported, or a friend, are left out, and so are ticket posts on an event whose tickets are sold on Blend'n. " +
     "Filters run on the server: `kind`, `subKind`, and `filter=mine` (your posts) or `filter=replies` (your posts somebody asked on, and the posts whose author said yes to you). " +
     "The first page (no `cursor`) also carries `counts` for the filter chips, the host's `pinned` post, and `compose` (whether you can post now, and if not the sentence and `reasonCode` for the composer's slot).",
   security: bearerAuth,

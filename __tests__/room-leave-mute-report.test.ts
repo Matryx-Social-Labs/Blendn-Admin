@@ -21,10 +21,11 @@ const mockAuth = jest.fn()
 jest.mock("@/lib/mobile-auth", () => ({ getAuthenticatedUser: (...a: unknown[]) => mockAuth(...a) }))
 
 const mockBlocks = jest.fn()
-// keptApartIn: blocks, plus closed pairs in a board post's room (step 10 review H2).
+// keptApartIn / keptApartFrom: blocks, closed pairs and reports (SCRUM-1476); blocks here.
 jest.mock("@/lib/conversations", () => ({
   blockCounterparties: (...a: unknown[]) => mockBlocks(...a),
   keptApartIn: (id: unknown) => mockBlocks(id),
+  keptApartFrom: (id: unknown) => mockBlocks(id),
 }))
 
 const mockLeftEmit = jest.fn()
@@ -56,6 +57,9 @@ async function call(handler: Handler, method: string, opts: { body?: unknown; ro
 }
 
 const openEvent = () => ({
+  id: EVENT,
+  kind: "event" as const,
+  _count: { check_ins: 1 },
   start_time: new Date(Date.now() - 2 * HOUR),
   end_time: new Date(Date.now() + 2 * HOUR),
   status: "published",

@@ -4,8 +4,8 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { chatClosedMessage, LEFT_ROOM_MESSAGE } from "@/lib/chat-window"
-import { mayWriteToRoomFor, withOwnerDoor } from "@/lib/room-kind"
+import { chatClosedMessage, checkInCount, LEFT_ROOM_MESSAGE } from "@/lib/chat-window"
+import { admittedTo, mayWriteToRoomFor, withOwnerDoor } from "@/lib/room-kind"
 import { bannedRefusal } from "@/lib/moderation/actions"
 import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
 import { emitChatReaction } from "@/lib/socket-server"
@@ -24,6 +24,7 @@ import {
   forbiddenResponse,
   notFoundResponse,
   serverErrorResponse,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 import { readJson, isUuid } from "@/lib/api-input"
 
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         // Spread of both bounds, not just `end_time`: `chatWindowState` reads a
         // missing start as "no lower bound", which would open a room that has
         // not opened yet.
-        event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true } },
+        event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...checkInCount(user.userId) } },
       },
     })
     if (!found) return notFoundResponse("Chat group not found")
@@ -100,8 +101,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * closed got a different, vaguer answer for the heart on the last message
      * (SCRUM-154).
      */
-    const denial = mayWriteToRoomFor(chatGroup, membership, user.userId)
+    // An event's room asks for a check-in or a host (D-064): a member row alone is not enough.
+    const denial = mayWriteToRoomFor(chatGroup, { ...membership, admitted: await admittedTo(user.userId, chatGroup) }, user.userId)
     if (denial) {
+      if (denial.reason === "check_in_required") return checkInRequiredResponse()
       if (denial.reason === "not_member") return errorResponse("You are not a member of this chat group", 403, undefined, denial.reason)
       if (denial.reason === "banned") {
         return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, denial.reason)

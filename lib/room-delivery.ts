@@ -2,14 +2,14 @@ import type { Prisma } from "@prisma/client"
 
 import { logger } from "@/lib/logger"
 import { db } from "@/lib/db"
-import { keptApartIn } from "@/lib/conversations"
+import { keptApartFrom } from "@/lib/conversations"
 import { emitChatMessage } from "@/lib/socket-server"
 import { notifyRoomReply } from "@/lib/push-notifications"
 import { crewMemberImages } from "@/lib/identity"
 import { roomHandle, type RoomScope } from "@/lib/room-handle"
-import { roomOwnerDenial, withOwnerDoor } from "@/lib/room-kind"
+import { admittedTo, roomOwnerDenial, withOwnerDoor } from "@/lib/room-kind"
 import { isRoomMuted } from "@/lib/room-mute"
-import { liveInVenueDay } from "@/lib/chat-window"
+import { checkInCount, liveInVenueDay } from "@/lib/chat-window"
 
 /**
  * Getting a message to the room. One implementation, because there were two
@@ -70,7 +70,7 @@ export async function deliverToRoom(input: {
   /** What the lock screen says. Not the content for anything but text. */
   preview: string
   /**
-   * `keptApartIn(sender, room kind)`, when the caller already started it: it is
+   * `keptApartFrom(sender)`, when the caller already started it: it is
    * independent of the write and of the moderation wait, so it ran beside them.
    * For a system user's line, whoever it is kept from (a hidden crew's wave).
    */
@@ -85,8 +85,8 @@ export async function deliverToRoom(input: {
 
   let senderBlocked: string[] = []
   try {
-    // A board post's room keeps closed pairs apart too (`keptApartIn`).
-    senderBlocked = await (input.blocked ?? keptApartIn(senderId, typeof input.scope === "string" ? "event" : input.scope.kind))
+    // Who must not get this sender's line: blocks, closed pairs and whoever reported them (`keptApartFrom`).
+    senderBlocked = await (input.blocked ?? keptApartFrom(senderId))
   } catch (error) {
     /*
      * Fail **closed on delivery**, not open.
@@ -167,7 +167,7 @@ async function pushReplyAuthor(input: Parameters<typeof deliverToRoom>[0], sende
             kind: true,
             crew_id: true,
             blend_id: true,
-            event: { select: { status: true, deleted_at: true, kind: true } },
+            event: { select: { id: true, status: true, deleted_at: true, kind: true, ...checkInCount(recipientId) } },
           },
         },
       },
@@ -177,6 +177,8 @@ async function pushReplyAuthor(input: Parameters<typeof deliverToRoom>[0], sende
     // …read for this room's kind alone (`withOwnerDoor`).
     const room = await withOwnerDoor(chatGroupId, recipientId, membership.chat_group)
     if (roomOwnerDenial(room, recipientId)) return
+    // An event's room is its check-ins and its hosts (D-064): a member row an RSVP wrote hears nothing from it.
+    if (!(await admittedTo(recipientId, room))) return
     // A venue day's room is the people live in it: an ended Go Live hears nothing from it.
     if (room.event && !liveInVenueDay(room.event, membership)) return
     // And they have not silenced the room (`POST /chat/groups/:id/mute`).

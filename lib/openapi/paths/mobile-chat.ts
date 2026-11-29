@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, standardErrors, wrap, bearerAuth, ReportReasonSchema } from "@/lib/openapi/schemas/common"
+import { CHECK_IN_REQUIRED_NOTE, checkInRequiredError, MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, standardErrors, wrap, bearerAuth, ReportReasonSchema } from "@/lib/openapi/schemas/common"
 import {
   SendMessageRequestSchema,
   ChatMessageSchema,
@@ -20,7 +20,7 @@ registry.registerPath({
     "it puts the client in charge of knowing which state it is in — which it gets " +
     "wrong exactly when two devices disagree. The response carries `mine`; the " +
     "socket broadcast carries counts only, because the room never discloses who " +
-    "reacted.",
+    "reacted." + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ chatGroupId: z.string(), messageId: z.string() }),
@@ -50,6 +50,7 @@ registry.registerPath({
       },
     },
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 
@@ -58,7 +59,7 @@ registry.registerPath({
   path: "/api/mobile/chat/groups",
   tags: ["Mobile Chat"],
   summary: "List chat groups",
-  description: "List the rooms the user is a member of, with last message and unread count. `groups`: event and venue-day rooms, paged, each `kind: \"event\"` with its `event`. `rooms`: the user's crews' chats, their Mixes' rooms while open and the Lobby post rooms they are seated in until those close (`kind` `crew`, `blend` or `board_post`, with `crewId`/`blendId`, or `boardPost` and `others` for a Lobby room), not paged — a person is in at most ten crews, a night's few Mixes and a few rides — so sent with page 1 and `[]` after. No preview, unread count, `rooms` time or Lobby name comes from somebody in a block with the caller.",
+  description: "List the rooms the user is a member of, with last message and unread count. `groups`: event and venue-day rooms, paged, each `kind: \"event\"` with its `event`. `rooms`: the user's crews' chats, their Mixes' rooms while open and the Lobby post rooms they are seated in until those close (`kind` `crew`, `blend` or `board_post`, with `crewId`/`blendId`, or `boardPost` and `others` for a Lobby room), not paged — a person is in at most ten crews, a night's few Mixes and a few rides — so sent with page 1 and `[]` after. No preview, unread count, `rooms` time or Lobby name comes from somebody the room's history hides: a block either way, a closed conversation, somebody the caller reported." + " Event rooms are listed only to somebody who checked in at the event (a venue day's with its Go Live): a member row an RSVP wrote before is not listed and has no unread count, and a host with no check-in opens the room from the event (D-064).",
   security: bearerAuth,
   request: {
     query: z.object({
@@ -78,7 +79,7 @@ registry.registerPath({
   path: "/api/mobile/chat/groups/{chatGroupId}/messages",
   tags: ["Mobile Chat"],
   summary: "Get group messages",
-  description: "Messages are the stored rows, snake_case (`created_at`, `is_edited`, `parent_message`, `_count.replies`) — not the camelCase `ChatMessage` of `GET /events/{eventId}/chat`. Cursor-based pagination. Pass `before` (message UUID) to load older messages. Loading the newest page (no `before`) marks the room read, so its row in `GET /chat/groups` stops counting what you have seen. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. Readable by an `active`, `muted` or `left` member. A `banned` member gets 403 `USER_BANNED` with a sentence saying who removed them; a draft (hidden) event's room answers 404 — the same rule the socket join applies. A closed room answers 404 `NOT_FOUND`; if the caller has a membership row the body also carries `reasonCode: \"ROOM_CLOSED\"`, `roomKind` and `roomName`, and a caller with no membership row gets the bare 404. In a crew's room a `crew_waved` system line carries `answered` (boolean: this crew has waved or liked back), and a wave from a crew the reader hid is left out.",
+  description: "Messages are the stored rows, snake_case (`created_at`, `is_edited`, `parent_message`, `_count.replies`) — not the camelCase `ChatMessage` of `GET /events/{eventId}/chat`. Cursor-based pagination. Pass `before` (message UUID) to load older messages. Loading the newest page (no `before`) marks the room read, so its row in `GET /chat/groups` stops counting what you have seen. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. Readable by an `active`, `muted` or `left` member. A `banned` member gets 403 `USER_BANNED` with a sentence saying who removed them; a draft (hidden) event's room answers 404 — the same rule the socket join applies. A closed room answers 404 `NOT_FOUND`; if the caller has a membership row the body also carries `reasonCode: \"ROOM_CLOSED\"`, `roomKind` and `roomName`, and a caller with no membership row gets the bare 404. In a crew's room a `crew_waved` system line carries `answered` (boolean: this crew has waved or liked back), and a wave from a crew the reader hid is left out. Lines from anybody in a block with the reader either way, anybody they closed a conversation with or reported are left out, in every kind of room (SCRUM-1476)." + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ chatGroupId: z.string().uuid() }),
@@ -90,6 +91,7 @@ registry.registerPath({
   responses: {
     200: { description: "Messages", content: { "application/json": { schema: wrap(GroupMessagesResponseSchema) } } },
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 
@@ -113,7 +115,7 @@ registry.registerPath({
     "**Error codes:** `USER_MUTED` (403), `USER_BANNED` (403), `CHAT_LOCKED` (403), `NOT_CHECKED_IN` (403), `SPAM_BLOCKED` (429), `MODERATION_UNAVAILABLE` (503)",
     "",
     MODERATION_UNAVAILABLE_NOTE,
-  ].join("\n"),
+  ].join("\n") + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ chatGroupId: z.string().uuid() }),
@@ -123,6 +125,7 @@ registry.registerPath({
     201: { description: "Message sent (check `moderation_hidden` — if true, content was blocked)", content: { "application/json": { schema: wrap(ChatMessageSchema) } } },
     503: moderationUnavailableError,
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 
@@ -166,12 +169,13 @@ registry.registerPath({
     "Undoes a leave you made yourself, while the room is open. Muted by the organizer when you left? You come back muted. " +
     "403 `USER_BANNED` for a ban; 403 `CHAT_CLOSED` / `CHAT_LOCKED` when the room's window has shut or it was released by the lifecycle sweeper. " +
     "Idempotent — rejoining a room you never left answers 200 `{ left: false }`. " +
-    ROOM_404,
+    ROOM_404 + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: { params: RoomParams },
   responses: {
     200: { description: "In the room", content: { "application/json": { schema: wrap(LeaveResultSchema) } } },
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 
@@ -277,7 +281,7 @@ registry.registerPath({
   path: "/api/mobile/chat/groups/{chatGroupId}/participants",
   tags: ["Mobile Chat"],
   summary: "List group participants",
-  description: "Readable by an `active`, `muted` or `left` member. A `banned` member gets 403 `USER_BANNED` with a sentence saying who removed them; a draft (hidden) event's room answers 404 — the same rule the socket join applies. In a room that is not an event's (a Lobby post's), only the people its owner admits are listed. In an event's room, only the people in it now (checked in to its event) and its hosts: a member who checked out or whose window expired is not listed, nor anybody the deck leaves out (a block either way, a closed conversation, somebody you reported, a friend). `totalCount` is the people listed, not the headcount (`hereCount`). In an event's room a person you may recognise there (they revealed in it, or a friend who allows it: the same rule as `GET /events/:eventId/checkins`) comes with their `name` and their first photo as `avatar`; everyone else is the pseudonym with `avatar` null.",
+  description: "Readable by an `active`, `muted` or `left` member. A `banned` member gets 403 `USER_BANNED` with a sentence saying who removed them; a draft (hidden) event's room answers 404 — the same rule the socket join applies. In a room that is not an event's (a Lobby post's), only the people its owner admits are listed. In an event's room, only the people in it now (checked in to its event) and its hosts: a member who checked out or whose window expired is not listed, nor anybody the deck leaves out (a block either way, a closed conversation, somebody you reported, a friend). `totalCount` is the people listed, not the headcount (`hereCount`). In an event's room a person you may recognise there (they revealed in it, or a friend who allows it: the same rule as `GET /events/:eventId/checkins`) comes with their `name` and their first photo as `avatar`; everyone else is the pseudonym with `avatar` null." + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ chatGroupId: z.string().uuid() }),
@@ -289,6 +293,7 @@ registry.registerPath({
   responses: {
     200: { description: "Participants", content: { "application/json": { schema: wrap(ParticipantsResponseSchema) } } },
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 
@@ -360,7 +365,7 @@ registry.registerPath({
     "named in the URL, its message was deleted, or the event is a draft; **403** for somebody who",
     "was never in the room and for a member who was banned from it. `muted` and `left` members",
     "still read.",
-  ].join("\n"),
+  ].join("\n") + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), pollId: z.string().uuid() }),
@@ -392,7 +397,7 @@ registry.registerPath({
     "`NOT_IN_ROOM` (\"You are not in this chatroom\"), `NOT_AN_OPTION` (\"That is not an option on this poll\"),",
     "`NOT_LIVE` (a venue day's room, and the Go Live there has ended). **403** when the room itself refuses",
     "the reader (a banned member).",
-  ].join("\n"),
+  ].join("\n") + " " + CHECK_IN_REQUIRED_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), pollId: z.string().uuid() }),

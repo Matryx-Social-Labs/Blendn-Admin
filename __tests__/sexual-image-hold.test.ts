@@ -23,7 +23,7 @@ jest.mock("@/lib/photo-checks", () => ({
   recordPhotoPulled: jest.fn().mockResolvedValue(undefined),
   notePulledProfilePhoto: jest.fn().mockResolvedValue(undefined),
 }))
-jest.mock("@/lib/staff-alert", () => ({ notifyStaff: jest.fn() }))
+jest.mock("@/lib/staff-alert", () => ({ notifyStaff: jest.fn(), pageStaff: jest.fn() }))
 jest.mock("@/lib/audit-log", () => ({ auditInTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock("@/lib/email", () => ({ dashboardUrl: () => "https://dash.test" }))
 jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() } }))
@@ -42,7 +42,7 @@ jest.mock("@/lib/db", () => ({
 import { checkImageContent, type ModerationCheck } from "@/lib/moderation/openai-moderation"
 import { recordPhotoPulled } from "@/lib/photo-checks"
 import { ownedPhotoKey, sealedChatKey, withdrawFromPublic } from "@/lib/tigris"
-import { notifyStaff } from "@/lib/staff-alert"
+import { notifyStaff, pageStaff } from "@/lib/staff-alert"
 import { auditInTx } from "@/lib/audit-log"
 import { logger } from "@/lib/logger"
 import { db } from "@/lib/db"
@@ -73,7 +73,7 @@ const SEXUAL_FLAG: ModerationCheck = {
 }
 
 const vendor = checkImageContent as jest.Mock
-const page = notifyStaff as jest.Mock
+const page = pageStaff as jest.Mock
 const audit = auditInTx as jest.Mock
 const pulled = recordPhotoPulled as jest.Mock
 const withdraw = withdrawFromPublic as jest.Mock
@@ -150,8 +150,9 @@ beforeEach(() => {
   audit.mockResolvedValue(undefined)
 })
 
-const message = (path: string, key: string) =>
-  `Sexual image pulled (${path}). A person must check it for a minor or a non-consensual image. key ${key} user ${USER}\nMore from this user in the next 10 minutes go to the audit log only.\nhttps://dash.test/dashboard/moderation`
+// No key and no user id: the page leaves the platform; the audit row it links to holds both.
+const message = (path: string) =>
+  `Sexual image pulled (${path}). A person must check it for a minor or a non-consensual image.\nMore from this user in the next 10 minutes go to the audit log only.\nhttps://dash.test/dashboard/audit?action=moderation.sexual_image_hold`
 /** Every line the hold logged so far, at any level, as one string. */
 const logged = () =>
   JSON.stringify(Object.values(logger).flatMap((f) => (f as jest.Mock).mock.calls.filter(([m]) => String(m).startsWith("Sexual image"))))
@@ -168,10 +169,24 @@ describe.each(PATHS)("an image hide naming sexual on the $name", (path) => {
 
     path.expectPulled()
     expect(page).toHaveBeenCalledTimes(1)
-    expect(page).toHaveBeenCalledWith(message(path.path, path.key))
+    expect(page).toHaveBeenCalledWith(message(path.path))
     expect(audit).toHaveBeenCalledTimes(1)
     // No actor: the platform did this, as for every automated row (lib/audit-log.ts `actsFor`).
     expect(audit).toHaveBeenCalledWith(expect.anything(), auditEntry(path.path, path.key))
+  })
+
+  it("pages a body naming neither the storage key nor the user id", async () => {
+    await path.run(SEXUAL_HIDE)
+    const body = page.mock.calls[0][0] as string
+    expect(body).toBe(message(path.path))
+    expect(body).not.toContain(path.key)
+    expect(body).not.toContain(USER)
+  })
+
+  it("goes to the page channel, never the ordinary staff alert (D-032)", async () => {
+    await path.run(SEXUAL_HIDE)
+    expect(page).toHaveBeenCalledTimes(1)
+    expect(notifyStaff).not.toHaveBeenCalled()
   })
 
   it("pages only after the photo is pulled", async () => {
@@ -341,6 +356,34 @@ describe("one page per user per 10 minutes", () => {
     expect(page).toHaveBeenCalledTimes(2)
     expect(logger.info).toHaveBeenCalledWith("Sexual image page held back by the 10-minute cooldown", { path: "lobby" })
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain(LOBBY_KEY)
+  })
+
+  it.each(["failed", "unconfigured"])("a pull held back by a page still in flight is paged itself when that page comes back %s", async (result) => {
+    let finish!: (r: string) => void
+    page.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const first = holdSexualImage(SEXUAL_HIDE, "profile", PROFILE_KEY, USER)
+    while (page.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+    const second = holdSexualImage(SEXUAL_HIDE, "blur", BLUR_KEY, USER)
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+    finish(result)
+    await Promise.all([first, second])
+
+    expect(page).toHaveBeenCalledTimes(2)
+    expect(page.mock.calls[1][0]).toBe(message("blur"))
+  })
+
+  it("a pull held back by a page still in flight that then goes out is not paged again (control)", async () => {
+    let finish!: (r: string) => void
+    page.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const first = holdSexualImage(SEXUAL_HIDE, "profile", PROFILE_KEY, USER)
+    while (page.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+    const second = holdSexualImage(SEXUAL_HIDE, "blur", BLUR_KEY, USER)
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+    finish("sent")
+    await Promise.all([first, second])
+
+    expect(page).toHaveBeenCalledTimes(1)
+    expect(logger.info).toHaveBeenCalledWith("Sexual image page held back by the 10-minute cooldown", { path: "blur" })
   })
 
   it("a page that failed does not start the cooldown", async () => {

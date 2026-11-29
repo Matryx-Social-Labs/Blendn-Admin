@@ -14,7 +14,7 @@ import { haveSharedAnEvent } from "@/lib/conversations"
 import { db as appDb } from "@/lib/db"
 import { maySeeIdentityFor, visibleInRoom } from "@/lib/identity"
 import { sweepVenueDays } from "@/lib/presence-sweeper"
-import { canJoinChat, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
+import { chatJoinDenial, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
 import { SYSTEM_USER_ID } from "@/lib/venue-day"
 
 import { closeDb, db, testId } from "./helpers"
@@ -84,7 +84,7 @@ describe("POST /venues/:id/live", () => {
       where: { chat_group_id_user_id: { chat_group_id: chatGroupId, user_id: me.id } },
     })
     expect(member.last_allowed_at?.toISOString()).toBe(expiresAt)
-    expect(await canJoinChat(me.id, chatGroupId)).toBe(true)
+    expect(await chatJoinDenial(me.id, chatGroupId)).toBeNull()
   })
 
   it("makes one venue day when ten go live at once, and seats all ten (PL-I01)", async () => {
@@ -379,7 +379,7 @@ describe("switches and going again", () => {
     expect(res.status).toBe(200)
     expect((await checkInOf(atA.json.data.venueDayId, me.id)).status).toBe("checked_out")
     expect((await sessionOf(atA.json.data.venueDayId, me.id)).departed_source).toBe("switch")
-    expect(await canJoinChat(me.id, atA.json.data.chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, atA.json.data.chatGroupId)).not.toBeNull()
 
     await goLive(me.token, c)
     expect((await checkInOf(eventB, me.id)).status).toBe("checked_out")
@@ -419,7 +419,7 @@ describe("switches and going again", () => {
     expect(sessions[0]).toMatchObject({ departed_source: "expired" })
     expect(sessions[0].departed_at?.toISOString()).toBe(ended.toISOString())
     expect(sessions[1].departed_at).toBeNull()
-    expect(await canJoinChat(me.id, again.json.data.chatGroupId)).toBe(true)
+    expect(await chatJoinDenial(me.id, again.json.data.chatGroupId)).toBeNull()
   })
 })
 
@@ -470,7 +470,7 @@ describe("muted, banned and left, at both doors", () => {
     const grid = await routes.matches.GET(req(`/api/mobile/events/${dayId}/matches`, me.token), eventParams(dayId))
     expect([403, 404]).toContain(grid.status)
     expect(await canJoinEventRoom(me.id, dayId)).toBe(false)
-    expect(await canJoinChat(me.id, groupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, groupId)).not.toBeNull()
   })
 
   it("lets somebody who left the room by choice back in by going live, as checking in does", async () => {
@@ -479,10 +479,10 @@ describe("muted, banned and left, at both doors", () => {
       where: { chat_group_id_user_id: { chat_group_id: groupId, user_id: me.id } },
       data: { status: "left", left_at: new Date() },
     })
-    expect(await canJoinChat(me.id, groupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, groupId)).not.toBeNull()
     await goLive(me.token, v, { minutes: 45 })
     expect(await member(groupId, me.id)).toMatchObject({ status: "active", left_at: null })
-    expect(await canJoinChat(me.id, groupId)).toBe(true)
+    expect(await chatJoinDenial(me.id, groupId)).toBeNull()
   })
 })
 
@@ -574,7 +574,7 @@ describe("the venue’s room is for the people live in it (F6, F7, D-5)", () => 
 
     // Closed at the end itself, before any sweeper has run.
     expect((await checkInOf(venueDayId, me.id)).status).toBe("checked_in")
-    expect(await canJoinChat(me.id, chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, chatGroupId)).not.toBeNull()
     expect(await canJoinEventRoom(me.id, venueDayId)).toBe(false)
     expect((await routes.roster.GET(req(`/api/mobile/events/${venueDayId}/checkins`, me.token), eventParams(venueDayId))).status).toBe(403)
     // Not in the Banter list either: no last message, no counts from outside (step 4 review).
@@ -592,7 +592,7 @@ describe("the venue’s room is for the people live in it (F6, F7, D-5)", () => 
     // Stamped when the window ended, not when the sweeper got there (PL-U04).
     expect(session.departed_at?.toISOString()).toBe(checkIn.expires_at?.toISOString())
 
-    expect(await canJoinChat(me.id, chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, chatGroupId)).not.toBeNull()
     expect(await canJoinEvent(me.id, venueDayId)).toBe(false)
     const readAfter = await read(me.token)
     expect(readAfter.status).toBe(403)
@@ -804,7 +804,7 @@ describe("what others see, and erasure", () => {
     expect(res.status).toBe(200)
     expect((await checkInOf(json.data.venueDayId, me.id)).status).toBe("checked_out")
     expect((await sessionOf(json.data.venueDayId, me.id)).departed_at).not.toBeNull()
-    expect(await canJoinChat(me.id, json.data.chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, json.data.chatGroupId)).not.toBeNull()
     // The day is everybody's; it stays.
     expect(await db.events.findUnique({ where: { id: json.data.venueDayId }, select: { id: true } })).not.toBeNull()
   })

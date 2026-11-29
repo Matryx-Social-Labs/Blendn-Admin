@@ -32,6 +32,7 @@ const base: LiveFigures = {
   activeChatters30m: 12,
   openFlags: 0,
   sentiment: { positive: 5, neutral: 4, negative: 2 },
+  moodRead: true,
   categories: [],
 }
 
@@ -162,16 +163,16 @@ describe("capacity", () => {
 })
 
 describe("mood needs enough messages to be a mood", () => {
-  it("ignores a high negative share on a handful of messages", () => {
+  it("ignores a high negative share under the floor (moodRead, D-066)", () => {
     // 2 of 3 negative is two people, not a trend.
     expect(
-      kinds({ ...base, sentiment: { positive: 1, neutral: 0, negative: 2 } })
+      kinds({ ...base, sentiment: { positive: 1, neutral: 0, negative: 2 }, moodRead: false })
     ).not.toContain("mood_sliding")
   })
 
-  it("fires once the sample is big enough", () => {
+  it("fires once the window is over the floor", () => {
     expect(
-      kinds({ ...base, sentiment: { positive: 5, neutral: 3, negative: 8 } })
+      kinds({ ...base, sentiment: { positive: 10, neutral: 3, negative: 12 }, moodRead: true })
     ).toContain("mood_sliding")
   })
 })

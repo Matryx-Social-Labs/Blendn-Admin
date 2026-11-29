@@ -17,7 +17,7 @@ const detail = require("@/app/api/mobile/venues/[venueId]/route") as typeof impo
 
 /*
  * SCRUM-1154: `venues.hours` had no writer. The venue's owning organisation
- * (any active member, as for its amenities) or an admin sets it from the venue
+ * (its owners and admins; its staff since SCRUM-1428 no longer) or an admin sets it from the venue
  * page; the row and its `venue.hours_updated` audit entry, with the hours
  * before and after, commit together. Everyone else is refused by the action
  * itself, and writes nothing.
@@ -93,18 +93,18 @@ describe("setVenueHours: who may write", () => {
     expect(audits[0].details).toEqual({ before: null, after: WEEK })
   })
 
-  it("lets a staff member of the owning organisation and an admin save", async () => {
+  it("refuses a staff member of the owning organisation, writing nothing, and lets an admin save (SCRUM-1428)", async () => {
     const owner = await person("vh-owner2", "venue_owner")
     const staff = await person("vh-staff", "venue_owner", "staff", owner.orgId)
     const admin = await person("vh-admin", "app_admin")
     const v = await venue({ owner_org_id: owner.orgId })
     staff.as()
-    await setVenueHours(v, [WEEK[0]])
-    expect(await hoursOf(v)).toEqual([WEEK[0]])
+    await expect(setVenueHours(v, [WEEK[0]])).rejects.toThrow("Only the venue organisation’s owners and admins can change this.")
+    expect(await hoursOf(v)).toBeNull()
     admin.as()
     await setVenueHours(v, WEEK)
     expect(await hoursOf(v)).toEqual(WEEK)
-    expect((await auditsOf(v)).map((a) => a.user_id)).toEqual([staff.id, admin.id])
+    expect((await auditsOf(v)).map((a) => a.user_id)).toEqual([admin.id])
   })
 
   it("refuses everyone else, by the action, and writes nothing", async () => {

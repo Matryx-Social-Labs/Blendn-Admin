@@ -10,7 +10,7 @@ import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 
 import { scheduleLiveEnd } from "@/lib/live-timers"
 import { expireWindows } from "@/lib/presence-sweeper"
-import { canJoinChat, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
+import { chatJoinDenial, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
 import { guardJoin, type AuthenticatedSocket } from "@/lib/socket-server"
 
 import { closeDb, db } from "./helpers"
@@ -48,7 +48,7 @@ io.on("connection", (socket) => {
   socket.data.userId = userId
   socket.join(`user:${userId}`)
   const s = socket as unknown as AuthenticatedSocket
-  socket.on("join:chat", (id: string) => void guardJoin(s, `chat:${id}`, "Not authorized to join this chat", () => canJoinChat(userId, id)))
+  socket.on("join:chat", (id: string) => void guardJoin(s, `chat:${id}`, "Not authorized to join this chat", async () => (await chatJoinDenial(userId, id)) === null))
   socket.on("join:event:room", (id: string) => void guardJoin(s, `event:room:${id}`, "Check in to see who else is here", () => canJoinEventRoom(userId, id)))
   socket.on("join:event", (id: string) => void guardJoin(s, `event:${id}`, "Not authorized to join this event", () => canJoinEvent(userId, id)))
 })

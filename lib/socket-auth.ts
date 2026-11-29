@@ -1,7 +1,8 @@
 import { db } from "./db"
 import { actorFor } from "./org-membership"
 import { inRoomWhere } from "./event-kind"
-import { roomReadDenialFor, withOwnerDoor } from "./room-kind"
+import { checkInCount, type ReadDenial } from "./chat-window"
+import { admittedTo, roomReadDenialFor, withOwnerDoor } from "./room-kind"
 import { eventPermissionSelect, eventPermissions } from "./rbac"
 
 /**
@@ -22,10 +23,12 @@ import { eventPermissionSelect, eventPermissions } from "./rbac"
  * Chat rooms: the same read rule as every HTTP read of the room, for every
  * kind of room — `roomReadDenialFor` in lib/room-kind.ts, which is
  * `roomReadDenial` (lib/chat-window.ts, SCRUM-205) for an event's room and the
- * owner's rule for any other (F8). A member row alone never opens a room that
- * is not an event's.
+ * owner's rule for any other (F8). A member row alone never opens a room: an
+ * event's asks for a check-in at it or a host (`admittedTo`, D-064), any other
+ * its owner.
  */
-export async function canJoinChat(userId: string, chatGroupId: string): Promise<boolean> {
+// Why `join:chat` is refused (the reason the socket's refusal names), or null: let in.
+export async function chatJoinDenial(userId: string, chatGroupId: string): Promise<ReadDenial | null> {
   const membership = await db.chat_group_members.findUnique({
     where: {
       chat_group_id_user_id: { chat_group_id: chatGroupId, user_id: userId },
@@ -42,14 +45,15 @@ export async function canJoinChat(userId: string, chatGroupId: string): Promise<
       chat_group: {
         select: {
           kind: true,
-          event: { select: { status: true, deleted_at: true, kind: true, start_time: true, end_time: true } },
+          event: { select: { id: true, status: true, deleted_at: true, kind: true, start_time: true, end_time: true, ...checkInCount(userId) } },
         },
       },
     },
   })
-  if (!membership) return false
+  if (!membership) return "not_member"
   // The owner's door for this room's kind only; an event's room has none to read.
-  return roomReadDenialFor(await withOwnerDoor(chatGroupId, userId, membership.chat_group), membership, userId) === null
+  const room = await withOwnerDoor(chatGroupId, userId, membership.chat_group)
+  return roomReadDenialFor(room, { ...membership, admitted: await admittedTo(userId, room) }, userId)
 }
 
 /**

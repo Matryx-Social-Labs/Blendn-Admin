@@ -1,3 +1,4 @@
+import { checkedInAt } from "@/lib/chat-window"
 import { db } from "@/lib/db"
 
 /**
@@ -58,7 +59,8 @@ export async function roomAudience(
       // `active` only. Not `not: banned` — that counts `left` and `muted`.
       // A muted member is still in the room and still reads it, so they are
       // deliberately included; someone who left is not.
-      where: { chat_group_id: chatGroupId, status: { in: ["active", "muted"] } },
+      // And checked in at the event (D-064): an RSVP's old member row is not in the room, nor pushed.
+      where: { chat_group_id: chatGroupId, status: { in: ["active", "muted"] }, user: checkedInAt(chatGroupId) },
     }),
     /*
      * Counted in the database, not in Node.
@@ -78,6 +80,7 @@ export async function roomAudience(
               status: { in: ["active", "muted"] },
             },
           },
+          ...checkedInAt(chatGroupId),
         },
       },
     }),

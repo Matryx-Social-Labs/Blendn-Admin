@@ -10,7 +10,7 @@ import { requireAdmin } from "@/lib/current-user"
 import { db } from "@/lib/db"
 import { httpsUrl } from "@/lib/https-url"
 import { actorFor } from "@/lib/org-membership"
-import { homeOrgIdFor } from "@/lib/event-ownership"
+import { homeOrgForWrite, STAFF_MAY_NOT_WRITE } from "@/lib/event-ownership"
 import { violatedConstraint } from "@/lib/prisma-errors"
 import { eventPermissionSelect, eventPermissions } from "@/lib/rbac"
 import { refuseMixedScript } from "@/lib/name-script"
@@ -672,6 +672,8 @@ export async function decidePlacement(placementId: string, accept: boolean) {
 
   const actor = await actorFor(session.user)
   if (actor.orgIds.length === 0) throw new Refusal("Forbidden")
+  // The brand's owners and admins decide; its staff do not (SCRUM-1428).
+  if (actor.editOrgIds.length === 0) throw new Refusal(STAFF_MAY_NOT_WRITE)
 
   /*
    * Scoped in the WHERE, not checked after the read.
@@ -684,7 +686,7 @@ export async function decidePlacement(placementId: string, accept: boolean) {
     where: {
       id: placementId,
       status: "proposed",
-      sponsor: { org_id: { in: actor.orgIds }, deleted_at: null, merged_into: null },
+      sponsor: { org_id: { in: actor.editOrgIds }, deleted_at: null, merged_into: null },
     },
     select: { id: true, event_id: true, sponsor_id: true },
   })
@@ -797,8 +799,9 @@ export async function saveMyBrand(input: unknown) {
    * Since a brand makes its organisation a sponsor's for everyone in it, the
    * lowest of their org ids was a way for a sponsor who is also staff of an
    * events org to turn that org into a brand's, taking its event creation.
+   * Refused when that membership is staff (SCRUM-1428).
    */
-  const orgId = await homeOrgIdFor(session.user)
+  const orgId = await homeOrgForWrite(session.user)
   if (!orgId) throw new Refusal("You are not a member of an organisation")
 
   const { name, website, logo_url } = parsed.data
@@ -806,7 +809,7 @@ export async function saveMyBrand(input: unknown) {
   if (!name_key) throw new Refusal("That name has no letters or digits in it")
 
   const existing = await db.sponsors.findFirst({
-    where: { org_id: { in: actor.orgIds }, deleted_at: null, merged_into: null },
+    where: { org_id: { in: actor.editOrgIds }, deleted_at: null, merged_into: null },
     select: { id: true, name_key: true },
   })
   // Only a new or changing name: a brand that predates the rule keeps saving its logo.

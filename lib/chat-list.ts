@@ -76,7 +76,7 @@ export async function ownedRooms(userId: string, only: Prisma.chat_group_members
     ...blends.map((m) => ({ ...m, chat_group: { ...m.chat_group, crew: null, board_post: null } })),
     ...boards.map((m) => ({ ...m, chat_group: { ...m.chat_group, crew: null, blend: null } })),
   ]
-  return rooms.filter((m) => roomReadDenialFor({ ...m.chat_group, event: null }, { ...m, last_allowed_at: null }, userId, now) === null)
+  return rooms.filter((m) => roomReadDenialFor({ ...m.chat_group, event: null }, { ...m, last_allowed_at: null, admitted: true }, userId, now) === null)
 }
 
 /**

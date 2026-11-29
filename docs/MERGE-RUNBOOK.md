@@ -98,7 +98,8 @@ npm run db:migrate
 npm run test:integration
 ```
 
-**Postgres 17, not 16.** Staging and production run 17.11, and the mismatch is
+**Postgres 17, not 16.** Staging and production run 17 (staging read 17.12 on
+2026-11-29, production 17.11 on 2026-11-26), and the mismatch is
 not cosmetic: `pg_dump` refuses outright to dump a newer server, so a 16 client
 cannot clone staging to check a migration against it — which is exactly the
 check worth doing before a promotion. One container, because a second one is a

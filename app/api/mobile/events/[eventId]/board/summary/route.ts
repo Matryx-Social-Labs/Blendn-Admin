@@ -4,9 +4,10 @@ import { errorResponse, serverErrorResponse, successResponse } from "@/lib/api-r
 import { boardRefusal, lobbyPhase } from "@/lib/board"
 import { outstandingAsk, liveRequest, VISIBLE_TO_AUTHOR } from "@/lib/board-access"
 import { chatClosesAt } from "@/lib/chat-window"
-import { blockCounterparties } from "@/lib/conversations"
+import { keptApartIn } from "@/lib/conversations"
+import { hiddenInRooms } from "@/lib/room-people"
 import { db } from "@/lib/db"
-import { hiddenAuthorsFor, hostPostFor, joinedThrough } from "@/lib/lobby"
+import { hostPostFor, joinedThrough } from "@/lib/lobby"
 import { lobbyDoor } from "@/lib/lobby-route"
 import { logger } from "@/lib/logger"
 import { REACHABLE } from "@/lib/room-people"
@@ -37,7 +38,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const now = new Date()
-    const [hidden, blocked] = await Promise.all([hiddenAuthorsFor(userId), blockCounterparties(userId)])
+    // The posts the Lobby shows (`hiddenInRooms`); the asks `GET /board/requests` lists (`keptApartIn`).
+    const [hidden, blocked] = await Promise.all([hiddenInRooms(userId).then((h) => [...h]), keptApartIn(userId)])
     const [joined, pinned, yours, waitingOnYou] = await Promise.all([
       joinedThrough(event, userId, hidden),
       hostPostFor(event),

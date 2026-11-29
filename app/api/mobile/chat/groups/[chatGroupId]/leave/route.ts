@@ -3,10 +3,10 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { keptApartIn } from "@/lib/conversations"
+import { keptApartFrom } from "@/lib/conversations"
 import { bannedRefusal, chatClosedMessage, leftByChoice } from "@/lib/chat-window"
 import { roomForMember } from "@/lib/room-membership"
-import { roomScope } from "@/lib/room-kind"
+import { admittedTo, roomScope } from "@/lib/room-kind"
 import { emitChatMemberLeft } from "@/lib/socket-server"
 import {
   successResponse,
@@ -15,6 +15,7 @@ import {
   errorResponse,
   serverErrorResponse,
   ErrorCode,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 
 interface RouteParams {
@@ -77,8 +78,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (count === 1) {
       // Null when blocks cannot be read: then only the eviction runs (see the emitter).
-      // In a board post's room, a closed conversation's pair too (`keptApartIn`, step 10 review H2).
-      const blocked = await keptApartIn(authUser.userId, room.group.kind).catch((err: unknown) => {
+      // Nor whoever's chat hides the leaver: a closed pair, whoever reported them (`keptApartFrom`).
+      const blocked = await keptApartFrom(authUser.userId).catch((err: unknown) => {
         logger.error("Leave room: blocks could not be read, so nobody is told", {
           chatGroupId: room.group.id,
           error: err instanceof Error ? err.message : String(err),
@@ -124,6 +125,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (membership.status === "banned") {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
+    // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way
+    // back, nor told it is in.
+    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
     if (membership.status === "active" || membership.status === "muted") {
       return successResponse({ chatGroupId: group.id, left: false })
     }

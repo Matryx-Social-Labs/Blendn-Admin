@@ -12,7 +12,7 @@ import { NextRequest } from "next/server"
 import { mutedNowSql } from "@/lib/room-mute"
 import { MUTED_ROOMS_COUNT_CAP, mutedRoomCount, mutedRoomPage } from "@/lib/muted-rooms"
 import { api, call, cleanupCrewWorld, crewOf, liveEvent, person, arrive, type Person } from "./crew-world"
-import { db } from "./helpers"
+import { attended, db } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const muted = require("@/app/api/mobile/me/muted-rooms/route") as typeof import("@/app/api/mobile/me/muted-rooms/route")
@@ -53,6 +53,8 @@ async function eventRoom(
       ...(opts.updatedAt && { updated_at: opts.updatedAt }),
     },
   })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(eventId, me.id)
   return { eventId, roomId: room.id }
 }
 const MUTED = { muted: true, muted_until: null }

@@ -74,6 +74,8 @@ export function OccupancyHero({
   const overBy = over && exact && capacity !== null ? exact.guestsInside - capacity : 0
   const range = exact ? hereRange(exact.inside, exact.unconfirmed) : null
   const count = (n: number | LiveCountBucket) => (typeof n === "number" ? formatNumber(n) : liveCountLabel(n))
+  // A bucket is never one, so only an exact 1 is singular (SCRUM-1539).
+  const guestNoun = (n: number | LiveCountBucket) => (n === 1 ? "guest" : "guests")
 
   // The bar's domain stretches past capacity when the room is over it, so the
   // dashed capacity marker lands inside the track rather than at its very end.
@@ -135,7 +137,7 @@ export function OccupancyHero({
       <div className="mt-2 flex flex-wrap gap-4 text-[0.8438rem] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <i aria-hidden className="size-2 rounded-[2px] bg-chart-1" />
-          <b className="font-bold tabular-nums text-foreground">{count(guestsInside)}</b> guests
+          <b className="font-bold tabular-nums text-foreground">{count(guestsInside)}</b> {guestNoun(guestsInside)}
         </span>
         {/* Only when there are any.
             Staff are told from guests by organisation membership at check-in,
@@ -164,8 +166,8 @@ export function OccupancyHero({
             aria-valuenow={exact.fillPct ?? 0}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuetext={`${exact.fillPct ?? 0}%: ${formatNumber(guests)} guests, up to ${formatNumber(seen)} of them seen in the last ${CONFIRMED_WINDOW_MINUTES} minutes`}
-            aria-label={`Fill: ${formatNumber(guests)} guests of capacity ${formatNumber(capacity)}`}
+            aria-valuetext={`${exact.fillPct ?? 0}%: ${formatNumber(guests)} ${guestNoun(guests)}, up to ${formatNumber(seen)} of them seen in the last ${CONFIRMED_WINDOW_MINUTES} minutes`}
+            aria-label={`Fill: ${formatNumber(guests)} ${guestNoun(guests)} of capacity ${formatNumber(capacity)}`}
             className="relative h-2 rounded-full bg-surface-raised"
           >
             {/* Solid to the guests seen, hatched (the kit's) on to everyone checked in. */}
@@ -199,13 +201,13 @@ export function OccupancyHero({
             {over ? (
               <>
                 <b className="font-bold">
-                  {formatNumber(guests)} guests against capacity {formatNumber(capacity)}
+                  {formatNumber(guests)} {guestNoun(guests)} against capacity {formatNumber(capacity)}
                 </b>{" "}
                 — fill {exact.fillPct}%. Staff aren&rsquo;t counted toward fill.
               </>
             ) : (
               <>
-                fill {exact.fillPct}% — {formatNumber(guests)} guests of capacity {formatNumber(capacity)}; staff count toward the room, not the fill
+                fill {exact.fillPct}% — {formatNumber(guests)} {guestNoun(guests)} of capacity {formatNumber(capacity)}; staff count toward the room, not the fill
               </>
             )}
           </p>

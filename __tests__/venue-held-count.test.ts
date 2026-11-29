@@ -72,6 +72,7 @@ function hostSnapshot(feedback: TallyRow[]): LiveSnapshot {
     activeChatters30m: 12,
     openFlags: 0,
     sentiment: { ...t.counts, negative: discloseNegatives(t.counts.negative, categories, t.negatives) },
+    moodRead: t.moodRead,
     categories,
     alerts: [],
   }
@@ -191,6 +192,8 @@ describe("the venue's mood alert (forVenue)", () => {
   const snapshot = (): LiveSnapshot => ({
     ...hostSnapshot([]),
     sentiment: { positive: 5, neutral: 4, negative: { min: 6, max: 10 } },
+    // Over the floor here: this case is the band's middle against the exact negatives, not D-066's floor.
+    moodRead: true,
     alerts: [{ kind: "mood_sliding", severity: "warning", title: "Mood sliding", body: "6–10 of 15–19 classified messages in the last 30 minutes are negative." }],
   })
 
@@ -203,10 +206,10 @@ describe("the venue's mood alert (forVenue)", () => {
 describe("Room tonight's mood word (venue-room-tonight.ts)", () => {
   // 10 positive, the exact 16 negative: "mostly negative". The host's band 12–16 (midpoint 14) reads "mixed".
   const room = (organizer_org_id: string) => [{ id: "evt", kind: "event", organizer_org_id, organizer_org: { display_name: "Host" }, organizer: null }]
-  const tonight = async (organizer_org_id: string) => {
+  const tonight = async (organizer_org_id: string, moodRead = true) => {
     mockDb.events = { findMany: jest.fn().mockResolvedValue(room(organizer_org_id)) }
     mockRead.mockResolvedValue({
-      snapshot: { guestsInside: 30, checkInRate10m: 4, social: null, sentiment: { positive: 10, neutral: 0, negative: { min: 12, max: 16 } } },
+      snapshot: { guestsInside: 30, checkInRate10m: 4, social: null, sentiment: { positive: 10, neutral: 0, negative: { min: 12, max: 16 } }, moodRead },
       negatives: 16,
     })
     const venue = { id: "v1", owner_org_id: null, claimed_at: new Date("2026-01-01T00:00:00Z"), timezone: "Asia/Kolkata", day_reset_hour: 6 }
@@ -219,6 +222,11 @@ describe("Room tonight's mood word (venue-room-tonight.ts)", () => {
 
   it("reads a night its own organisation hosts from the band's middle, as that night's host does", async () => {
     expect(await tonight("org-venue")).toBe("mixed")
+  })
+
+  it("reads quiet under the floor (D-066), whoever hosts", async () => {
+    expect(await tonight("org-host", false)).toBe("quiet")
+    expect(await tonight("org-venue", false)).toBe("quiet")
   })
 })
 

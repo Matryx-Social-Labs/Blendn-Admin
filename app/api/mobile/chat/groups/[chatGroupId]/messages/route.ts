@@ -2,7 +2,7 @@ import { logger } from "@/lib/logger"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { keptApartIn } from "@/lib/conversations"
+import { keptApartFrom, keptApartIn } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { tallyReactions } from "@/lib/reactions"
 import { answeredWaves, hiddenWaveLineIds } from "@/lib/crews/wave-lines"
@@ -26,11 +26,12 @@ import {
   serverErrorResponse,
   ErrorCode,
   spamBlockedResponse,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 import { broadcastAuthorSelect, roomSenderName } from "@/lib/broadcast-author"
 import { answerRoomRetry, findRoomSend, replayRoomRetry } from "@/lib/room-retry"
-import { chatClosedMessage, LEFT_ROOM_MESSAGE, NOT_LIVE_MESSAGE } from "@/lib/chat-window"
-import { withOwnerDoor, mayWriteToRoomFor, roomOwnerDenial, roomReadDenialFor, roomScope } from "@/lib/room-kind"
+import { chatClosedMessage, checkInCount, LEFT_ROOM_MESSAGE, NOT_LIVE_MESSAGE } from "@/lib/chat-window"
+import { admittedTo, withOwnerDoor, mayWriteToRoomFor, roomOwnerDenial, roomReadDenialFor, roomScope } from "@/lib/room-kind"
 import { markRoomRead } from "@/lib/chat-list"
 import { replyCounts } from "@/lib/reply-counts"
 import { roomMessageWords } from "@/lib/validations/chat"
@@ -78,7 +79,7 @@ export async function GET(
           members: {
             where: { user_id: user.userId },
           },
-          event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect } },
+          event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect, ...checkInCount(user.userId) } },
         },
       })
     )
@@ -90,7 +91,9 @@ export async function GET(
     // Any membership row used to pass, `banned` included (SCRUM-205); and a
     // room that is not an event's asks its owner too (F8).
     const membership = chatGroup.members[0]
-    const denial = roomReadDenialFor(chatGroup, membership, user.userId)
+    // An event's room asks for a check-in or a host (D-064): a member row alone is not enough. Only asked of a member.
+    const admitted = membership ? await admittedTo(user.userId, chatGroup) : false
+    const denial = roomReadDenialFor(chatGroup, membership && { ...membership, admitted }, user.userId)
     if (denial === "hidden") {
       // Still 404 / NOT_FOUND. A member is also told what closed (RC8: the app
       // can say "this crew is gone" by name); a caller with no membership row
@@ -110,6 +113,7 @@ export async function GET(
     }
     if (denial === "not_member") return forbiddenResponse("You are not a member of this chat group")
     if (denial === "banned") return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
+    if (denial === "check_in_required") return checkInRequiredResponse()
     if (denial === "not_live") return errorResponse(NOT_LIVE_MESSAGE, 403, ErrorCode.NOT_LIVE)
 
     // Build query for messages — include moderation-hidden messages
@@ -122,13 +126,14 @@ export async function GET(
      * their messages still arrived in the history, over the socket and as a
      * push notification.
      */
-    // …and in a board post's room, a closed conversation's too (`keptApartIn`).
+    // …nor a closed pair's, nor the reported's, in any room (`keptApartIn`).
     // In a crew's, a hidden crew's wave (`hiddenWaveLineIds`).
     const [blockedIds, hiddenLineIds] = await Promise.all([
-      keptApartIn(user.userId, chatGroup.kind),
+      keptApartIn(user.userId),
       chatGroup.kind === "crew" ? hiddenWaveLineIds(user.userId, chatGroupId) : [],
     ])
     const hiddenLines = new Set(hiddenLineIds)
+    const keptApart = new Set(blockedIds)
 
     const whereClause: Record<string, unknown> = {
       chat_group_id: chatGroupId,
@@ -265,7 +270,7 @@ export async function GET(
      */
     let writeStatus = membership.status as string
     if (writeStatus === "muted" && (await checkAndAutoUnmute(user.userId, chatGroupId))) writeStatus = "active"
-    const writeDenial = mayWriteToRoomFor(chatGroup, { status: writeStatus, last_allowed_at: membership.last_allowed_at }, user.userId)
+    const writeDenial = mayWriteToRoomFor(chatGroup, { status: writeStatus, last_allowed_at: membership.last_allowed_at, admitted }, user.userId)
 
     return successResponse({
       status: chatGroup.status,
@@ -308,7 +313,8 @@ export async function GET(
             name: roomSenderName(m, anonMap.get(m.user.id), chatGroup.event),
             image: crewImages.get(m.user.id) ?? null,
           },
-          parent_message: m.parent_message
+          // No quote of somebody this reader's history hides: their handle and words would be back (SCRUM-1476).
+          parent_message: m.parent_message && !keptApart.has(m.parent_message.user.id)
             ? (({ deleted_at, moderation_status, ...parent }) => {
                 /*
                  * A quote of a message that was taken down shows neither its
@@ -401,7 +407,7 @@ export async function POST(
           // only `end_time` would leave this path silently un-floored --
           // `chatWindowState` treats a missing start as "no lower bound", which
           // is the right default for old callers and the wrong one here.
-          event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect } },
+          event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect, ...checkInCount(user.userId) } },
         },
       })
     )
@@ -423,10 +429,15 @@ export async function POST(
     const owner = roomOwnerDenial(chatGroup, user.userId)
     if (owner === "not_member") return forbiddenResponse("You are not a member of this chat group")
     if (owner === "hidden") return errorResponse(chatClosedMessage("hidden"), 403, ErrorCode.CHAT_CLOSED)
+    // An event's room asks for a check-in or a host (D-064): `mayWriteToRoomFor` below says so in its order (a ban,
+    // a mute, a closed window first).
+    const admitted = await admittedTo(user.userId, chatGroup)
 
     // Check if user is muted or banned
     let effectiveStatus: string = membership.status
     if (membership.status === "muted") {
+      // No auto-unmute write for somebody the room does not admit.
+      if (!admitted) return checkInRequiredResponse()
       // Check if the auto-mute window has expired (1 hour)
       const wasUnmuted = await checkAndAutoUnmute(user.userId, chatGroupId)
       if (wasUnmuted) effectiveStatus = "active"
@@ -451,10 +462,11 @@ export async function POST(
      */
     const denial = mayWriteToRoomFor(
       chatGroup,
-      { status: effectiveStatus, last_allowed_at: membership.last_allowed_at },
+      { status: effectiveStatus, last_allowed_at: membership.last_allowed_at, admitted },
       user.userId
     )
     if (denial) {
+      if (denial.reason === "check_in_required") return checkInRequiredResponse()
       if (denial.reason === "not_member") {
         return errorResponse("You are not a member of this chat group", 403, undefined, denial.reason)
       }
@@ -560,7 +572,7 @@ export async function POST(
     if (refusedWhileDown) return refusedWhileDown
 
     const pendingText = textCheckFor(user.userId, content)
-    const blocked = keptApartIn(user.userId, chatGroup.kind)
+    const blocked = keptApartFrom(user.userId)
     const namesPending = namesInRoom(chatGroup, parentAuthorId ? [user.userId, parentAuthorId] : [user.userId])
     blocked.catch(() => undefined)
     namesPending.catch(() => undefined)

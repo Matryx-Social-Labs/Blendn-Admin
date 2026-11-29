@@ -115,7 +115,9 @@ export async function notStrangersToMany(viewerIds: readonly string[], client: F
  * ONE list because a list that hides fewer people than the deck lets the viewer
  * diff the two and single out the handle of the person they unmatched or
  * reported. The deck, the roster, the participants list, the night's people,
- * the wave lists and the room preview all ask this
+ * the wave lists, the room preview and the Lobby all ask this; a room's chat
+ * asks `keptApartIn` (lib/conversations.ts), the same people without the
+ * friends, in one statement
  * (`people-surfaces-exclude-friends.test.ts`); a pair check is `.has(id)`.
  */
 export async function hiddenInRooms(viewerId: string): Promise<Set<string>> {

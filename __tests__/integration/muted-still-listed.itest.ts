@@ -11,7 +11,7 @@ import { NextRequest } from "next/server"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const route = require("@/app/api/mobile/chat/groups/route") as typeof import("@/app/api/mobile/chat/groups/route")
 
@@ -58,6 +58,8 @@ it("lists a muted membership and a locked room, and leaves banned, left and arch
     await db.chat_group_members.create({
       data: { chat_group_id: group.id, user_id: me, status: memberStatus, anonymous_name: "Quiet Heron" },
     })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(eventId, me)
     rooms[key] = group.id
   }
 

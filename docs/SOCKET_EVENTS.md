@@ -38,7 +38,7 @@ the database before the socket is added to the room (`lib/socket-auth.ts`):
 
 | Room | Who may join |
 |------|--------------|
-| `chat:{chatGroupId}` | Members of the chat group, excluding `banned` and anyone who left by choice — **and** whoever the room's owner admits (`lib/room-kind.ts`, step 7). An event's room: as before. A Lobby post's: its author, or an asker the author accepted and not in a block with the author either way; a member row alone is not enough. Closed with its post, its event, and a day after the event ends, with the event's room. A crew's: its members now — not suspended, the crew not dissolved; a member who leaves or is removed is taken out at once. A Blend's: the people checked in on either side when it matched (its member rows, a snapshot — a late arrival has none) still on their side, or the matched person — never somebody kept apart (a block or a closed conversation) from anyone on the other side: that pair is taken out at once and the room goes on for the rest; closed 12 h after the occurrence ends, or early when a side's crew dissolves or is hidden, which empties its sockets. Names: first names in a crew's room, tonight's event-room pseudonyms in a Blend's (`namesInRoom`). An unknown kind or a missing owner: nobody |
+| `chat:{chatGroupId}` | Members of the chat group, excluding `banned` and anyone who left by choice — **and** whoever the room's owner admits (`lib/room-kind.ts`, step 7). An event's room: a member who checked in at the event (open or checked out, any night of a run) or runs it (`canOperate`); a member row an RSVP wrote is not enough (D-064, `admittedTo`). A Lobby post's: its author, or an asker the author accepted and not in a block with the author either way; a member row alone is not enough. Closed with its post, its event, and a day after the event ends, with the event's room. A crew's: its members now — not suspended, the crew not dissolved; a member who leaves or is removed is taken out at once. A Blend's: the people checked in on either side when it matched (its member rows, a snapshot — a late arrival has none) still on their side, or the matched person — never somebody kept apart (a block or a closed conversation) from anyone on the other side: that pair is taken out at once and the room goes on for the rest; closed 12 h after the occurrence ends, or early when a side's crew dissolves or is hidden, which empties its sockets. Names: first names in a crew's room, tonight's event-room pseudonyms in a Blend's (`namesInRoom`). An unknown kind or a missing owner: nobody |
 | `conversation:{conversationId}` | The two participants only |
 | `event:{eventId}` | Anyone, for `public`/`unlisted` events. For `private`: the organizer, staff who may operate the event, or a user whose RSVP is `going` or `maybe`. Never a draft, and never a dashboard session |
 | `event:room:{eventId}` | Somebody checked in at the event (not a draft); for a venue day, only while their Go Live is open |
@@ -69,6 +69,22 @@ socket.on("error", ({ message, code }) => { /* code === "FORBIDDEN"; "OPS_FORBID
 Refusals are deliberately indistinguishable: a room that does not exist, a
 malformed ID, and a room you simply lack access to all return the same
 `FORBIDDEN`, so the events cannot be used to enumerate valid IDs.
+
+**One refusal says why: an event's room that needs a check-in** (D-064,
+SCRUM-1545). A member row with no check-in at the event behind it (the rows an
+RSVP wrote before) is refused with the REST routes' reason beside the code:
+
+```js
+socket.on("error", ({ message, code, reasonCode }) => {
+  // message === "Check in at the venue to open the room.", code === "FORBIDDEN", reasonCode === "CHECK_IN_REQUIRED"
+})
+```
+
+Only somebody with a member row in that room hears it, so it enumerates
+nothing. Installed builds log an `error` and stay out, which is the right
+outcome. Typing and every delivery to `chat:{id}` follow the join: a socket the
+join refused hears nothing from the room, and the deploy that brought this rule
+dropped every socket that had joined under the old one.
 
 **A join the server could not check is not a refusal** (SCRUM-1402). When the
 access read itself fails (the database pool is saturated: a connection wait past
@@ -142,8 +158,10 @@ A typing start or stop counts only from a socket that has joined the room
 `chat:startTyping`/`chat:stopTyping` are silently dropped for members who are
 `muted` or `banned`, so a member banned mid-session stops broadcasting typing
 state without being disconnected. They also never reach anyone the typist has
-blocked or been blocked by. That is the same exclusion `chat:message` applies
-(SCRUM-338). The same goes for `event:room:checkin`, the roster's live "just
+blocked or been blocked by (SCRUM-338), closed a conversation with, or who
+reported the typist (SCRUM-1476). That is the same exclusion `chat:message`
+and `chat:memberLeft` apply, in every kind of room. A report is one direction:
+the person reported still hears the reporter. The same goes for `event:room:checkin`, the roster's live "just
 arrived" event, which the push for that arrival and `GET …/participants`
 already left out.
 
@@ -184,13 +202,13 @@ carry real ids.
 
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `chat:message` | `{ chatGroupId, message: { id, content, type, kind?, sponsorName?, pollId?, userId, userName, userImage?, createdAt, parentId?, metadata? } }` | New message in chat; the message is nested under `message`, not flat. `message.kind: "sponsored"` marks a sponsored send (its `type` stays the media kind), and `message.sponsorName` is its brand's name when the brand has one and it is the name the running creative was approved under (absent otherwise, never empty; SCRUM-1540; the history's `metadata.sponsor_name`; SCRUM-1072); `message.pollId` is on a `type: "poll"` message. `message.userImage` only in a crew's room. `message.metadata` on a crew chat's `type: "system"` line only, as the history has it (`crew_waved`, `crew_here`, `crew_plan`, `crew_like`, `crew_wave`; SCRUM-1110). A `crew_waved` from a crew is not sent to a member who hid that crew. |
+| `chat:message` | `{ chatGroupId, message: { id, content, type, kind?, sponsorName?, pollId?, userId, userName, userImage?, createdAt, parentId?, metadata? } }` | New message in chat; the message is nested under `message`, not flat. `message.kind: "sponsored"` marks a sponsored send (its `type` stays the media kind), and `message.sponsorName` is its brand's name when the brand has one and it is the name the running creative was approved under (absent otherwise, never empty; SCRUM-1540; the history's `metadata.sponsor_name`; SCRUM-1072); `message.pollId` is on a `type: "poll"` message. `message.userImage` only in a crew's room. `message.metadata` on a crew chat's `type: "system"` line only, as the history has it (`crew_waved`, `crew_here`, `crew_plan`, `crew_like`, `crew_wave`; SCRUM-1110). A `crew_waved` from a crew is not sent to a member who hid that crew. Never sent to anyone in a block with the sender either way, anyone they closed a conversation with, or anyone who reported them (`keptApartFrom`, SCRUM-1476); the history leaves the same lines out. |
 | `chat:typing` | `{ chatGroupId, userId, userName, isTyping }` | Typing state changed. `userName` is the name the room uses: the sender's pseudonym in an event's room and a Blend's, their first name in a crew's. |
 | `typing:several` | `{ chatGroupId }` | Somebody is typing in a room of more than 50 sockets; at most one per 5 s per room, never a stop. See "Above 50 sockets" above. |
 | `chat:reaction` | `{ chatGroupId, messageId, tally: [{ emoji, count }] }` | Reactions changed on a message. **Counts only — never who reacted**, which the room must not disclose. The whole tally rather than a delta, so two reactions in the same tick cannot race and a dropped packet self-corrects. `mine` is per-viewer and absent by design: a client knows its own reaction from its own request. |
 | `chat:messageDeleted` | `{ chatGroupId, messageId, moderation?, userId? }` | Message deleted. When `moderation: true`, it was auto-hidden by moderation — `userId` identifies the sender (their real id to them, a handle to everyone else) so the sender's client can show a placeholder instead of removing. |
 | `chat:memberBanned` | `{ chatGroupId, userId, banned }` | Member ban status changed. Also sent to the member's own `user:{id}` room, so an unban reaches somebody a ban took out of the room. The member receives it under their own id; on a ban their sockets then leave the room. |
-| `chat:memberLeft` | `{ chatGroupId, userId }` | Somebody left the room themselves (`POST /chat/groups/:id/leave`) — drop them from the roster. `userId` is their handle in this event; the leaver's own sockets get their real id, then leave the room. Not sent to anyone in a block with the leaver. |
+| `chat:memberLeft` | `{ chatGroupId, userId }` | Somebody left the room themselves (`POST /chat/groups/:id/leave`) — drop them from the roster. `userId` is their handle in this event; the leaver's own sockets get their real id, then leave the room. Not sent to anyone in a block with the leaver, anyone they closed a conversation with, or anyone who reported them. |
 | `chat:memberMuted` | `{ chatGroupId, userId, muted, reason?, mutedBy? }` | Member mute status changed. `muted: true` = auto-muted (3+ hidden abusive messages in 1hr; contact-detail and swear-word hides do not count) or admin-muted. `muted: false` = auto-unmute expired or admin-unmuted. `mutedBy` is on the muted member's own copy of a mute and on nobody else's: `auto` (the room's filter), `host` (a person running the event) or `staff` (Blend'n), never an id. Treat an absent or unknown value as muted, by nobody named. The same word as `write.mutedBy` on the room reads (`docs/API.md`). |
 
 ### Event Events (room: `event:{eventId}`, joinable by anyone who can open the event; `event:cancelled` also goes to `event:room:{eventId}`)
@@ -207,7 +225,7 @@ carry real ids.
 
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `ops:snapshot` | `LiveSnapshot` (host, `view: "host"`) or `VenueLiveSnapshot` (venue, `view: "venue"`), both defined in `lib/live-metrics.ts`: read the fields there | The Live tab: one on `join:eventOps`, then every 5 s while somebody watches. Aggregates only, never a person. `view` says which copy arrived. Whoever may edit the event gets exact figures, except the negatives beside exactly one held-back complaint category: `sentiment.negative` is then `{ min, max }`, a band of five (SCRUM-1441); a venue gets every count of people as a range (SCRUM-516), its negatives bucketed from the exact window count rather than the host's band, and the complaint categories as `raised`, names only in a fixed order (safety first) with no count, and none at all when the names alone would pin a held category's count (SCRUM-1500). Only the host's copy carries `social` ("Meeting tonight") and `topics` ("Talking about"); both copies carry `alerts`. |
+| `ops:snapshot` | `LiveSnapshot` (host, `view: "host"`) or `VenueLiveSnapshot` (venue, `view: "venue"`), both defined in `lib/live-metrics.ts`: read the fields there | The Live tab: one on `join:eventOps`, then every 5 s while somebody watches. Aggregates only, never a person. `view` says which copy arrived. Whoever may edit the event gets exact figures, except the negatives beside exactly one held-back complaint category: `sentiment.negative` is then `{ min, max }`, a band of five (SCRUM-1441); a venue gets every count of people as a range (SCRUM-516), its negatives bucketed from the exact window count rather than the host's band, and the complaint categories as `raised`, names only in a fixed order (safety first) with no count, and none at all when the names alone would pin a held category's count (SCRUM-1500). Both copies carry `moodRead`: false while the window holds under 20 labelled messages or 5 people writing them (D-066, SCRUM-1546), when the Live tab shows no mood and no `mood_sliding` alert is derived. Only the host's copy carries `social` ("Meeting tonight") and `topics` ("Talking about"); both copies carry `alerts`. |
 
 The Door tab (gate 13, `app/dashboard/events/[id]/door`) joins the same room and takes each `ops:snapshot` as its cue to re-ask the `readDoor` server action (counts by method, the code arrivals as pseudonyms, the pause), which re-checks `canOperate` every time. The snapshot's payload is not read and nothing was added to it; no guest-facing event carries how anyone checked in (`event:room:checkin` is unchanged).
 

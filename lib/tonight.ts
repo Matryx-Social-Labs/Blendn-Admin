@@ -3,8 +3,7 @@ import type { work_intent } from "@prisma/client"
 
 import { db } from "./db"
 import { inRoomWhere } from "./event-kind"
-import { actorFor } from "./org-membership"
-import { eventPermissionSelect, eventPermissions } from "./rbac"
+import { operatesEvent } from "./org-membership"
 import { eventRoomBan } from "./room-kind"
 
 /**
@@ -75,15 +74,8 @@ async function lensByKey(key: string): Promise<RoomLens | null> {
   return db.room_lenses.findUnique({ where: { key }, select: { key: true, question: true } })
 }
 
-/** Whether this person runs or hosts the event: its organising org, its venue's owner, or an admin. They read no answers. */
-export async function operatesEvent(userId: string, eventId: string): Promise<boolean> {
-  const [actor, event] = await Promise.all([
-    // `actorFor` reads the role from the row; the one passed is never trusted.
-    actorFor({ id: userId, role: "attendee" }),
-    db.events.findUnique({ where: { id: eventId }, select: eventPermissionSelect }),
-  ])
-  return !!event && eventPermissions(actor, event).canOperate
-}
+/** Whether this person runs or hosts the event (`operatesEvent`, lib/org-membership.ts, where the room's door reads it too). */
+export { operatesEvent }
 
 /**
  * Whether `viewerId` may read the answers in this room now: checked in to it

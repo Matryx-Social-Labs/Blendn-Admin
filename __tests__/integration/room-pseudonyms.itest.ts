@@ -16,7 +16,7 @@ import { signAccessToken } from "@/lib/mobile-auth"
 import { claimAnonymousName } from "@/lib/anonymous-names"
 import { userIdFromRef } from "@/lib/room-handle"
 
-import { db, closeDb, makeUser, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, testId } from "./helpers"
 
 /**
  * Every message in a room carries its sender's pseudonym — driven through the
@@ -124,6 +124,8 @@ async function room(size: number) {
     await db.chat_group_members.create({
       data: { chat_group_id: group.id, user_id: p.id, anonymous_name: pseudonym },
     })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(event.id, p.id)
     people.push({ ...p, pseudonym })
   }
   return { eventId: event.id, groupId: group.id, people }
@@ -242,6 +244,7 @@ describe("a room page carries every sender's pseudonym", () => {
     await db.chat_group_members.create({
       data: { chat_group_id: groupId, user_id: reactor.id, anonymous_name: reactorPseudonym },
     })
+    await attended(eventId, reactor.id)
     const target = await db.chat_messages.findFirstOrThrow({
       where: { chat_group_id: groupId },
       orderBy: { created_at: "asc" },

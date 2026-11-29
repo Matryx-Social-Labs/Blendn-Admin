@@ -6,17 +6,15 @@ import {
   chatOpensAt,
   chatWindowState,
   DOORS_LEAD_MINUTES,
-  entitlementAdmits,
   mayWriteToRoom,
-  roomEntitlement,
 } from "@/lib/chat-window"
 
 /**
  * Who may write in an event's anonymous room.
  *
- * The rule is **attendance, not presence**: a `chat_group_members` row means you
- * were physically at the event, GPS-validated, and leaving does not unsee what
- * you saw. Presence — `event_check_ins.status`, `left_area_at` — keeps the
+ * The rule is **attendance, not presence**: a check-in at the event (D-064,
+ * `membership.admitted`) means you were physically there, and leaving does not
+ * unsee what you saw. Presence — `event_check_ins.status`, `left_area_at` — keeps the
  * roster, the grid, occupancy and the app's "Live now" rail, and is never a
  * censor.
  */
@@ -25,7 +23,7 @@ const read = (...p: string[]) => readFileSync(join(__dirname, "..", ...p), "utf8
 const ENDS = new Date("2026-08-16T22:00:00Z")
 const EVENT = { end_time: ENDS, deleted_at: null, kind: "event" as const }
 const OPEN_GROUP = { status: "active" as const }
-const MEMBER = { status: "active", last_allowed_at: null }
+const MEMBER = { status: "active", last_allowed_at: null, admitted: true }
 
 const at = (hoursFromEnd: number) =>
   new Date(ENDS.getTime() + hoursFromEnd * 60 * 60 * 1000)
@@ -55,7 +53,7 @@ describe("the assertion that would have caught the bug", () => {
      * (`liveInVenueDay`, plan v2 F6/F7). So, behaviourally first: a member
      * checked out (cut) an hour before the end posts an hour after it.
      */
-    expect(mayWriteToRoom({ status: "active", last_allowed_at: at(-1) }, EVENT, OPEN_GROUP, at(1))).toBeNull()
+    expect(mayWriteToRoom({ status: "active", last_allowed_at: at(-1), admitted: true }, EVENT, OPEN_GROUP, at(1))).toBeNull()
 
     const src = read("lib", "chat-window.ts")
     // And the one reader answers "yes" for every event room before it looks.
@@ -67,8 +65,8 @@ describe("the assertion that would have caught the bug", () => {
      * Bounded to the function, where it used to run to the end of the file.
      *
      * That was fine while `mayWriteToRoom` was last in the module and became
-     * wrong the moment `roomEntitlement` was added below it — which legitimately
-     * *does* mention `checked_in`, because who may **join** a room and whether a
+     * wrong the moment the join tiers were added below it (gone since D-064) — which legitimately
+     * *did* mention `checked_in`, because who may **join** a room and whether a
      * member may **write** right now are different questions with different
      * answers. Presence decides the first and must never decide the second.
      *
@@ -82,19 +80,6 @@ describe("the assertion that would have caught the bug", () => {
     expect(fn).not.toMatch(/membership\.last_allowed_at|\.last_allowed_at\s*[<>!=]/)
     expect(fn).not.toContain("check_out_time")
     expect(fn).not.toContain("checked_in")
-  })
-
-  it("keeps joining and writing as separate questions", () => {
-    /*
-     * The distinction the bug above was a violation of. `roomEntitlement` is
-     * allowed to read presence — being at the venue is the strongest claim on a
-     * room — and `mayWriteToRoom` is not, because a claim on the room is not the
-     * same as permission to speak in it *now*.
-     */
-    const src = read("lib", "chat-window.ts")
-    expect(src.indexOf("export function roomEntitlement")).toBeGreaterThan(
-      src.indexOf("export function mayWriteToRoom")
-    )
   })
 })
 
@@ -123,13 +108,13 @@ describe("every scenario, as agreed", () => {
 
 describe("the rules that still bite", () => {
   it("refuses a banned member even while the room is open", () => {
-    expect(mayWriteToRoom({ status: "banned", last_allowed_at: null }, EVENT, OPEN_GROUP, at(-1))).toEqual({
+    expect(mayWriteToRoom({ status: "banned", last_allowed_at: null, admitted: true }, EVENT, OPEN_GROUP, at(-1))).toEqual({
       reason: "banned",
     })
   })
 
   it("refuses a muted member", () => {
-    expect(mayWriteToRoom({ status: "muted", last_allowed_at: null }, EVENT, OPEN_GROUP, at(-1))).toEqual({
+    expect(mayWriteToRoom({ status: "muted", last_allowed_at: null, admitted: true }, EVENT, OPEN_GROUP, at(-1))).toEqual({
       reason: "muted",
     })
   })
@@ -156,7 +141,7 @@ describe("the rules that still bite", () => {
   it("puts standing before the clock", () => {
     // A banned member past the window should read as banned, not as "the room
     // closed" — the second invites them to come back tomorrow.
-    expect(mayWriteToRoom({ status: "banned", last_allowed_at: null }, EVENT, OPEN_GROUP, at(30))).toEqual({
+    expect(mayWriteToRoom({ status: "banned", last_allowed_at: null, admitted: true }, EVENT, OPEN_GROUP, at(30))).toEqual({
       reason: "banned",
     })
   })
@@ -259,43 +244,5 @@ describe("the room has a floor now, not only a ceiling", () => {
      * than as a rule — so the absence of a start means the absence of a floor.
      */
     expect(chatWindowState({ end_time: ENDS, deleted_at: null, kind: "event" }, OPEN_GROUP, before(48)).open).toBe(true)
-  })
-})
-
-describe("who has a claim on the room", () => {
-  const OPEN = { open: true } as const
-  const SHUT = { open: false, reason: "not_open_yet" } as const
-
-  it("ranks being there above having said you would be", () => {
-    // The roster and the audit trail should record the strongest claim, not
-    // whichever query happened to run first.
-    expect(roomEntitlement({ checkedIn: true, rsvpGoing: true, interested: true }))
-      .toBe("checked_in")
-    expect(roomEntitlement({ checkedIn: false, rsvpGoing: true, interested: true }))
-      .toBe("rsvp")
-    expect(roomEntitlement({ checkedIn: false, rsvpGoing: false, interested: true }))
-      .toBe("interested")
-    expect(roomEntitlement({ checkedIn: false, rsvpGoing: false, interested: false }))
-      .toBeNull()
-  })
-
-  it("admits somebody standing in the venue whatever the clock says", () => {
-    /*
-     * Checking in is proof you are there, so it needs no calendar argument —
-     * and it must not get one, or somebody inside an event that started early
-     * would be refused their own room.
-     */
-    expect(entitlementAdmits("checked_in", SHUT)).toBe(true)
-  })
-
-  it("makes the weaker claims good only inside the window", () => {
-    expect(entitlementAdmits("rsvp", OPEN)).toBe(true)
-    expect(entitlementAdmits("rsvp", SHUT)).toBe(false)
-    expect(entitlementAdmits("interested", OPEN)).toBe(true)
-    expect(entitlementAdmits("interested", SHUT)).toBe(false)
-  })
-
-  it("admits nobody with no claim, even inside the window", () => {
-    expect(entitlementAdmits(null, OPEN)).toBe(false)
   })
 })

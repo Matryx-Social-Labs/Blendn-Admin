@@ -1,4 +1,4 @@
-import type { chat_group_status, event_kind, event_status } from "@prisma/client"
+import type { chat_group_status, event_kind, event_status, Prisma } from "@prisma/client"
 
 /**
  * How long an event's chatroom stays open after the event ends.
@@ -145,14 +145,15 @@ export function chatWindowState(
 
 /** Message shown to a client that tried to post into a closed room. */
 export function chatClosedMessage(
-  reason: "archived" | "locked" | "window_closed" | "not_open_yet" | "hidden" | "not_live"
+  reason: "archived" | "locked" | "window_closed" | "not_open_yet" | "hidden" | "not_live" | "check_in_required"
 ): string {
   if (reason === "not_live") return NOT_LIVE_MESSAGE
+  if (reason === "check_in_required") return CHECK_IN_REQUIRED_MESSAGE
   if (reason === "hidden") return "This event is no longer available."
   // No one can lock a room today (SCRUM-893: organizers have no lock control), so the copy names nobody.
   if (reason === "locked") return "This chat is locked."
   // Says when, not just no. "Closed" for a room that has never opened reads as
-  // a fault, and the person asking is someone who RSVP'd and is keen.
+  // a fault to somebody who may be in it (a host before doors).
   if (reason === "not_open_yet") return "The room opens when the doors open."
   return "This chat has closed. Event chats stay open for 24 hours after the event ends."
 }
@@ -165,7 +166,7 @@ export function chatClosesAt(event: { end_time: Date; kind?: event_kind }): Date
 
 /** Why a member cannot write. `null` from `mayWriteToRoom` means they can. */
 export type WriteDenial =
-  | { reason: "archived" | "locked" | "window_closed" | "not_open_yet" | "hidden" | "not_live" }
+  | { reason: "archived" | "locked" | "window_closed" | "not_open_yet" | "hidden" | "not_live" | "check_in_required" }
   | { reason: "muted" | "banned" | "left" }
 
 /**
@@ -212,15 +213,18 @@ export function leftByChoice(membership: { status: string; left_at: Date | null 
  *              roster, grid, occupancy, the app's "Live now" rail
  *              volatile — flips on GPS, on a 20-minute absence, on a sweeper
  *
- *   ATTENDANCE were you ever here?       a chat_group_members row exists
- *              who is in the room
- *              permanent — written at check-in, never unwritten
+ *   ATTENDANCE were you ever here?       a check-in at the event happened
+ *              who is in the room       (`check_in_time` set), or you run it
+ *              permanent — kept by check-out and by the point's forgetting
  *
- * The room is safe because everyone in it **was physically co-present**, GPS
- * validated, at that venue. That is attendance. Leaving does not unsee what you
- * saw. The write gate was wired to presence, which is the whole bug.
+ * The room is safe because everyone in it **was at that venue** — a check-in
+ * by GPS or by the host's door code — or is running the night
+ * (`eventRoomAdmits`). That is attendance, and every door asks it
+ * (`membership.admitted`): a member row alone is not, because an RSVP used to
+ * write one from anywhere (D-064). Leaving does not unsee what you saw. The
+ * write gate was wired to presence, which is the whole bug.
  *
- * So membership is the attendance test, and presence is never consulted here.
+ * So attendance is the test, and presence is never consulted here.
  * `last_allowed_at` is deliberately **not read**: it records a departure, and a
  * departure is not a forfeit.
  *
@@ -238,7 +242,7 @@ export function leftByChoice(membership: { status: string; left_at: Date | null 
  * most wants.
  */
 export function mayWriteToRoom(
-  membership: { status: string; last_allowed_at: Date | null },
+  membership: { status: string; last_allowed_at: Date | null; admitted: boolean },
   event: { start_time?: Date | null; end_time: Date; status?: event_status; deleted_at: Date | null; kind: event_kind },
   group: { status: chat_group_status },
   now: Date = new Date()
@@ -251,6 +255,9 @@ export function mayWriteToRoom(
 
   const window = chatWindowState(event, group, now)
   if (!window.open) return { reason: window.reason }
+  // A member row is not a check-in (`eventRoomAdmits`): the rows an RSVP wrote are refused until their person checks
+  // in. After the window, so a closed room says it is closed: a check-in would not open it.
+  if (!membership.admitted && event.kind !== "venue_day") return { reason: "check_in_required" }
 
   /*
    * After the window, so a member the sweeper released from an archived room
@@ -309,10 +316,10 @@ export function bannedRefusal(membership: { banned_by: string | null }): string 
  * go live again — and because a caller that let `not_member` fall through to
  * a join would put them straight back in.
  */
-export type ReadDenial = "hidden" | "not_member" | "banned" | "not_live"
+export type ReadDenial = "hidden" | "not_member" | "banned" | "not_live" | "check_in_required"
 
 export function roomReadDenial(
-  membership: { status: string; left_at: Date | null; last_allowed_at: Date | null } | null | undefined,
+  membership: { status: string; left_at: Date | null; last_allowed_at: Date | null; admitted: boolean } | null | undefined,
   event: { status: string; deleted_at: Date | null; kind: event_kind; end_time: Date },
   now: Date = new Date()
 ): ReadDenial | null {
@@ -328,6 +335,8 @@ export function roomReadDenial(
   if (event.kind !== "venue_day" && now >= chatClosesAt(event)) return "hidden"
   if (!membership) return "not_member"
   if (membership.status === "banned") return "banned"
+  // A member row is not a check-in (`eventRoomAdmits`): the rows an RSVP wrote are refused until their person checks in.
+  if (!membership.admitted && event.kind !== "venue_day") return "check_in_required"
   if (!liveInVenueDay(event, membership, now)) return "not_live"
   /*
    * Somebody who left by choice is not a member until they come back. `left_at`
@@ -343,51 +352,65 @@ export function roomReadDenial(
 /* -------------------------------------------------------------------------- */
 
 /**
- * The two ways into an event's chatroom.
- *
- * `checked_in` is the strong one and was the only one: a tap **at the venue,
- * with GPS agreeing**. `rsvp` and `interested` are taps from anywhere, which is
- * the whole reason `PRE_EVENT_CHAT_HOURS` exists — see its note.
+ * The refusal for somebody an event's room does not admit, in the `reasonCode`
+ * slot: `errorCode` stays `FORBIDDEN`, which installed builds already show as
+ * "not in this room" (an unknown `errorCode` would read as a failed load).
  */
-export type RoomEntitlement = "checked_in" | "rsvp" | "interested" | null
+export const CHECK_IN_REQUIRED = "CHECK_IN_REQUIRED"
+export const CHECK_IN_REQUIRED_MESSAGE = "Check in at the venue to open the room."
 
 /**
- * May this person join, and on what grounds?
+ * Who an event's room is for (D-064, SCRUM-1545): the people who checked in at
+ * that event, and the people running it (`eventPermissions().canOperate`:
+ * the organizing org, the claimed venue's org, `app_admin`). Nobody else.
  *
- * Split from the window check because they answer different questions and fail
- * differently. *"You have to be going to this"* and *"this opens tomorrow"* are
- * not the same refusal, and a room that gave one message for both would tell
- * somebody who RSVP'd that they are not welcome.
+ * It used to admit an RSVP or a saved event too, from doors to a day after the end.
+ * On a public event that is anyone, anywhere: at the pilot a guest who had
+ * tapped Going read and wrote the room three hours before reaching the venue.
+ * Going or saved now opens the Lobby only.
  *
- * Being checked in wins when both apply, so the roster and the audit trail
- * record the strongest claim rather than whichever was queried first.
+ * `checkedIn` is any check-in at the event that happened (`checkInCount`):
+ * open or checked out, its point kept or forgotten, any night of a run.
+ * Leaving does not unsee what you saw. A venue day's room has its own door,
+ * Go Live (`liveInVenueDay`), and is not asked here.
+ *
+ * Asked at every door (`admittedTo` in lib/room-kind.ts), because a member row
+ * is not enough: the rows an RSVP wrote before this rule are still there, and
+ * each is refused until its person checks in.
  */
-export function roomEntitlement(input: {
-  checkedIn: boolean
-  rsvpGoing: boolean
-  interested: boolean
-}): RoomEntitlement {
-  if (input.checkedIn) return "checked_in"
-  if (input.rsvpGoing) return "rsvp"
-  if (input.interested) return "interested"
-  return null
+export function eventRoomAdmits(
+  event: { kind: event_kind },
+  entry: { checkedIn: boolean; operates: boolean }
+): boolean {
+  return event.kind === "venue_day" || entry.checkedIn || entry.operates
 }
 
 /**
- * Whether an entitlement is enough *right now*.
- *
- * Checking in is proof you are there, so it needs no calendar argument — and it
- * must not get one, or somebody standing in the venue of an event that started
- * early would be refused their own room.
- *
- * The weaker two are only good inside the window (doors to a day after the
- * end), which is what stops an RSVP from being a permanent licence to a channel.
+ * The check-in `eventRoomAdmits` reads, as a `_count` on the room's `event`
+ * select the door already runs. Prisma renders a relation count inside the
+ * parent's own SELECT, so a checked-in guest's door costs no new statement.
+ * `check_in_time` is set by the one check-in writer and kept by check-out and
+ * by the day-3 forget sweep, which nulls the point only.
  */
-export function entitlementAdmits(
-  entitlement: RoomEntitlement,
-  window: ChatWindowState
-): boolean {
-  if (!entitlement) return false
-  if (entitlement === "checked_in") return true
-  return window.open
+export function checkInCount(userId: string) {
+  return {
+    _count: { select: { check_ins: { where: { user_id: userId, check_in_time: { not: null } } } } },
+  } satisfies Prisma.eventsSelect
+}
+
+/** An event read with `checkInCount`: what a door hands `admittedTo`. Derived, so the two cannot drift. */
+export type CheckInCounted = Prisma.eventsGetPayload<{ select: ReturnType<typeof checkInCount> }>
+
+/**
+ * The people an event's room admits by check-in (D-064), as a `User` filter:
+ * a check-in that happened at the event whose room this is. For the room's
+ * fan-outs, whose statement already reads its members: the announcement push
+ * and its reach. A relation filter, so it is that statement's own subquery.
+ * Hosts with no check-in are not in it: they run the night and read the
+ * announcement in the room.
+ */
+export function checkedInAt(chatGroupId: string) {
+  return {
+    event_check_ins: { some: { check_in_time: { not: null }, event: { chat_group: { id: chatGroupId } } } },
+  } satisfies Prisma.UserWhereInput
 }

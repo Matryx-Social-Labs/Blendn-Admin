@@ -7,7 +7,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import { signAccessToken } from "@/lib/mobile-auth"
 
-import { db, closeDb, makeUser, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, testId } from "./helpers"
 
 /**
  * An announcement says what it is, structurally.
@@ -109,6 +109,14 @@ async function liveRoom() {
     },
   })
   events.push(event.id)
+  await db.event_occurrences.create({
+    data: {
+      event_id: event.id,
+      occurs_on: new Date(event.start_time.toISOString().slice(0, 10)),
+      start_time: event.start_time,
+      end_time: event.end_time,
+    },
+  })
 
   const group = await db.chat_groups.create({
     data: { event_id: event.id, name: "room", status: "active" },
@@ -187,6 +195,8 @@ describe("an announcement carries its kind", () => {
     await db.chat_group_members.create({
       data: { chat_group_id: room.groupId, user_id: attendee, anonymous_name: "Reader" },
     })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(room.eventId, attendee)
     await announce(room.eventId, room.token, "Last orders at half past")
 
     const u = await db.user.findUniqueOrThrow({ where: { id: attendee }, select: { email: true } })

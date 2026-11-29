@@ -15,6 +15,7 @@ import { cancelEventCheckIns, eventWriteAction, isCancellingEvent } from "@/lib/
 import { auditLog } from "@/lib/audit-log"
 import { notifyEventCancelled } from "@/lib/services/event-notifications.service"
 import { actorFor } from "@/lib/org-membership"
+import { checkInCount, eventRoomAdmits } from "@/lib/chat-window"
 import { eventPermissions, eventPermissionSelect } from "@/lib/rbac"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { mobileEventPatchSchema } from "@/lib/validations/event"
@@ -100,10 +101,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       include: {
         // What `hostPayload` reads besides the row's own columns: never the creating user's id or picture.
         organizer: { select: { name: true } },
+        // Your check-in as the room reads it (`checkInCount`), for `chatGroup.checkInRequired`.
+        ...checkInCount(authUser.userId),
         organizer_org: { select: { display_name: true } },
         details: true,
         // `eventArea` reads the venue's area, and `eventVenue` its link test.
-        venue: { select: { id: true, name: true, status: true, deleted_at: true, geofence: true, area: true, city: true } },
+        // `owner_org_id`/`claimed_at`: who operates it (`eventPermissionSelect`), for `chatGroup.checkInRequired`.
+        venue: { select: { id: true, name: true, status: true, deleted_at: true, geofence: true, area: true, city: true, owner_org_id: true, claimed_at: true } },
         // What `session` below is computed from. See `eventSession`.
         occurrences: dayOccurrencesSelect,
         categories: {
@@ -238,6 +242,25 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // The stored city, or none: a read never geocodes (SCRUM-1229).
     const resolvedCity = storedCity(event.city)
 
+    /*
+     * Whether the room would let you in (D-064), so the page offers no room the
+     * next call refuses: a check-in at the event, or running it. Who runs it is
+     * asked only of somebody with a room to ask about and no check-in.
+     */
+    const checkedIn = event._count.check_ins > 0
+    const checkInRequired =
+      !!event.chat_group &&
+      !eventRoomAdmits(event, { checkedIn, operates: false }) &&
+      // Who runs it, from the event read above: only the actor is read. A failed read is a hint lost, not a page
+      // lost: the room's own door still answers for a host.
+      !(await actorFor({ id: authUser.userId, role: "attendee" }).then(
+        (actor) => eventPermissions(actor, found).canOperate,
+        (error: unknown) => {
+          logger.warn("Event detail: could not ask who runs the event", { eventId, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      ))
+
     return successResponse({
       id: event.id,
       slug: event.slug,
@@ -351,7 +374,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
        * nothing took one off on a leave, a checkout or an expiry), so it is
        * not read anywhere.
        */
-      chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount },
+      chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount, checkInRequired },
       stats: {
         checkInCount: attendedCounts.get(eventId) ?? 0,
         hereCount: here.hereCount,

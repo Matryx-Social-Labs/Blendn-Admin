@@ -31,7 +31,7 @@ describe("every group-chat surface consults blocked_users", () => {
 
   it.each(surfaces)("%s filters history on the block list", (rel) => {
     const src = read(rel)
-    // `keptApartIn` is the block list, plus closed conversations in a board post's room (step 10 review H2).
+    // `keptApartIn` is the block list, plus closed pairs and the people the viewer reported (SCRUM-1476).
     expect(src).toMatch(/blockCounterparties|keptApartIn/)
     expect(src).toMatch(/notIn: blockedIds/)
   })

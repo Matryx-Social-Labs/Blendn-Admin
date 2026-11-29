@@ -1,4 +1,4 @@
-import { REPORT_REASONS, reportReason } from "@/lib/report-reasons"
+import { REPORT_REASONS, URGENT_REASONS, reportReason } from "@/lib/report-reasons"
 
 /*
  * The one list of report reasons (D-027, D-032): a severity for the queue's
@@ -36,6 +36,10 @@ describe("report reasons", () => {
   it("is urgent for exactly the four register reasons", () => {
     const urgent = Object.entries(REPORT_REASONS).filter(([, r]) => r.urgent).map(([v]) => v).sort()
     expect(urgent).toEqual(["child_safety", "impersonation", "intimate_image", "under_18"])
+  })
+
+  it("gives the sweep's page those four as URGENT_REASONS", () => {
+    expect([...URGENT_REASONS].sort()).toEqual(["child_safety", "impersonation", "intimate_image", "under_18"])
   })
 
   it("puts threats and the urgent reasons in S1, harassment in S2, spam and other in S3", () => {

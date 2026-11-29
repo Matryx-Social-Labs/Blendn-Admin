@@ -3,7 +3,7 @@ import { $Enums, Prisma, type org_role, type user_role } from "@prisma/client"
 // Relative: reachable from server.ts via socket-ops-auth. See v0.12.1.
 import { db } from "./db"
 import { isUuid } from "./api-input"
-import type { PermissionActor, SponsorGrant } from "./rbac"
+import { eventPermissionSelect, eventPermissions, type PermissionActor, type SponsorGrant } from "./rbac"
 
 /**
  * The membership filter every read must use: memberships of organisations
@@ -202,8 +202,9 @@ export async function actorFor(user: {
  * One query, one row, both fields. There is no arrangement of the result that
  * mixes two organisations.
  *
- * Returns `null` when no org of this actor's both holds the flag and has an
- * approved placement here — which `canBroadcast` treats as a refusal.
+ * Returns `null` when no org this actor owns or administers both holds the
+ * flag and has an approved placement here — which `canBroadcast` treats as a
+ * refusal. A brand's `staff` get none (SCRUM-1428).
  *
  * `sponsorId` narrows it to one brand: the organisation must own that brand,
  * and that brand must hold the placement. Pass it whenever the thing being
@@ -216,12 +217,13 @@ export async function actorFor(user: {
  * put a lie in the audit trail.
  */
 export async function resolveSponsorGrant(
-  actor: { role: user_role; orgIds: string[] },
+  actor: { role: user_role; editOrgIds: string[] },
   eventId: string,
   sponsorId?: string | null
 ): Promise<SponsorGrant | null> {
   if (actor.role === "app_admin") return null
-  if (actor.orgIds.length === 0) return null
+  // A campaign speaks for the brand to people's phones: its owners and admins, never its staff (SCRUM-1428).
+  if (actor.editOrgIds.length === 0) return null
   // A server action passes this through as the client sent it; an object would
   // be a filter, and "an approved placement at ANY event" is not a grant.
   if (!isUuid(eventId)) return null
@@ -230,7 +232,7 @@ export async function resolveSponsorGrant(
 
   const org = await db.organisations.findFirst({
     where: {
-      id: { in: actor.orgIds },
+      id: { in: actor.editOrgIds },
       may_sponsor: true,
       // The SAME organisation must also hold the placement. Expressed as a
       // relation filter rather than a second query precisely so the two facts
@@ -275,4 +277,19 @@ export async function placesAtEventBulk(
     distinct: ["event_id"],
   })
   return new Set(rows.map((r) => r.event_id))
+}
+
+/**
+ * Whether this person runs or hosts the event (`eventPermissions().canOperate`):
+ * its organizing org, its claimed venue's org, or an admin. Built with
+ * `actorFor`, so the role is the row's, never a token's. Read by an event
+ * room's door for somebody with no check-in (`admittedTo`, lib/room-kind.ts),
+ * and by the room's reads that hosts never see (lib/tonight.ts re-exports it).
+ */
+export async function operatesEvent(userId: string, eventId: string): Promise<boolean> {
+  const [actor, event] = await Promise.all([
+    actorFor({ id: userId, role: "attendee" }),
+    db.events.findUnique({ where: { id: eventId }, select: eventPermissionSelect }),
+  ])
+  return !!event && eventPermissions(actor, event).canOperate
 }

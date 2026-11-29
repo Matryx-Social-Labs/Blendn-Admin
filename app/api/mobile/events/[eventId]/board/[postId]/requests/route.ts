@@ -5,10 +5,10 @@ import { z } from "zod"
 import { ALREADY_ASKED, boardRefusal, lobbyState, lobbyStateRefusal } from "@/lib/board"
 import { asTheAskerSees, boardWriteDenial, checkBoardText } from "@/lib/board-access"
 import { lockPair, pairIsLinked } from "@/lib/friends"
-import { knownToEachOther, REACHABLE } from "@/lib/room-people"
+import { hiddenInRooms, knownToEachOther, REACHABLE } from "@/lib/room-people"
+import { blockCounterparties, closedPairKeys, keptApartFrom } from "@/lib/conversations"
 import { BOARD } from "@/lib/constants"
 import { hidesTickets } from "@/lib/lobby"
-import { blockCounterparties } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { attendeeEventAccess, eventAccessResponse } from "@/lib/event-access"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
@@ -106,22 +106,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     /*
-     * Blocks reach the board.
+     * Whoever's post the asker's Lobby hides (`hiddenInRooms`): a block either
+     * way, somebody they reported, a friend (the owner's rule, D19). Not a closed
+     * pair: that ask is answered as a stranger's is, and silenced below (H1/H4). Someone you blocked must not be able to reach you either, and a
+     * board request is a message to a stranger with a name attached at the
+     * other end.
      *
-     * `blockCounterparties` is both directions, which is the half that gets
-     * missed: someone you blocked must not be able to reach you either, and a
-     * board request is a message to a stranger with a name attached to it at
-     * the other end. This is the sixth surface the block has had to be taught
-     * about, which is the argument for `enforce()` in the plan.
-     *
-     * The refusal is deliberately the same sentence as a deleted post. Telling
-     * the asker they have been blocked tells them a fact about somebody else's
-     * decision, which is the one thing a block should not leak.
+     * The refusal is deliberately the same sentence as a deleted post: the post
+     * is not in their Lobby, and telling the asker why tells them a fact about
+     * somebody else's decision, which is the one thing a block should not leak.
      */
-    const blocked = await blockCounterparties(user.userId)
-    // A friend's post is not on your board, and an ask to it is answered as a taken-down
-    // post: the blocked author's answer (the owner's rule, D19).
-    if (blocked.includes(post.author_id) || (await knownToEachOther(user.userId, post.author_id))) {
+    // A block or a friendship refuses whatever else holds; a closed pair alone does not.
+    const [blocked, friend, hidden, closed] = await Promise.all([
+      blockCounterparties(user.userId),
+      knownToEachOther(user.userId, post.author_id),
+      hiddenInRooms(user.userId),
+      closedPairKeys(user.userId),
+    ])
+    if (blocked.includes(post.author_id) || friend || (hidden.has(post.author_id) && !closed.has(post.author_id))) {
       return notFoundResponse("That post is no longer in the Lobby")
     }
 
@@ -176,14 +178,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * silenced: to the asker it is pending until it lapses, exactly what a silent
      * decline looks like (`asTheAskerSees`); to the author it does not exist — no
      * push, not in their lists, not answerable. Under the pair's lock, as every
-     * other writer of the pair's standing.
+     * other writer of the pair's standing. So is an ask from somebody the author
+     * reported (`keptApartFrom`, SCRUM-1476): the author's lists hide it, so a
+     * push about it would name what they cannot open, and the asker is told nothing.
      */
+    const authorReportedAsker = (await keptApartFrom(user.userId)).includes(post.author_id)
     let created
     let silenced = false
     try {
       created = await db.$transaction(async (tx) => {
         await lockPair(tx, user.userId, post.author_id)
-        silenced = await pairIsLinked(tx, user.userId, post.author_id)
+        silenced = authorReportedAsker || (await pairIsLinked(tx, user.userId, post.author_id))
         const now = new Date()
         // board-visibility: a write, not a read: this is where an ask is silenced.
         return tx.board_requests.create({

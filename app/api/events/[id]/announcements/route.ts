@@ -178,7 +178,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     db.events.findUnique({ where: { id: eventId }, select: { title: true } })
       .then((ev) => {
         if (!ev) return
-        void notifyAnnouncement(
+        // Returned, so the `.catch` below sees a failed push rather than an unhandled rejection.
+        return notifyAnnouncement(
           chatGroupId,
           ev.title,
           content,

@@ -671,8 +671,8 @@ GET /api/mobile/me/rsvps?page=1&limit=20
   correlation, in the future tense.
 - **`lobby`** (additive, SCRUM-1095): `{ newCount }` while the event's Lobby is
   open (before the doors), `null` from the doors on. `newCount` is the live posts
-  by others your Lobby would show (blocked people and friends left out, as in
-  the list; no spare tickets where the Lobby hides them) created after your
+  by others your Lobby would show (the people the list leaves out, left out
+  here too: *Who a room's lists leave out*; no spare tickets where the Lobby hides them) created after your
   seen marker (`POST /events/:eventId/board/seen`), or all of them if you never
   sent one. Your own posts never count. `0` is sent, not omitted: the app draws
   "Lobby · N new" only for `newCount > 0`. One grouped query for the page.
@@ -1465,6 +1465,23 @@ list minus another names anybody. Each list's total (`pagination.totalCount`,
 which stays the one public headcount. The live `event:checkin` /
 `event:room:checkin` / `event:checkout` copies follow the same rule
 (docs/SOCKET_EVENTS.md).
+
+**A room's chat and the Lobby hide the same people, friends aside** (SCRUM-1476).
+In every kind of room, the history (`GET /chat/groups/:id/messages`,
+`GET /events/:eventId/chat`, whose `pagination.totalCount` counts the lines you
+can read), live `chat:message`, `chat:typing`, `chat:memberLeft`, the reply
+push, and the rooms list's `lastMessage` and `unreadCount` leave out anybody in
+a block with you, anybody you closed a conversation with, and anybody you
+reported. A friend under a pseudonym stays visible in chat. One direction for a
+report: the person you reported still reads, hears and sees you type. The
+Lobby (the list, one post, the preview, the room's card, `lobby.newCount`)
+leaves out the same people plus friends, as the lists above; an ask to such a
+post is the 404 of a post that is gone (a closed pair's ask is answered as a
+stranger's and silenced, as before), and `GET /board/requests`, the room
+card's counts and the ask cap leave out asks to or from anybody your chat
+hides. An ask from somebody the post's author reported is taken and answered
+as any is, and silenced: the author is never pushed or shown it.
+Nobody is told.
 
 ### A member a host banned from the room
 
@@ -2404,8 +2421,9 @@ banned from is never put back. **Nobody is seated beside somebody they are kept
 apart from** — a block either way or a closed conversation, between any two
 people in it: in accept order, such an asker is accepted 1:1 as usual and
 silently not seated. A suspended or erased asker is not seated. In a Lobby
-post's room the history, live delivery, typing and roster also leave out
-anybody you closed a conversation with, as they do anybody in a block. In a Lobby post's room the roster (`/participants`) lists only the
+post's room, as in every room, the history, live delivery, typing and roster
+leave out anybody you closed a conversation with or reported, as they do
+anybody in a block (*Who a room's lists leave out*). In a Lobby post's room the roster (`/participants`) lists only the
 people its owner admits, an asker in a block with the author is out, writes
 stop 12 hours after the event ends (`CHAT_CLOSED`), and a withdrawn or
 taken-down post closes the room (404). To block or report somebody there, use
@@ -2458,10 +2476,11 @@ name or photo. `lastMessage.user.name` is the sender's pseudonym in that room.
 The others are read in one statement for every room on the list. The ride's
 place and time are not separate fields: the post's words carry them, as `name`.
 
-**Nothing in a row comes from somebody in a block with you.** On every row,
-`groups` and `rooms` alike, `lastMessage` and `unreadCount` leave out messages
-from anybody you blocked or who blocked you — the same filter the room's
-history applies — so a blocked person's line is never previewed, named or
+**Nothing in a row comes from somebody the room's history hides.** On every
+row, `groups` and `rooms` alike, `lastMessage` and `unreadCount` leave out
+messages from anybody in a block with you either way, anybody you closed a
+conversation with, and anybody you reported — the same filter the room's
+history applies (SCRUM-1476) — so such a line is never previewed, named or
 counted. Your own messages are never unread. **`unreadCount` stops at 10** on
 every row (SCRUM-1223): the app says "9+" above 9, and a capped count reads at
 most ten rows a room however long its history, a room with a read marker only
@@ -2684,25 +2703,58 @@ follows the same word:
 not from `write.reason`: that is the caller's own answer, and names their
 mute or ban before a lock.
 
-**Before the room opens.** An event's room opens 24 hours before it starts. A
-person entitled to it (RSVP `going`, or the event saved) who asks earlier — `GET`
-or `POST /events/:eventId/chat` — gets a refusal that says when, so the app can
-count down; it writes nothing (no membership):
+**Who the room is for (D-064, SCRUM-1545).** An event's room admits somebody
+who **checked in at that event** (open or checked out, its point kept or
+forgotten, any night of a run, by GPS or the host's door code) and the people
+**running it** (`eventPermissions().canOperate`: the organizing org's owners,
+admins and staff, any member of the claimed venue's org, an `app_admin`; the
+role is read from the database). Nobody else. Going or saved opens the Lobby
+only; it used to open this room from anywhere, which is how a guest wrote in it
+at the pilot three hours before reaching the venue. A venue day's room is
+unchanged (Go Live is its door), and so is every room that is not an event's.
+
+A member row is **not enough**: the rows an RSVP wrote before are kept, and
+refused by every door until their person checks in. Every door answers the
+same refusal: the room's read and send here, `GET`/`POST
+/chat/groups/:id/messages`, `GET …/participants`, reactions, poll results and
+votes, the rejoin (`DELETE …/leave`), and the socket's `join:chat`
+(`error { message, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED" }`):
 
 ```json
-403 { "success": false, "error": "This chat opens 24 hours before the event starts.",
+403 { "success": false, "error": "Check in at the venue to open the room.",
+      "errorCode": "FORBIDDEN", "reasonCode": "CHECK_IN_REQUIRED" }
+```
+
+`errorCode` stays `FORBIDDEN` on purpose: installed builds show it as "not in
+this room", and an unknown `errorCode` would read as a failed load. Branch on
+`reasonCode`. Nothing is written on a refusal: no room for an event that has
+none, no member row. Checking in (`POST /events/:eventId/checkin`) writes the
+row and opens every door at once; checking out keeps it. Such a row is not in
+`GET /chat/groups`, so it has no unread count, and it gets no room push. A host
+with no check-in reaches the room from the event, not from that list.
+`GET /events/:eventId` says it ahead of time: `chatGroup.checkInRequired` is
+true when the room would refuse you, so the page shows the Lobby and "Check in
+at the venue to open the room." rather than a Room tab.
+
+**Before the room opens.** The room opens at doors (`start_time` − 90 minutes).
+Somebody it admits who asks earlier (a host; a check-in cannot happen before
+doors) — `GET` or `POST /events/:eventId/chat` — gets a refusal that says when,
+so the app can count down; it writes nothing (no membership):
+
+```json
+403 { "success": false, "error": "The room opens when the doors open.",
       "errorCode": "CHAT_CLOSED", "reasonCode": "NOT_OPEN_YET",
       "opensAt": "2026-08-15T18:00:00.000Z", "chatGroupId": "…" }
 ```
 
-`opensAt` is the event's start minus 24 hours. `chatGroupId` is present only if the
-room row already exists. Somebody **not** entitled gets the generic 403
-(`FORBIDDEN`, no `opensAt`, no `chatGroupId`), so the start of an event they have
-no stake in is not readable from here. Read `reasonCode ?? errorCode`.
+`chatGroupId` is present only if the room row already exists. Anybody else
+gets `CHECK_IN_REQUIRED` (no `opensAt`, no `chatGroupId`), so the start of an
+event they have no stake in is not readable from here. Read
+`reasonCode ?? errorCode`.
 
-**Write access is attendance, not presence.** A `chat_group_members` row means
-you were physically at the event; checking out does not revoke it. See
-`mayWriteToRoom` in `lib/chat-window.ts`.
+**Write access is attendance, not presence.** A check-in at the event (or
+running it) is the test, not the member row; checking out does not revoke it.
+See `eventRoomAdmits` and `mayWriteToRoom` in `lib/chat-window.ts`.
 
 **Except in a venue's room.** A venue day's room is for the people live in it:
 read, write and the socket join answer `403 NOT_LIVE` once your Go Live has
@@ -4050,41 +4102,23 @@ checked `z.string()` would repeat it exactly.
 only "before". What follows is the history of the floor; the numbers are now
 doors, not 24 hours.
 
-The room used to have **one** way in: `event_check_ins.status === "checked_in"`,
-a tap *at the venue with GPS agreeing*. It now has three, ranked:
+**Since D-064 (SCRUM-1545) there is one way in again: a check-in at the event**,
+plus the people running it. The `rsvp` and `interested` tiers (an RSVP or a
+saved event admitted inside the window) are gone: on a public event that was
+anyone, anywhere, and the room's promise is that everyone in it is there. See
+*Who the room is for* under `GET /events/:eventId/chat`.
 
-| entitlement | how | good when |
-|---|---|---|
-| `checked_in` | at the venue, GPS validated | **always** |
-| `rsvp` | `event_rsvps.status === "going"` | inside the window |
-| `interested` | the event is favourited | inside the window |
+**The window has a floor**: the room opens at doors (`chatOpensAt` = `doorsAt`)
+and closes a day after the end. A check-in cannot happen before doors, so the
+floor only ever refuses a host who asks early (`NOT_OPEN_YET`).
 
-**The window gained a floor.** `chatWindowState` was open from the moment the
-group existed until `end_time + 24h`. That had no lower bound because it did not
-need one — you cannot check in to an event that has not started, so the floor was
-implicit in the only way in. Pre-event chat removed that, so the room opened
-24 hours before `start_time`; since SCRUM-1026 it opens at doors (`chatOpensAt`
-= `doorsAt`).
+**Being checked in ignores the clock**, deliberately: it is proof you were
+there, and somebody standing inside an event that started early must not be
+refused their own room.
 
-Without a floor, favouriting a festival three months out would be a licence to
-sit in its chatroom for three months — and a room with no event around it is a
-public channel that happens to be named after a date.
-
-**The bound is also the mitigation for a weaker filter.** An RSVP is a tap from
-anywhere; a check-in is a tap at the venue. An RSVP or a save admits only while
-the room is open (doors to a day after the end).
-
-**Being checked in ignores the clock**, deliberately: it is proof you are there,
-and somebody standing inside an event that started early must not be refused
-their own room.
-
-**`waitlisted` and `maybe` do not count.** Neither is a commitment, and
-`waitlisted` specifically means the event is full — putting somebody in the room
-for a thing they may never get into is worse than telling them no.
-
-**Two refusals, not one.** *"RSVP to this event to join the chat"* and *"The
-room opens when the doors open."* have different remedies, and a
-single message would tell somebody who already RSVP'd that they are not welcome.
+**Two refusals, not one.** *"Check in at the venue to open the room."* and
+*"The room opens when the doors open."* have different remedies: turn up, or
+wait.
 
 **A missing `start_time` means no floor.** Several callers select only
 `end_time`; treating an absent start as "closed" would silently shut rooms that
@@ -4181,6 +4215,12 @@ not always the person posting. Attendee media is not built at all. An
 announcement is a host addressing that same room, so it inherits the rule.
 Media in a room is a campaign's creative alone (`broadcastMayCarryMedia`):
 artwork that depicts nobody in the room, reviewed before it runs.
+
+**Who it reaches.** The push goes to the room's `active` members who checked in
+at the event (D-064), and the reach the dashboard shows before sending
+(`roomAudience`) counts the same people. A member row an RSVP wrote is not in
+it, and nor is a host with no check-in: they run the night and read the
+announcement in the room.
 
 **One refusal message for both kinds.** Which rule refused is not the caller's
 to probe: `403 You cannot broadcast to this event`.
@@ -4773,7 +4813,7 @@ screens call it the Lobby (SCRUM-1026).
 
 | Method | Endpoint | Gate |
 |--------|----------|------|
-| GET | `/events/:eventId/board` | RSVP'd (any committed status) **or** saved; until the room closes. Posts by anybody blocked either way, or a friend, are left out |
+| GET | `/events/:eventId/board` | RSVP'd (any committed status) **or** saved; until the room closes. Posts by anybody blocked either way, a closed pair, anybody you reported, or a friend, are left out |
 | POST | `/events/:eventId/board` | RSVP'd **going**, complete profile, under both caps, before doors; the text passes moderation |
 | GET | `/events/:eventId/board/:postId` | The list's gate: one post, for a post link |
 | DELETE | `/events/:eventId/board/:postId` | Your own post (anyone else's is a 404) |
@@ -4781,7 +4821,7 @@ screens call it the Lobby (SCRUM-1026).
 | GET | `/events/:eventId/board/summary` | A reader, or anybody checked in: "From the Lobby" for the room |
 | GET, PUT | `/events/:eventId/board/alerts` | A reader: your three alert switches for this event |
 | POST | `/events/:eventId/board/seen` | A reader: `{ at? }`, the newest post's `createdAt` on the page you were shown; moves your seen marker forward (never back; a future time is now; none is now). Answers `{ seenAt }`. Read by `lobby.newCount` on `GET /me/rsvps` |
-| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus not blocked, not a `chat` post, not a full offer, and not asked before |
+| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus an author your Lobby shows (not blocked either way, somebody you reported or a friend: the 404 of a post that is gone; a closed pair's ask is taken and silenced, as a linked pair's is), not a `chat` post, not a full offer, and not asked before |
 | GET | `/board/requests` | Yours, both directions |
 | PATCH | `/board/requests/:requestId` | `{ action: accept \| decline \| withdraw }` |
 
@@ -4938,7 +4978,7 @@ never the bell:
 
 | Switch | Push `type` | Sent when |
 |---|---|---|
-| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never across a block or a friendship |
+| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never across a block, a closed conversation or a friendship, nor to somebody who reported the offerer |
 | `replies` | — | gates nothing since 2026-11-06; stored and returned so an installed build's PUT still works |
 | `hostPosts` | `board_host_post` (push only) | the host's pinned post goes up or its words change |
 

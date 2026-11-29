@@ -33,7 +33,7 @@ import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { initSocketServer } from "@/lib/socket-server"
 import { stopSponsoredScheduler } from "@/lib/sponsored-scheduler"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { conversationPair } from "@/lib/conversations"
 import { CREW } from "@/lib/constants"
 import { CREW_TAG_IDEAS } from "@/lib/crews/crews"
@@ -491,7 +491,7 @@ describe("the crew room: real first names inside, its members now and nobody els
 
     // A stranger: no row, no door.
     expect((await api.read(stranger, roomId)).status).toBe(403)
-    expect(await canJoinChat(stranger.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(stranger.id, roomId)).not.toBeNull()
     const strangerSocket = await online(stranger)
     expect(await joins(strangerSocket, roomId)).toBe(false)
 
@@ -542,7 +542,7 @@ describe("the crew room: real first names inside, its members now and nobody els
       select: { status: true },
     })
     expect(row.status).toBe("banned")
-    expect(await canJoinChat(banned.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(banned.id, roomId)).not.toBeNull()
   })
 
   it("a suspended member is on no crew surface", async () => {
@@ -554,7 +554,7 @@ describe("the crew room: real first names inside, its members now and nobody els
     const detail = await api.detail(owner, crewId)
     expect(detail.body.data.size).toBe(2)
     expect(JSON.stringify(detail.body)).not.toMatch(/Imran/)
-    expect(await canJoinChat(a.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(a.id, roomId)).not.toBeNull()
     expect((await api.roster(owner, roomId)).body.data.participants).toHaveLength(2)
   })
 })
@@ -1159,7 +1159,7 @@ describe("standing: active members only, an owner who can act, and the sweeperâ€
       select: { status: true },
     })
     expect(row.status).toBe("banned")
-    expect(await canJoinChat(subject.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(subject.id, roomId)).not.toBeNull()
   })
 })
 

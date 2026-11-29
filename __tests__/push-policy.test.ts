@@ -41,10 +41,11 @@ jest.mock("@/lib/db", () => ({
   },
 }))
 
-// keptApartIn: the room's kept-apart set (board rooms add closed pairs); blocks here.
+// keptApartIn / keptApartFrom: blocks, closed pairs and reports (SCRUM-1476); blocks here.
 jest.mock("@/lib/conversations", () => ({
   blockCounterparties: (...a: unknown[]) => blocks(...a),
   keptApartIn: (...a: unknown[]) => blocks(...a),
+  keptApartFrom: (...a: unknown[]) => blocks(...a),
 }))
 
 jest.mock("@/lib/socket-server", () => ({ emitChatMessage: jest.fn() }))
@@ -85,7 +86,7 @@ const read = (...p: string[]) => readFileSync(join(__dirname, "..", ...p), "utf8
 // The room's door reads its kind and owner too (step 7): an event room, published.
 const eventRoom = {
   last_allowed_at: null,
-  chat_group: { kind: "event", event: { kind: "event", status: "published", deleted_at: null }, board_post: null },
+  chat_group: { kind: "event", event: { id: "event-1", kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null }, board_post: null },
 }
 
 beforeEach(() => {
@@ -480,7 +481,7 @@ describe("a room pushes replies, and only to the person replied to", () => {
 
   it("never reaches an author whose Go Live at the venue has ended, and does while it is open", async () => {
     // A venue day's room is the people live in it (`liveInVenueDay`, F6).
-    const venueDay = (until: number) => ({ status: "active", last_allowed_at: new Date(until), chat_group: { kind: "event", event: { kind: "venue_day", status: "published", deleted_at: null }, board_post: null } })
+    const venueDay = (until: number) => ({ status: "active", last_allowed_at: new Date(until), chat_group: { kind: "event", event: { id: "event-1", kind: "venue_day", _count: { check_ins: 1 }, status: "published", deleted_at: null }, board_post: null } })
     membershipOf.mockResolvedValue(venueDay(Date.now() - 60_000))
     await send("p1")
     expect(mockSent).toHaveLength(0)

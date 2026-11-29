@@ -30,7 +30,7 @@ jest.mock("@/lib/socket-server", () => ({
 import { signAccessToken } from "@/lib/mobile-auth"
 import { BREAKER_FAILURES_TO_OPEN, recordTextFailure, recordTextSuccess } from "@/lib/moderation/text-breaker"
 import { lastMessagesOf } from "@/lib/chat-list"
-import { db, closeDb, makeUser, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, testId } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const groupRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as
@@ -92,6 +92,8 @@ async function liveRoom() {
   await db.chat_group_members.create({
     data: { chat_group_id: group.id, user_id: memberId, anonymous_name: `Pseudo ${testId("x")}` },
   })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(event.id, memberId)
   return { eventId: event.id, groupId: group.id, memberId, token: signAccessToken(memberId, user.email) }
 }
 
@@ -171,6 +173,7 @@ describe.each(["group", "event"] as const)("%s route", (which) => {
     users.push(otherId)
     const other = await db.user.findUniqueOrThrow({ where: { id: otherId }, select: { email: true } })
     await db.chat_group_members.create({ data: { chat_group_id: r.groupId, user_id: otherId, anonymous_name: `Pseudo ${testId("o")}` } })
+    await attended(r.eventId, otherId)
     const otherToken = signAccessToken(otherId, other.email)
     const readersSee = async () => {
       const history = await groupRoute.GET(

@@ -3,6 +3,7 @@ import type { org_role, user_role } from "@prisma/client"
 import { db } from "./db"
 import { canCreateEvents } from "./rbac"
 import { HOME_ORG_ORDER, activeMembership } from "./org-membership"
+import { Refusal } from "./refusal"
 
 /**
  * Which organisation owns an event.
@@ -54,6 +55,20 @@ import { HOME_ORG_ORDER, activeMembership } from "./org-membership"
  */
 export async function homeOrgIdFor(user: { id: string; role: user_role }): Promise<string | null> {
   return (await homeMembershipFor(user))?.org_id ?? null
+}
+
+/** What an org's `staff` member is told by every org-level writer. */
+export const STAFF_MAY_NOT_WRITE = "Only an owner or admin of your organization can change this. Ask one of them, or ask to be made an admin."
+
+/**
+ * `homeOrgIdFor` for a write the organisation makes (its brand, a claim, a new
+ * venue): null for no organisation, and a refusal for a `staff` home membership
+ * (SCRUM-1428). Staff run nights; they act for the organisation in nothing else.
+ */
+export async function homeOrgForWrite(user: { id: string; role: user_role }): Promise<string | null> {
+  const membership = await homeMembershipFor(user)
+  if (membership && !mayCreateIn(membership.role)) throw new Refusal(STAFF_MAY_NOT_WRITE)
+  return membership?.org_id ?? null
 }
 
 /** `homeOrgIdFor`'s membership, with this person's role in it. */

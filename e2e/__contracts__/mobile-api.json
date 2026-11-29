@@ -428,6 +428,7 @@
     ],
     "nested": {
       "chatGroup": [
+        "checkInRequired",
         "id",
         "member_count",
         "name",
