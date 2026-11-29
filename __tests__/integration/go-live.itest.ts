@@ -541,6 +541,7 @@ describe("the venue’s room is for the people live in it (F6, F7, D-5)", () => 
     // Nor how much of it was seen (SCRUM-1232): null with the count, never a number to difference.
     expect((row as unknown as { hereCount: unknown; hereConfirmed: unknown }).hereCount).toBeNull()
     expect((row as unknown as { hereCount: unknown; hereConfirmed: unknown }).hereConfirmed).toBeNull()
+    expect((row as unknown as { earlierCount: unknown }).earlierCount).toBeNull()
 
     // /checkins/active names the venue too, so the app can extend or go again from anywhere.
     const active = (await (await routes.activeCheckins.GET(req("/api/mobile/checkins/active", me.token))).json()).data.checkIns as Array<{

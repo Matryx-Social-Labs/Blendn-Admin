@@ -1,6 +1,7 @@
 import { hiddenInRooms } from "@/lib/room-people"
 import { hereNowFor, type HereNow } from "@/lib/attendee-counts"
 import { db } from "@/lib/db"
+import { hereNowWhere } from "@/lib/event-kind"
 import { expandInterests, interestParents } from "@/lib/matches"
 
 /**
@@ -88,7 +89,8 @@ export async function roomPreview(eventId: string, viewerId: string): Promise<Ro
     db.event_check_ins.findMany({
       where: {
         event_id: eventId,
-        status: "checked_in",
+        // The count's people (D-065): a bucket of the people here now never exceeds it.
+        ...hereNowWhere(),
         kind: "attendee",
         user_id: { not: viewerId },
         // `is: null` spelled out, as on the roster: a relation filter alone

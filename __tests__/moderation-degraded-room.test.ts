@@ -3,7 +3,13 @@ jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), e
 const mockUpdateMany = jest.fn()
 jest.mock("@/lib/db", () => ({ db: { chat_messages: { delete: jest.fn(), updateMany: (...a: unknown[]) => mockUpdateMany(...a) } } }))
 const mockHere = jest.fn()
-jest.mock("@/lib/attendee-counts", () => ({ hereNowFor: async (...a: unknown[]) => ({ hereCount: await mockHere(...a), hereConfirmed: 0 }) }))
+const mockEarlier = jest.fn()
+jest.mock("@/lib/attendee-counts", () => ({
+  hereNowFor: async (...a: unknown[]) => {
+    const hereCount = await mockHere(...a)
+    return { hereCount, hereConfirmed: hereCount, earlierCount: (await mockEarlier(...a)) ?? 0 }
+  },
+}))
 
 import { BIG_ROOM_HERE_COUNT, refuseBigRoomWhileDown, verdictForBigRoom } from "@/lib/moderation/degraded-room"
 import { BREAKER_FAILURES_TO_OPEN, recordTextFailure, recordTextSuccess } from "@/lib/moderation/text-breaker"
@@ -16,8 +22,23 @@ const BIG = BIG_ROOM_HERE_COUNT + 1
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockEarlier.mockResolvedValue(0)
   mockUpdateMany.mockResolvedValue({ count: 1 })
   recordTextSuccess()
+})
+
+describe("a big room is everybody checked in, here now or here earlier (D-065)", () => {
+  it("10 here and 191 silent is big: a pocketed phone still receives the line", async () => {
+    mockHere.mockResolvedValue(10)
+    mockEarlier.mockResolvedValue(BIG_ROOM_HERE_COUNT + 1 - 10)
+    expect(await verdictForBigRoom("e1", "m1", DOWN, Promise.resolve(DOWN))).toEqual({ kind: "refuse" })
+  })
+
+  it("control: 10 here and 190 silent is 200, not big", async () => {
+    mockHere.mockResolvedValue(10)
+    mockEarlier.mockResolvedValue(BIG_ROOM_HERE_COUNT - 10)
+    expect(await verdictForBigRoom("e1", "m1", DOWN, Promise.resolve(DOWN))).toEqual({ kind: "proceed", check: DOWN })
+  })
 })
 
 describe("verdictForBigRoom", () => {

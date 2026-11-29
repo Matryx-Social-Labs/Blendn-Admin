@@ -244,13 +244,15 @@ async function transformEvent(
     // Came: everybody who checked in, left or not. Never "here now".
     checkInCount: attended.get(event.id) ?? 0,
     /*
-     * Here now: the Room's number (`hereNow`) — checked in, not checked
-     * out, guests only. A live card's "14 here now" read `currentCapacity`,
-     * which is the attended count above, so it kept two people who had left.
-     * `hereConfirmed`: of those, seen or checked in within 30 minutes.
+     * Here now: the Room's number (`hereNow`) — checked in and seen within
+     * 30 minutes, guests only (D-065). A live card's "14 here now" read
+     * `currentCapacity`, which is the attended count above, so it kept two
+     * people who had left. `earlierCount`: still checked in, not seen since.
+     * `hereConfirmed` is deprecated and equals `hereCount`.
      */
     hereCount: here.get(event.id)?.hereCount ?? 0,
     hereConfirmed: here.get(event.id)?.hereConfirmed ?? 0,
+    earlierCount: here.get(event.id)?.earlierCount ?? 0,
     favoriteCount: tallies.favorites.get(event.id) ?? 0,
     ratingCount: tallies.ratings.get(event.id) ?? 0,
     // The detail's `stats.rsvpCount`, the same number: RSVPs `going` only, never

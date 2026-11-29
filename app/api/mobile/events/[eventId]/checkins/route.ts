@@ -7,7 +7,7 @@ import { pseudonymsForEvent } from "@/lib/anonymous-names"
 import { ageFrom } from "@/lib/age"
 import { db } from "@/lib/db"
 import { eventNotFoundResponse } from "@/lib/event-access"
-import { inRoomWhere } from "@/lib/event-kind"
+import { hereNowWhere, inRoomWhere } from "@/lib/event-kind"
 import { roomPersonFacts } from "@/lib/room-person-facts"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
@@ -142,9 +142,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * at the same moment.
      *
      * That gap narrows but does not close, and it should not: matches select on
-     * `check_in_time: { not: null }`, this selects `status: "checked_in"`, so
-     * someone who has checked out stays matchable and stops being listed as
-     * present. That is the intended difference between "was here" and "is here".
+     * `check_in_time: { not: null }`, this selects here now (`hereNowWhere`), so
+     * someone who has checked out, or gone silent, stays matchable and stops
+     * being listed as present. That is the intended difference between "was
+     * here" and "is here".
      */
     /*
      * The deck's list, the deck's people (SCRUM-1386).
@@ -167,9 +168,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      */
     const visibleCheckIns = {
       event_id: eventId,
-      status: "checked_in" as const,
-      // A venue day lists the people whose window is open now, not whoever the sweeper has yet to reach.
-      ...inRoomWhere(),
+      // Here now, the count's own rule (D-065): a guest silent for 30 minutes is "here earlier" and off the list
+      // until their next ping; a venue day lists the people whose window is open now.
+      ...hereNowWhere(),
       ...(hidden.length > 0 && { user_id: { notIn: hidden } }),
       user: {
         OR: [{ profile: { is: null } }, { profile: { show_online: true } }],

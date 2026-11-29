@@ -1870,6 +1870,8 @@ async function seedSocial(
         latitude: ctx.venue.lat,
         longitude: ctx.venue.lng,
         device_info: { platform: i % 2 ? "android" : "ios", source: "seed-blr-scenarios" },
+        // Seen now (D-065): here for the first 30 minutes after seeding, then "here earlier" (seeded people never
+        // ping). `--refresh-times` moves the clock, not this: re-seed the scenario to bring the room back.
         last_seen_at: new Date(),
       },
     })

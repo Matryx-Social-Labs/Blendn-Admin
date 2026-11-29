@@ -897,7 +897,12 @@ async function main() {
         where: {
           occurrence_id_user_id: { occurrence_id: slot.occurrence.id, user_id: userId },
         },
-        update: { status },
+        /*
+         * Seen now, as a door stamps it (D-065): a freshly seeded room reads as here for its first
+         * 30 minutes (CONFIRMED_WINDOW_MINUTES), then "here earlier", because seeded people never ping.
+         * Re-run the seed, or ping as one of them, to bring a room back.
+         */
+        update: { status, ...(status === "checked_in" && { last_seen_at: new Date() }) },
         create: {
           event_id: slot.event.id,
           occurrence_id: slot.occurrence.id,
@@ -905,6 +910,7 @@ async function main() {
           kind: "attendee",
           status,
           check_in_time: slot.event.start_time,
+          ...(status === "checked_in" && { last_seen_at: new Date() }),
           // Written when they arrived, as a real check-in is: it is what settles a night for its hosts (SCRUM-887).
           created_at: slot.event.start_time,
           check_out_time: status === "checked_out" ? slot.event.end_time : null,

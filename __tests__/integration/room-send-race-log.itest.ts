@@ -26,7 +26,11 @@ jest.mock("@/lib/moderation/openai-moderation", () => ({
 const mockHere = jest.fn()
 jest.mock("@/lib/attendee-counts", () => ({
   ...jest.requireActual("@/lib/attendee-counts"),
-  hereNowFor: async (...a: unknown[]) => ({ hereCount: await mockHere(...a), hereConfirmed: 0 }),
+  // Everybody here now; the big-room rule reads hereCount + earlierCount (D-065).
+  hereNowFor: async (...a: unknown[]) => {
+    const hereCount = await mockHere(...a)
+    return { hereCount, hereConfirmed: hereCount, earlierCount: 0 }
+  },
 }))
 const emitted: string[] = []
 jest.mock("@/lib/socket-server", () => ({

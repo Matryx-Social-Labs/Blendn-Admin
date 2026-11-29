@@ -167,13 +167,18 @@ export const ChatGroupSchema = z
       .int()
       .nullable()
       .describe(
-        "In the room now: checked in to its event (attendees, not suspended), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
+        "In the room now: here at its event (attendees, not suspended, checked in and seen within the last 30 minutes, D-065), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
       ),
     hereConfirmed: z
       .number()
       .int()
       .nullable()
-      .describe("Of `hereCount`, how many were seen (a ping) or checked in within the last 30 minutes; never more than `hereCount`, same people (attendees, not suspended). Pings stop when the app is in the background, so the rest are probably still here, not gone (SCRUM-1232). Null for a venue day's room, with `hereCount`."),
+      .openapi({ deprecated: true, description: "Deprecated: always equals `hereCount` since SCRUM-1573; kept so installed apps parse. Read `hereCount` and `earlierCount`. Null with it." }),
+    earlierCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe("Still checked in, not seen (no ping) for more than 30 minutes: \"here earlier\" (D-065, SCRUM-1573). Exact, the same people rules as `hereCount`; `hereCount + earlierCount` is everyone checked in. Never checked out for the silence; back in `hereCount` with their next ping. Always 0 at a venue day. Null for a venue day's room, with `hereCount`."),
     memberCount: z
       .number()
       .nullable()

@@ -377,8 +377,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount, checkInRequired },
       stats: {
         checkInCount: attendedCounts.get(eventId) ?? 0,
+        // Here now: checked in and seen within the last 30 minutes (D-065); `earlierCount` the rest still checked in.
         hereCount: here.hereCount,
-        // Of `hereCount`, seen or checked in within the last 30 minutes (SCRUM-1232).
+        earlierCount: here.earlierCount,
+        // Deprecated: equals `hereCount` (SCRUM-1573), kept for the installed apps.
         hereConfirmed: here.hereConfirmed,
         favoriteCount: tallies.favorites.get(eventId) ?? 0,
         /*

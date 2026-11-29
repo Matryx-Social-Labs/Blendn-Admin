@@ -22,6 +22,7 @@
         "currentCapacity",
         "distance",
         "doorPolicy",
+        "earlierCount",
         "endTime",
         "favoriteCount",
         "featured",
@@ -220,6 +221,7 @@
     ],
     "nested": {
       "groups[]": [
+        "earlierCount",
         "event",
         "hereConfirmed",
         "hereCount",

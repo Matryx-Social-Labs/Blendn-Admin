@@ -98,7 +98,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   mockCount.mockReset()
-  mockCount.mockImplementation(async () => [{ event_id: EVENT, here: 7, confirmed: 5 }])
+  mockCount.mockImplementation(async () => [{ event_id: EVENT, in_room: 9, here: 7 }])
   mockChatGroup.mockReset()
   mockChatGroup.mockResolvedValue({ id: CHAT, kind: "event", event_id: EVENT })
 })
@@ -113,34 +113,34 @@ describe("hereCount", () => {
     await settle()
 
     expect(watcher["event:checkin"]).toEqual([
-      expect.objectContaining({ eventId: EVENT, userId: handle("arriver"), hereCount: 7, hereConfirmed: 5 }),
+      expect.objectContaining({ eventId: EVENT, userId: handle("arriver"), hereCount: 7, hereConfirmed: 7, earlierCount: 2 }),
     ])
     expect(inRoom["event:room:checkin"]).toEqual([
-      expect.objectContaining({ userId: handle("arriver"), userName: "Cosmic Panda", hereCount: 7, hereConfirmed: 5 }),
+      expect.objectContaining({ userId: handle("arriver"), userName: "Cosmic Panda", hereCount: 7, hereConfirmed: 7, earlierCount: 2 }),
     ])
-    expect(watcher["event:checkout"]).toEqual([expect.objectContaining({ userId: handle("leaver"), hereCount: 7, hereConfirmed: 5 })])
+    expect(watcher["event:checkout"]).toEqual([expect.objectContaining({ userId: handle("leaver"), hereCount: 7, hereConfirmed: 7, earlierCount: 2 })])
     // Still no name in the room anyone can join.
     expect(watcher["event:checkin"]![0]).not.toHaveProperty("userName")
   })
 
   it("counts distinct people inside NOW, so a checkout brings it down", async () => {
     const watcher = await listen("probe", [`event:${EVENT}`])
-    mockCount.mockImplementation(async () => [{ event_id: EVENT, here: 6, confirmed: 4 }])
+    mockCount.mockImplementation(async () => [{ event_id: EVENT, in_room: 8, here: 6 }])
     emitEventCheckOut(EVENT, "leaver")
     await settle()
 
-    expect(watcher["event:checkout"]).toEqual([expect.objectContaining({ hereCount: 6, hereConfirmed: 4 })])
+    expect(watcher["event:checkout"]).toEqual([expect.objectContaining({ hereCount: 6, hereConfirmed: 6, earlierCount: 2 })])
     // Not `distinctAttendeeCounts` (which keeps checked_out): live rows only.
     // A count in the database (one open check-in per person, SCRUM-705), never the rows.
-    // At a venue day, a window still open too (`inRoomWhere`, SCRUM-922): its real-event arm leaves an event unchanged.
-    // here-confirmed.itest.ts holds this SQL to the Prisma predicate (`HERE_NOW`, `inRoomWhere`) on a real database.
+    // At a venue day, a window still open too (SCRUM-922), and that window is its claim to here now (D-065).
+    // silent-guests-not-here.itest.ts holds this SQL to the Prisma predicate (`hereNowWhere`) on a real database.
     const sql = (mockCount.mock.calls[0]![0] as readonly string[]).join("?")
     for (const predicate of [
       "c.status = 'checked_in'",
       "c.kind = 'attendee'",
       "u.suspended_at IS NULL",
       "(e.kind = 'event' OR c.expires_at > ?)",
-      "COUNT(*) FILTER (WHERE c.last_seen_at > ? OR c.check_in_time > ?)",
+      "COUNT(*) FILTER (WHERE e.kind <> 'event' OR c.last_seen_at > ?)",
     ])
       expect(sql).toContain(predicate)
   })
@@ -155,6 +155,7 @@ describe("hereCount", () => {
     expect(watcher["event:checkin"]).toEqual([expect.objectContaining({ userId: handle("arriver-2") })])
     expect(watcher["event:checkin"]![0]).not.toHaveProperty("hereCount")
     expect(watcher["event:checkin"]![0]).not.toHaveProperty("hereConfirmed")
+    expect(watcher["event:checkin"]![0]).not.toHaveProperty("earlierCount")
 
     // A departure too: both numbers absent together, never one without the other.
     emitEventCheckOut(EVENT, "leaver-2")
@@ -162,6 +163,7 @@ describe("hereCount", () => {
     expect(watcher["event:checkout"]).toEqual([expect.objectContaining({ userId: handle("leaver-2") })])
     expect(watcher["event:checkout"]![0]).not.toHaveProperty("hereCount")
     expect(watcher["event:checkout"]![0]).not.toHaveProperty("hereConfirmed")
+    expect(watcher["event:checkout"]![0]).not.toHaveProperty("earlierCount")
   })
 
   it("an unread hidden set fails closed: the count still moves, the handle and the room copy reach nobody (SCRUM-1386)", async () => {

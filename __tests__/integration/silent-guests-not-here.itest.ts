@@ -128,7 +128,7 @@ async function everything(w: W, as: Person) {
     detail: nums(stats),
     card: nums(card),
     prisma: await db.event_check_ins.count({ where: { event_id: w.eventId, kind: "attendee", user: { suspended_at: null }, ...hereNowWhere() } }),
-    roster: { rows: roster.attendees.length, total: roster.pagination.total },
+    roster: { rows: roster.attendees.length, total: roster.pagination.totalCount },
     participants: participants.totalCount,
     peopleInside: (people.people as { insideNow: boolean }[]).filter((p) => p.insideNow).length,
     peopleListed: people.people.length,
@@ -175,8 +175,12 @@ describe("count equals list: 3 pinged, 2 silent for 31 minutes, 1 checked out", 
   it("one ping returns a silent guest to every surface", async () => {
     await ping(w.eventId, w.P2.id)
     await ping(w.eventId, w.S1.id)
-    expect(await everything(w, w.O)).toEqual(expected(4, 1, 5))
-    await age(w.eventId, w.S1.id, SILENT)
+    try {
+      expect(await everything(w, w.O)).toEqual(expected(4, 1, 5))
+    } finally {
+      // Back to the world's 3 and 2 for the tests below, pass or fail.
+      await age(w.eventId, w.S1.id, SILENT)
+    }
   })
 
   it("the batch is still one statement for every event, with earlierCount from the same read", async () => {
@@ -261,7 +265,7 @@ describe("reach survives silence: waves, the wave push, crews and Blends, quiet 
   it("a wave at a silent guest is 200, stored, and pushed", async () => {
     mockNotifyWave.mockClear()
     expect((await wave(w.V, w.S1)).status).toBe(200)
-    expect(await db.event_waves.count({ where: { event_id: w.eventId, from_user_id: w.V.id, to_user_id: w.S1.id } })).toBe(1)
+    expect(await db.event_waves.count({ where: { event_id: w.eventId, from_id: w.V.id, to_id: w.S1.id } })).toBe(1)
     expect(mockNotifyWave).toHaveBeenCalledWith(w.eventId, w.S1.id)
   })
 
@@ -393,6 +397,6 @@ describe("venue days are unchanged: the Go Live window is the claim", () => {
     expect(await hereNowFor(dayId)).toEqual({ hereCount: 2, hereConfirmed: 2, earlierCount: 0 })
     expect(await db.event_check_ins.count({ where: { event_id: dayId, ...hereNowWhere() } })).toBe(2)
     const roster = (await call(r.roster.GET, `/api/mobile/events/${dayId}/checkins?limit=100`, a, { params: { eventId: dayId } })).body.data
-    expect(roster.pagination.total).toBe(2)
+    expect(roster.pagination.totalCount).toBe(2)
   })
 })

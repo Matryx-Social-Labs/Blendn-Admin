@@ -1,3 +1,5 @@
+import { seenSince } from "./presence"
+
 /**
  * The two kinds of `events` row, as `where` fragments.
  *
@@ -50,6 +52,30 @@ export function inRoomWhere(viewerId?: string, now: Date = new Date()) {
               event: { chat_group: { members: { none: { user_id: viewerId, status: "banned" as const } } } },
             }),
           },
+        ],
+      },
+    ],
+  }
+}
+
+/**
+ * "Here now", for anything that shows a person or a number as here NOW (D-065,
+ * SCRUM-1573): open, and at a real event seen within `CONFIRMED_WINDOW_MINUTES`,
+ * at a venue day a Go Live window still open. `hereNow` in
+ * lib/attendee-counts.ts is the same rule as SQL, `isHereNow` for a row read.
+ *
+ * It REPLACES `inRoomWhere()` and never sits beside it: both own the `AND`
+ * key, so the second spread wins and the first is silently lost. Your own
+ * state, your reach and your eligibility stay on `inRoomWhere` (attendance).
+ */
+export function hereNowWhere(now: Date = new Date()) {
+  return {
+    AND: [
+      {
+        status: "checked_in" as const,
+        OR: [
+          { event: realEventsWhere, last_seen_at: { gt: seenSince(now) } },
+          { event: venueDaysWhere, expires_at: { gt: now } },
         ],
       },
     ],
