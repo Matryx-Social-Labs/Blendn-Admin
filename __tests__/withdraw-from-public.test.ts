@@ -75,7 +75,7 @@ it("throws when the private bucket is missing, rather than calling it withdrawn"
 })
 
 it("a user's own delete never reaches the kept copy in the private bucket", async () => {
-  // `DELETE /uploads/delete` calls this for any profile/<me>/ URL.
+  // `DELETE /uploads/delete` calls this for a profile/<me>/ photo moderation has passed (`deleteOwnPhoto`).
   await deleteFile(KEY)
 
   expect(sent.map((c) => [c.name, c.input.Bucket])).toEqual([["DeleteObject", "blendn-media-test"]])

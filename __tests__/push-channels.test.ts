@@ -40,6 +40,8 @@ const LEGACY: Record<Kind, string> = {
   // The Lobby's opt-in alerts (SCRUM-1026).
   board_match: "messages",
   board_host_post: "messages",
+  // A wave (SCRUM-1527): about you, so it pops up on `messages`, never on the quieter `rooms` its wire type names.
+  wave: "messages",
 }
 
 /** Flow 9: each kind on one of the channels people see in settings, or `default`. */
@@ -61,6 +63,7 @@ const FLOW9: Record<Kind, string> = {
   board_post_removed: "default",
   board_match: "matches",
   board_host_post: "events",
+  wave: "matches",
 }
 
 const data = (type: Kind): NotificationData => ({ type, eventId: "e1", conversationId: "c1", chatGroupId: "g1" })
@@ -131,6 +134,8 @@ const NEW_KINDS_BEFORE = {
   report_actioned: { channelId: "messages" },
   event_cancelled: BEFORE.event_update,
   board_post_removed: { channelId: "messages" },
+  // Its own line, never collapsed into the room's replies.
+  wave: { channelId: "messages" },
 } as const
 
 describe("a build that does not say channelSet is sent exactly what origin/dev sent", () => {

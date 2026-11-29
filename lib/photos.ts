@@ -198,6 +198,8 @@ export async function moderateProfilePhoto(url: string, userId: string): Promise
       }
       return
     }
+    // Before the verdict is recorded: a delete that fails leaves the row unchecked, so the sweeper comes back.
+    if (check.checked) await deleteIfRemoved(url, userId)
     await recordPhotoCheck(url, userId, check.checked)
   } catch (error) {
     // Nothing above us: `after()` reports a rejection with a bare
@@ -269,6 +271,47 @@ async function withdraw(url: string, userId: string): Promise<void> {
       error: error instanceof Error ? error.message : String(error),
     })
   }
+}
+
+/**
+ * The owner's own delete of a profile photo (`DELETE /uploads/delete`), unless
+ * moderation still holds it (SCRUM-1393).
+ *
+ * Pulled: withdrawn, not deleted -- the copy is what the 180-day hold keeps,
+ * and this retries a withdrawal that failed at the pull. Not judged yet (an
+ * outage, or the check still running after the save): left where moderation
+ * reaches it, the public URL, and recorded unchecked so the sweeper judges it;
+ * the clean verdict deletes it (`deleteIfRemoved`). Withdrawing it instead
+ * would put it out of the sweeper's reach, which reads the public bucket only.
+ */
+export async function deleteOwnPhoto(url: string, key: string, userId: string): Promise<void> {
+  if (await isPulled(key, userId)) return withdrawFromPublic(key)
+  const check = await db.photo_checks.findUnique({ where: { url }, select: { checked: true } })
+  if (check?.checked) return deleteFile(key)
+  // Not `recordPhotoCheck`, which swallows a failure: without this row nothing judges the photo, so the app retries.
+  await db.photo_checks.upsert({ where: { url }, update: {}, create: { url, user_id: userId, checked: false } })
+}
+
+/** Moderation pulled this object under any spelling of its URL: `photo_checks` rows are per spelling, the object is one. */
+async function isPulled(key: string, userId: string): Promise<boolean> {
+  const rows = await db.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } })
+  return rows.some((r) => ownedPhotoKey(r.url, userId) === key)
+}
+
+/** A photo its owner deleted while it waited for this clean verdict goes now, like a replaced blur (SCRUM-520). */
+async function deleteIfRemoved(url: string, userId: string): Promise<void> {
+  const key = ownedPhotoKey(url, userId)
+  if (!key) return
+  const [profile, user, pulled] = await Promise.all([
+    db.profiles.findUnique({ where: { id: userId }, select: { photos: true, blur_photo: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { image: true } }),
+    // A concurrent check pulled it: the hold's private copy is made from this public object.
+    isPulled(key, userId),
+  ])
+  // By object, not spelling: a `?query` variant of the URL names the same key.
+  const names = (u: string | null | undefined) => !!u && ownedPhotoKey(u, userId) === key
+  if (pulled || profile?.photos.some(names) || names(profile?.blur_photo) || names(user?.image)) return
+  await deleteFile(key)
 }
 
 /**

@@ -319,7 +319,7 @@ describe("the `mutedRooms` count", () => {
     await eventRoom(host, me, { prefs: MUTED, room: "archived" })
     expect(await mutedCount(me)).toBe(1)
     const body = (await call(prefs.GET, "/api/mobile/me/notification-preferences", me)).body.data
-    expect(body).toEqual({ matches: true, crew: true, night: true, mutedRooms: 1 })
+    expect(body).toEqual({ matches: true, crew: true, night: true, waves: true, mutedRooms: 1 })
     expect(await mutedCount(me)).toBe((await list(me)).rooms.length)
   })
 
