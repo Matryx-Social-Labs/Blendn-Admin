@@ -339,7 +339,8 @@ describe("every door goes through the one rule (structural)", () => {
     const canJoinChat = auth.slice(auth.indexOf("export async function chatJoinDenial"), auth.indexOf("export async function canJoinConversation"))
     expect(canJoinChat).toMatch(/roomReadDenialFor\(/)
     expect(canJoinChat).not.toMatch(/\broomReadDenial\(/)
-    expect(read("lib/socket-server.ts")).toMatch(/"join:chat"[\s\S]{0,300}chatJoinDenial\(/)
+    // `chatJoinRefusal` is `chatJoinDenial` with the event its refusal names (SCRUM-1560): the same rule.
+    expect(read("lib/socket-server.ts")).toMatch(/"join:chat"[\s\S]{0,300}chatJoinRefusal\(/)
 
     const kind = read("lib/room-kind.ts")
     const owner = kind.slice(kind.indexOf("export function roomOwnerDenial"), kind.indexOf("export function roomReadDenialFor"))

@@ -193,12 +193,10 @@ export async function checkInDoorFor(userId: string, room: RefusedRoom): Promise
 
 /**
  * `checkInDoorFor` for a door that has not read the room (the socket join, the
- * rejoin): one statement, then the same rule. `rowNeedsCheckIn`: a caller with a member
- * row and no check-in is named the event without the gate (they already got
- * `CHECK_IN_REQUIRED`); one with any other row gets null, so a ban or a leave
- * keeps its own answer.
+ * rejoin): one statement, then the same rule. A caller with any member row gets
+ * null, so a ban, a leave or a closed room keeps its own answer.
  */
-export async function checkInDoorOf(userId: string, chatGroupId: string, rowNeedsCheckIn = false): Promise<string | null> {
+export async function checkInDoorOf(userId: string, chatGroupId: string): Promise<string | null> {
   if (!isUuid(chatGroupId)) return null
   const room = await db.chat_groups.findUnique({
     where: { id: chatGroupId },
@@ -209,6 +207,5 @@ export async function checkInDoorOf(userId: string, chatGroupId: string, rowNeed
     },
   })
   if (!room) return null
-  if (room.members.length > 0) return rowNeedsCheckIn ? (room.event?.id ?? null) : null
-  return checkInDoorFor(userId, room)
+  return room.members.length > 0 ? null : checkInDoorFor(userId, room)
 }

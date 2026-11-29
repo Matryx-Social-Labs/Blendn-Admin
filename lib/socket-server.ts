@@ -9,7 +9,7 @@ import { displayNameInConversation, firstName, isPseudonymous } from "./conversa
 import { viewersHiddenFromMany } from "./room-people"
 import { idInConversation } from "./conversation-handle"
 import { keptApartFrom } from "./conversations"
-import { chatJoinDenial, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
+import { chatJoinRefusal, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
 import { CHECK_IN_REQUIRED, CHECK_IN_REQUIRED_MESSAGE, liveInVenueDay } from "./chat-window"
 import { authenticateDashboardSocket, eventOpsView, opsRoom, type OpsView } from "./socket-ops-auth"
 import { readLiveSnapshot, type Held } from "./live-snapshot"
@@ -506,6 +506,9 @@ function joinCheckFailed(socket: AuthenticatedSocket, room: string, error: unkno
   socket.emit("error", { message: JOIN_RETRY_MESSAGE, code: "SERVER_ERROR" })
 }
 
+/** A join refused with a remedy: the words, the reason beside `FORBIDDEN`, and the event to open (`CHECK_IN_REQUIRED`). */
+type JoinRefusal = { message: string; reasonCode: string; eventId: string }
+
 /**
  * Join `room` only if `check` authorizes it, otherwise tell the client.
  *
@@ -513,9 +516,6 @@ function joinCheckFailed(socket: AuthenticatedSocket, room: string, error: unkno
  * FORBIDDEN; a check that throws is `joinCheckFailed` (try again). Either way
  * the socket stays out of the room.
  */
-/** A join refused with a remedy: the words, the reason beside `FORBIDDEN`, and the event to open (`CHECK_IN_REQUIRED`). */
-type JoinRefusal = { message: string; reasonCode: string; eventId: string }
-
 export async function guardJoin(
   socket: AuthenticatedSocket,
   room: string,
@@ -1232,14 +1232,18 @@ export function initSocketServer(httpServer: HttpServer): Server {
         `chat:${chatGroupId}`,
         "Not authorized to join this chat",
         async () => {
-          const denial = await chatJoinDenial(authSocket.data.userId, chatGroupId)
-          if (denial === null) return true
-          if (denial !== "check_in_required" && denial !== "not_member") return false
+          const refusal = await chatJoinRefusal(authSocket.data.userId, chatGroupId)
+          if (refusal === null) return true
           /*
            * Told how to get in, with the event, as the REST doors say it: a member row an RSVP wrote with no check-in
            * behind it (D-064), or no row at all from somebody the event page opens for (SCRUM-1560). Refusal path only.
            */
-          const eventId = await checkInDoorOf(authSocket.data.userId, chatGroupId, denial === "check_in_required")
+          const eventId =
+            refusal.denial === "check_in_required"
+              ? refusal.eventId
+              : !refusal.hasRow
+                ? await checkInDoorOf(authSocket.data.userId, chatGroupId)
+                : null
           return eventId ? { message: CHECK_IN_REQUIRED_MESSAGE, reasonCode: CHECK_IN_REQUIRED, eventId } : false
         }
       )
