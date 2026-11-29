@@ -3423,6 +3423,12 @@
       "mutation": "(M2421) lib/feedback-digest.ts revealedPollVotes: the reveal filter replaced by one that matches every poll.",
       "observed": "M2421: 1 of 1 failing (9 poll votes, the hidden poll's 3 counted). Restored from a copy; 1 of 1 green.",
       "date": "2026-11-29"
+    },
+    "free-window-plus-sixty.itest.ts": {
+      "guards": "SCRUM-1269 (register D-015) against Postgres, the migration file as Prisma applies it, in an America/Toronto session: a 30-day window moves by exactly 60 days, a window whose event end moved (span -19 days) by exactly 60, a 90-day window across a DST change and an organisation with no window or with a gone first event are untouched; a second run moves only the moved event's row again.",
+      "mutation": "(M2422) both intervals written in days (60 days, 90 days); (M2423) the guard alone in days; (M2424) the <> 90-day guard deleted; (M2425) the window re-derived as end_time + 90 days.",
+      "observed": "M2422: fails on the 30-day row (an hour off across DST). M2423: fails on the 90-day row (moved). M2424: fails on the 90-day row (moved). M2425: fails on the moved event's row (end + 90, not + 41). Each restored from a copy; 1 of 1 green.",
+      "date": "2026-11-29"
     }
   },
   "grandfathered": [
