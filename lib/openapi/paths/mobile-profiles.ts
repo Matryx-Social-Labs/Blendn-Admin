@@ -36,8 +36,11 @@ registry.registerPath({
     "Dating is 18+: for a profile under 18 (or with no age), a dating `intent_default` or a `looking_for` " +
     "containing \"dating\" (any case) is refused with 403 \"Dating is for 18+ only. Your other choices are fine.\", " +
     "and `orientations`, `interested_in` or `show_orientation: true` with 403 \"Orientation and who you're " +
-    "interested in are for 18+ only.\" A new `age` or `dateOfBirth` under 18 is 400 (Blend'n is 18+, " +
-    "SCRUM-330); clearing the age to unknown clears the stored dating intent, the \"dating\" in `looking_for`, " +
+    "interested in are for 18+ only.\" A new `age` or `dateOfBirth` under 18 locks the account (D-027): 403 " +
+    "`FORBIDDEN`, `reasonCode` `AGE_RESTRICTED`, \"Blend’n is for people 18 and over. If your date of birth is wrong, " +
+    "write to grievance@blendn.app.\"; nothing else in the request is written, `profiles.under_18_since` is set, " +
+    "no birth date is kept, and from then on the account is refused as every stamped account is. An account already " +
+    "stamped gets the same 403 for any `age` or `dateOfBirth`. Clearing the age to unknown clears the stored dating intent, the \"dating\" in `looking_for`, " +
     "and the orientation fields. `onboarded: true` on a profile not yet onboarded is 403 \"Blend'n is for " +
     "people 18 and over. Add your date of birth to finish.\" unless the age after the request is 18+. " +
     "Changing `languages`, `home_state`, `sun_sign`/`sign_system` or `work_field` (a real change, once onboarded) " +

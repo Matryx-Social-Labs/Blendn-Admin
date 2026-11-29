@@ -223,6 +223,16 @@ describe("an under-18 entry", () => {
     expect(((await res.json()) as { error: string }).error).toBe(UNDER_18_ACCOUNT)
     expect((await row(minor.id)).date_of_birth).toBeNull()
   })
+
+  it("never moves a stamp already set: the 14 days run from the first", async () => {
+    const minor = await person("u18e-restamp")
+    const first = new Date(Date.now() - 3 * 86_400_000)
+    await db.profiles.update({ where: { id: minor.id }, data: { under_18_since: first } })
+
+    expect((await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(16) })).status).toBe(403)
+
+    expect((await row(minor.id)).under_18_since).toEqual(first)
+  })
 })
 
 describe("what does not stamp", () => {

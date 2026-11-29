@@ -6,6 +6,7 @@ import {
   DOB_TOO_OLD,
   dateOfBirthRefusal,
   DATING_MIN_AGE,
+  entersUnder18,
   ageFrom,
   datingAgeRefusal,
   mayDate,
@@ -272,7 +273,10 @@ describe("each refusal of a birth date names its own reason (SCRUM-923)", () => 
   it("is what the profile and signup schemas return", () => {
     const msg = (r: { success: boolean; error?: { issues: { message: string }[] } }) => r.error?.issues[0]?.message
     expect(msg(updateProfileSchema.safeParse({ dateOfBirth: "1912-06-15" }))).toBe(DOB_TOO_OLD)
-    expect(msg(updateProfileSchema.safeParse({ dateOfBirth: "2013-06-15" }))).toBe(ADULTS_ONLY)
+    // Under 18 is not the schema's: the route locks the account on it (`entersUnder18`, D-027).
+    expect(updateProfileSchema.safeParse({ dateOfBirth: "2013-06-15" }).success).toBe(true)
+    expect(updateProfileSchema.safeParse({ age: 15 }).success).toBe(true)
+    expect(msg(updateProfileSchema.safeParse({ age: -1 }))).toBe(AGE_TOO_OLD)
     expect(msg(updateProfileSchema.safeParse({ age: ACCOUNT_MAX_AGE + 1 }))).toBe(AGE_TOO_OLD)
     expect(msg(updateProfileSchema.safeParse({ dateOfBirth: "nope" }))).toBe(DOB_NOT_A_DATE)
   })
@@ -382,5 +386,29 @@ describe("the sentence a blocked under-18 account reads (SCRUM-1169)", () => {
 
   it("never reads as a fixable missing age to the installed app (/add your (age|date of birth)/i offers Add your age)", () => {
     expect(UNDER_18_ACCOUNT).not.toMatch(/add your (age|date of birth)/i)
+  })
+})
+
+describe("entersUnder18 — what the profile PUT locks an account on (D-027)", () => {
+  it("is an age under 18, or a real birth date under 18", () => {
+    expect(entersUnder18({ age: 17 }, NOW)).toBe(true)
+    expect(entersUnder18({ age: 0 }, NOW)).toBe(true)
+    expect(entersUnder18({ dateOfBirth: "2009-06-16" }, NOW)).toBe(true) // 17, a day short of 18
+    expect(entersUnder18({ dateOfBirth: "2013-06-15" }, NOW)).toBe(true)
+  })
+
+  it("is not an adult, an unknown, a too-old date, or something that is not a date", () => {
+    expect(entersUnder18({ age: 18 }, NOW)).toBe(false)
+    expect(entersUnder18({ dateOfBirth: "2008-06-15" }, NOW)).toBe(false) // 18 today
+    expect(entersUnder18({ age: null }, NOW)).toBe(false)
+    expect(entersUnder18({}, NOW)).toBe(false)
+    expect(entersUnder18({ dateOfBirth: "1912-06-15" }, NOW)).toBe(false)
+    expect(entersUnder18({ dateOfBirth: "2030-01-01" }, NOW)).toBe(false)
+    expect(entersUnder18({ dateOfBirth: "15/06/2012" }, NOW)).toBe(false)
+  })
+
+  it("locks on either half: an adult age does not cancel an under-18 birth date", () => {
+    expect(entersUnder18({ age: 30, dateOfBirth: "2013-06-15" }, NOW)).toBe(true)
+    expect(entersUnder18({ age: 15, dateOfBirth: "1995-06-15" }, NOW)).toBe(true)
   })
 })

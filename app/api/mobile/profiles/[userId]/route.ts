@@ -10,6 +10,7 @@ import {
   ADULTS_ONLY,
   ageFrom,
   datingAgeRefusal,
+  entersUnder18,
   isAdult,
   mayDate,
   orientationAgeRefusal,
@@ -26,6 +27,10 @@ import { citySlugFor, cityCatalogue } from "@/lib/cities"
 import { profileForSelfResponse } from "@/lib/self-profile"
 import { roomPersonFacts } from "@/lib/room-person-facts"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
+import { accountRefusal } from "@/lib/account-refusal"
+import { blockAccountNow } from "@/lib/account-blocklist"
+import { evictUserSockets } from "@/lib/socket-server"
+import { endStampedCheckIns, stampUnder18 } from "@/lib/under-18-lock"
 import { userIdFromRef } from "@/lib/room-handle"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { changesTierB, normaliseLanguages, TIER_B_REFUSAL, writeTierB } from "@/lib/tier-b"
@@ -313,6 +318,22 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
 }
 
+/**
+ * An age or birth date under 18 locks the account (D-027): stamped, no birth
+ * date kept and no push token left (`stampUnder18`), refused from this
+ * process's next request on, its sockets closed and its open check-ins ended.
+ * It answers with the sentence a locked account reads at every entry.
+ */
+async function lockUnder18(userId: string) {
+  const now = new Date()
+  await stampUnder18(db, [userId], now)
+  blockAccountNow(userId)
+  evictUserSockets(userId)
+  const checkIns = await endStampedCheckIns(db, now, [userId])
+  if (checkIns.failed.length > 0) logger.error("Locked under 18: a check-in did not end", { userId, failed: checkIns.failed })
+  return accountRefusal("under_18")
+}
+
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
     const { userId } = await params
@@ -347,6 +368,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       push_enabled, show_online, read_receipts, share_location, friends_see_me_in_rooms,
       languages, home_state, sun_sign, sign_system, shows_up_badge, show_badges, homeCitySlug,
     } = parsed.data
+    // Before anything is written: the request's other fields are not kept either.
+    if (entersUnder18(parsed.data)) return await lockUnder18(userId)
     const signRefusal = signPairRefusal(parsed.data)
     if (signRefusal) return errorResponse(signRefusal, 400, "VALIDATION_ERROR")
 
@@ -463,6 +486,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
               onboarded: true,
               age: true,
               date_of_birth: true,
+              under_18_since: true,
               intent_default: true,
               looking_for: true,
               gender: true,
@@ -479,6 +503,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
             },
           })
         : null
+
+    // Stamped where this process has not heard of it yet: no age or birth date is written to a locked account.
+    if (existing?.under_18_since && (age !== undefined || dateOfBirth !== undefined)) {
+      blockAccountNow(userId)
+      return accountRefusal("under_18")
+    }
 
     /*
      * Tier B (step 10 review H1; lib/tier-b.ts). Written by `writeTierB` below,
@@ -558,9 +588,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
      * Stripped rather than refused: the age they are giving us is more likely
      * to be the true one, and refusing the correction is the wrong incentive.
      *
-     * Since SCRUM-330 a new age or birth date under 18 is refused by the schema
-     * before it gets here. What still arrives is an age cleared to `null` with
-     * no birth date on file: unknown, which may not date either.
+     * A new age or birth date under 18 locks the account before it gets here
+     * (`lockUnder18`). What still arrives is an age cleared to `null` with no
+     * birth date on file: unknown, which may not date either.
      */
     const demotedIntents =
       (age !== undefined || dateOfBirth !== undefined) &&
