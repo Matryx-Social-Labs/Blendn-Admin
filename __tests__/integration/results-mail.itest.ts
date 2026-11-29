@@ -6,6 +6,7 @@
 import { randomUUID } from "crypto"
 import { NextRequest } from "next/server"
 
+import { eventInsights } from "@/lib/event-insights"
 import { sendResultsMails } from "@/lib/results-mail"
 import { unsubscribeToken } from "@/lib/unsubscribe"
 
@@ -189,6 +190,81 @@ describe("the sweep", () => {
     await night(orgId)
     await sendResultsMails(NOW)
     expect(mailedTo([a, b])).toEqual([b.email])
+  })
+})
+
+/*
+ * SCRUM-1526: the mail's met figure is the Overview's "Met someone", through the Overview's own read on real Postgres:
+ * mutual waves counted by connectionCounts, the 8-person floor applied by discloseInsights, a frozen tally preferred.
+ */
+describe("met someone (SCRUM-1526)", () => {
+  /** This night's guests, in check-in order. */
+  const guestsOf = async (eventId: string) =>
+    (await db.event_check_ins.findMany({ where: { event_id: eventId }, orderBy: { user_id: "asc" }, select: { user_id: true } })).map((r) => r.user_id)
+
+  /** Each pair waves both ways: one connection each. */
+  async function mutualWaves(eventId: string, pairs: [string, string][]) {
+    for (const [a, b] of pairs) {
+      await db.event_waves.create({ data: { event_id: eventId, from_id: a, to_id: b } })
+      await db.event_waves.create({ data: { event_id: eventId, from_id: b, to_id: a } })
+    }
+  }
+
+  const mailFor = (u: { email: string }) => mails.filter((m) => m.to === u.email)
+
+  it("above the floor: the Overview's figure for the same night, 6 of 10 met", async () => {
+    const owner = await person("met-owner")
+    const id = await night(await org([[owner, "owner"]]), { came: 10 })
+    const g = await guestsOf(id)
+    await mutualWaves(id, [[g[0], g[1]], [g[2], g[3]], [g[4], g[5]]])
+    // A one-sided wave is nobody's connection.
+    await db.event_waves.create({ data: { event_id: id, from_id: g[6], to_id: g[7] } })
+
+    const overview = await eventInsights(id)
+    expect(overview.funnel).toMatchObject({ held: false, met: { count: 6, pct: 60 } })
+
+    await sendResultsMails(NOW)
+    const [mail] = mailFor(owner)
+    expect(mail.text).toContain("\nMet someone: 6 · 60%.\n")
+  })
+
+  it("below the floor (7 came): no met line, though three of them met", async () => {
+    const owner = await person("met-floor-owner")
+    const id = await night(await org([[owner, "owner"]]), { came: 7 })
+    const g = await guestsOf(id)
+    await mutualWaves(id, [[g[0], g[1]], [g[2], g[3]]])
+    expect((await eventInsights(id)).funnel).toEqual({ held: true, floor: 8 })
+
+    await sendResultsMails(NOW)
+    const [mail] = mailFor(owner)
+    expect(mail.text).toContain("7 people checked in on Blend’n.")
+    expect(mail.text).not.toMatch(/met someone|connection/i)
+  })
+
+  it("at the floor with nobody met: the panel's zero and its sentence", async () => {
+    const owner = await person("met-zero-owner")
+    const id = await night(await org([[owner, "owner"]]), { came: 8 })
+    await sendResultsMails(NOW)
+    expect(mailFor(owner)[0].text).toContain("\nMet someone: 0 · 0%. No connections: a pair counts once both say yes.\n")
+  })
+
+  it("a night with a frozen tally reads the tally, as the Overview does", async () => {
+    const owner = await person("met-tally-owner")
+    const id = await night(await org([[owner, "owner"]]), { came: 8 })
+    // Rows say nobody met; the frozen tally (as written before a purge) says 9 of 20. The Overview prints the tally.
+    await db.event_insight_tallies.create({
+      data: {
+        event_id: id,
+        counts: {
+          connections: { attendees: 20, connections: 5, connected: 9, reachedOut: 14 },
+          lobby: { offer: 0, seeking: 0, chat: 0, asks: 0, accepted: 0 },
+          tonight: { answered: 0, workIntent: { hire: 0, find_work: 0, build: 0, learn: 0 } },
+        },
+      },
+    })
+    expect((await eventInsights(id)).funnel).toMatchObject({ held: false, met: { count: 9, pct: 45 } })
+    await sendResultsMails(NOW)
+    expect(mailFor(owner)[0].text).toContain("\nMet someone: 9 · 45%.\n")
   })
 })
 
