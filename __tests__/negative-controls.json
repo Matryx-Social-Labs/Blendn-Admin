@@ -1737,6 +1737,24 @@
       "observed": "1 failing: `if (response.status === 401) {` not found.",
       "date": "2026-09-18"
     },
+    "csp-zod-jitless.test.ts": {
+      "guards": "SCRUM-1534: instrumentation-client.ts (the first module of every client bundle) sets zod's jitless, so building and parsing a z.object never calls Function; the first test is the control that the Function watch sees zod's probe when nothing configures it.",
+      "mutation": "(NC) the suite on origin/dev ffbbbf7c with no config line (commit 7463bca9). (M1) zodConfig({ jitless: false }) in instrumentation-client.ts (run by the pr-test-analyzer review).",
+      "observed": "NC: 1 of 2 failing locally and in CI run 46251814935 (jitless undefined; the control passing). M1: 1 of 2 failing. Restored; 2 of 2.",
+      "date": "2026-11-29"
+    },
+    "client-no-node-crypto.test.ts": {
+      "guards": "SCRUM-1534: no 'use client' file reaches, by value imports (@/lib and relative, import and export-from) followed transitively through lib, a module that imports Node's crypto; the walk stops at 'use server' modules and skips type-only imports. So no client bundle ships Next's Node polyfills, whose util is-generator-function eval probe the enforced CSP reports. The second test fails on an empty scan (it must see app/apply -> lib/email-domain).",
+      "mutation": "(NC1) app/apply/page.tsx importing onboardingTier from @/lib/org-invites again (as on origin/dev ffbbbf7c). (NC2) lib/claim-flags.ts importing isFreeProvider from ./org-invites again (as on origin/dev; commit 4f345aca). (R1) the first draft's import regex `[^;]*?from`, which ran across semicolon-free imports.",
+      "observed": "NC1: 1 of 2 failing (\"app/apply/page.tsx -> lib/org-invites\"), restored by copying back (cmp clean). NC2: 1 of 2 failing locally and in CI run 46255891749 (\"app/dashboard/claims/event-claims-table.tsx -> lib/claim-flags.ts -> lib/org-invites.ts\"). R1: 1 of 2 failing on a false positive (clip-check.tsx's `import type`). Fixed; 2 of 2.",
+      "date": "2026-11-29"
+    },
+    "csp-no-eval.spec.ts": {
+      "guards": "SCRUM-1534 against the production server's enforced CSP (no 'unsafe-eval'): /login (after its /apply prefetch request, so a missing prefetch cannot pass), /dashboard/events/new and /dashboard/claims file no securitypolicyviolation, listened for from before any page script; each asserts the header is eval-free so the spec cannot pass on a dev or report-only server.",
+      "mutation": "(NC1) no zod config line, origin/dev ffbbbf7c (commit 7463bca9). (NC2) zod line only, apply still on lib/org-invites (8a295941). (NC3) apply fixed, lib/claim-flags still on ./org-invites (4f345aca).",
+      "observed": "NC1, CI run 46251814935: /login and the new-event form failing, one {eval, script-src} each (chunks 1uc6-zg42vce-.js, 1gyxozx5_xyzv.js). NC2, run 46253176655: the form passing, /login failing (1uc6-zg42vce-.js, /apply's Node polyfills). NC3, run 46255891749: /login and the form passing, /dashboard/claims failing (3g-xrdo4-tz2m.js). Fixed: see the PR's last CI run.",
+      "date": "2026-11-29"
+    },
     "save-as-venue.test.ts": {
       "guards": "A place picked from the event form's map is listed as an unclaimed venue before its event saves, with the event's area, and the event links it; a refusal is said and the event saves anyway (SCRUM-353c). With organisers-add-venues.itest.ts (asUnclaimed) and e2e/where-new-place-listed.spec.ts (list, then reuse).",
       "mutation": "M40: lib/venue-actions.ts createVenue ignoring `asUnclaimed` (a venue owner saving an event's place owns it). M41: components/event-form.tsx submit not calling saveAsVenue. M42: location-section.tsx pickPlace not asking venuesNear (no \u201calready listed \u2014 use it\u201d). M43 (security review): lib/venue-actions.ts refuseUnknownVenueType neutered (`false &&`). React review: M45 inherit() without setAreaSource(\"venue-pin\") for a venue with no area; M46 submit() without the `submitting` ref guard; M47 takeListed() applying a stale venueById answer.",
