@@ -6,6 +6,7 @@ import { db } from "./db"
 import { discloseHeadcount, discloseStars, spreadsByEventId } from "./disclosure"
 import { canonicalEmail, dashboardUrl, noCheckInsEmail, resultsEmail, sendEmail } from "./email"
 import { emailReplyTo } from "./env"
+import { eventInsights, type Stage } from "./event-insights"
 import { buildFeedbackDigest } from "./feedback-digest"
 import { realEventsWhere } from "./event-kind"
 import { nextLocalTime } from "./event-wall-clock"
@@ -98,6 +99,7 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
     return { sent: 0, failed: 0 }
   }
 
+  const met = attended === 0 ? null : await metSomeone(event.id)
   const stars = discloseStars(spreadsByEventId(ratingGroups).get(event.id) ?? [0, 0, 0, 0, 0])
   const base = dashboardUrl()
   const nextUrl = `${base}/dashboard/events/new`
@@ -109,6 +111,7 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
           checkedIn: discloseHeadcount(attended),
           averageRating: stars.averageRating,
           ratingCount: stars.ratingCount,
+          met,
           moodMessages: typeof mood.total === "number" ? mood.total : 0,
           overviewUrl: `${base}/dashboard/events/${event.id}`,
           nextUrl,
@@ -117,6 +120,23 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
   )
   logger[result.failed ? "warn" : "info"]("Results mail sent", { eventId: event.id, ...result })
   return result
+}
+
+/**
+ * The Overview's "Met someone" for the night (SCRUM-1526), through the Overview's own read (`eventInsights`: the frozen
+ * tally once there is one, the rows until then, its 8-person floor applied); null when the panel holds it back. After
+ * the reads above rather than beside them, so the pass holds at most one Overview load's connections. A read that fails
+ * (a huge night past the statement timeout) costs the line, logged, never the mail: retrying would rerun it every pass
+ * for 34 h and then send nothing.
+ */
+async function metSomeone(eventId: string): Promise<Stage | null> {
+  try {
+    const { funnel } = await eventInsights(eventId)
+    return funnel.held ? null : funnel.met
+  } catch (error) {
+    logger.error("Results mail: met line left out", { eventId, error: error instanceof Error ? error.message : String(error) })
+    return null
+  }
 }
 
 type LifecycleMail = { subject: string; text: string; html: string }
