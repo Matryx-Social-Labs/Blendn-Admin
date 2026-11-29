@@ -6,10 +6,11 @@ import { stripComments } from "./support/strip-comments"
 /**
  * A host never learns who an attendee is. Nothing may select it for them.
  *
- * Owner ruling SCRUM-383 (b), 2026-09-28: organisers, venue owners and
- * sponsors see attendees only as a pseudonymous label plus counts -- never a
- * name, email, phone, photo or profile. `app_admin` keeps full account
- * details for safety and moderation.
+ * Owner ruling SCRUM-383 (b), 2026-09-28: organisers and venue owners see
+ * attendees only as a pseudonymous label plus counts -- never a name, email,
+ * phone, photo or profile. A sponsor sees no attendee at all, not even a label:
+ * only floored counts (`sponsor-never-sees-the-room.itest.ts`). `app_admin`
+ * keeps full account details for safety and moderation.
  *
  * The roster at `/dashboard/attendees` broke that for as long as it existed.
  * It selected `user: { select: { name: true } }` on every check-in and ran a

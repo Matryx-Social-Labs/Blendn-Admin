@@ -6,6 +6,7 @@ import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit } from "@/lib/rate-limit"
 import { INVITE_TOKEN, firstName, mayConnect, personCard, personSelect } from "@/lib/friends"
 import { getAccessibleMediaUrl } from "@/lib/tigris"
+import { REACHABLE } from "@/lib/room-people"
 import { successResponse, errorResponse, ErrorCode, serverErrorResponse } from "@/lib/api-response"
 
 /**
@@ -47,11 +48,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       errorResponse("This invite link doesn’t work any more", 404, ErrorCode.NOT_FOUND, ErrorCode.INVITE_UNAVAILABLE)
     if (!INVITE_TOKEN.test(token)) return notFound()
 
-    const invite = await db.friend_invites.findUnique({
-      where: { token },
-      select: { user: { select: { ...personSelect, deletedAt: true, suspended_at: true } } },
+    const invite = await db.friend_invites.findFirst({
+      where: { token, user: REACHABLE },
+      select: { user: { select: personSelect } },
     })
-    if (!invite || invite.user.deletedAt || invite.user.suspended_at) return notFound()
+    if (!invite) return notFound()
     const owner = invite.user
 
     // Optional: a bad or expired token is treated as nobody, never as a 401.

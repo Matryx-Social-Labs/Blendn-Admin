@@ -27,6 +27,7 @@ import { DM_PHOTOS_OFF } from "@/lib/validations/chat"
 import { idInConversation } from "@/lib/conversation-ref"
 import { readJson, isUuid } from "@/lib/api-input"
 import { boundedInt } from "@/lib/pagination"
+import { REACHABLE } from "@/lib/room-people"
 
 const sentInclude = {
   sender: { select: { id: true, name: true, image: true } },
@@ -218,8 +219,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         user2: { select: { id: true, name: true, image: true } },
       },
     })
+    // Whether both people can still be reached (`REACHABLE`); the sender can, by being signed in.
+    const reachablePending = db.private_conversations.findFirst({
+      where: { id: conversationId, user1: REACHABLE, user2: REACHABLE },
+      select: { id: true },
+    })
     unfinishedPending.catch(() => undefined)
     conversationPending.catch(() => undefined)
+    reachablePending.catch(() => undefined)
 
     const body = await readJson(request)
     const parsed = sendMessageSchema.safeParse(body)
@@ -274,7 +281,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     // Closed conversations are gone for both people. Retained for moderation,
     // not readable by the participants -- see lib/conversations.ts.
-    if (conversation.closed_at) {
+    // With somebody deleted, suspended or locked, a send gets the answer a closed one does, and writes nothing.
+    if (conversation.closed_at || !(await reachablePending)) {
       return notFoundResponse("Conversation not found")
     }
 

@@ -9,6 +9,7 @@ import { db } from "@/lib/db"
 import { hiddenAuthorsFor, hostPostFor, joinedThrough } from "@/lib/lobby"
 import { lobbyDoor } from "@/lib/lobby-route"
 import { logger } from "@/lib/logger"
+import { REACHABLE } from "@/lib/room-people"
 
 interface RouteParams {
   params: Promise<{ eventId: string }>
@@ -40,8 +41,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const [joined, pinned, yours, waitingOnYou] = await Promise.all([
       joinedThrough(event, userId, hidden),
       hostPostFor(event),
-      db.board_requests.count({ where: { event_id: eventId, from_user_id: userId, ...outstandingAsk(now, blocked) } }),
-      db.board_requests.count({ where: { event_id: eventId, to_user_id: userId, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blocked }, ...liveRequest(now) } }),
+      // Asks with somebody who can be reached (`REACHABLE`), as `GET /board/requests` lists them.
+      db.board_requests.count({ where: { event_id: eventId, from_user_id: userId, to: REACHABLE, ...outstandingAsk(now, blocked) } }),
+      db.board_requests.count({ where: { event_id: eventId, to_user_id: userId, from: REACHABLE, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blocked }, ...liveRequest(now) } }),
     ])
     const base = { state, phase: lobbyPhase(state), readUntil: chatClosesAt(event) }
     /*

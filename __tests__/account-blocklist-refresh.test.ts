@@ -218,3 +218,74 @@ describe("an account locked or erased in another process", () => {
     )
   })
 })
+
+describe("the refresh on its own timer (startBlocklistRefresh)", () => {
+  /** Lets the timer's pass run: the read, the eviction and the next schedule. */
+  const tick = async (ms = 30_000) => {
+    await jest.advanceTimersByTimeAsync(ms)
+    await settle()
+  }
+  afterEach(() => freshCopy().stopBlocklistRefresh())
+
+  it("reads the set every 30 s with no request arriving, and closes a newly locked account's sockets", async () => {
+    mockFindMany.mockResolvedValue([stampedRow("minor")])
+    const { startBlocklistRefresh } = freshCopy()
+    startBlocklistRefresh()
+    expect(mockFindMany).not.toHaveBeenCalled()
+
+    await tick()
+    expect(mockFindMany).toHaveBeenCalledTimes(1)
+    expect(mockEvict.mock.calls).toEqual([["minor"]])
+    await tick()
+    expect(mockFindMany).toHaveBeenCalledTimes(2)
+    expect(mockEvict).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the last good set when a timed read fails, says so, and reads again at the next tick", async () => {
+    mockFindMany.mockResolvedValueOnce([stampedRow("minor")]).mockRejectedValueOnce(new Error("db down")).mockResolvedValue([stampedRow("minor")])
+    const { recentlyBlocked, startBlocklistRefresh } = freshCopy()
+    startBlocklistRefresh()
+    await tick()
+    await tick()
+    expect(mockWarn).toHaveBeenCalledWith("Could not refresh the blocked-accounts set", { error: "db down" })
+    expect(await recentlyBlocked("minor", issued())).toBe(true)
+    expect(mockFindMany).toHaveBeenCalledTimes(2)
+
+    await tick()
+    expect(mockFindMany).toHaveBeenCalledTimes(3)
+  })
+
+  it("runs one loop per process however often it is started, from any copy of the module", async () => {
+    const [a, b] = [freshCopy(), freshCopy()]
+    a.startBlocklistRefresh()
+    b.startBlocklistRefresh()
+    a.startBlocklistRefresh()
+    await tick()
+    expect(mockFindMany).toHaveBeenCalledTimes(1)
+  })
+
+  it("shares a read already in flight with the requests that arrive meanwhile", async () => {
+    const { recentlyBlocked, startBlocklistRefresh } = freshCopy()
+    await recentlyBlocked("x", issued()) // the first load
+    startBlocklistRefresh()
+    const read = slowRead()
+    await tick(30_500) // the timer's read starts at 30 s and is still running
+    void recentlyBlocked("x", issued()) // past 30 s: joins it
+    await settle()
+    expect(mockFindMany).toHaveBeenCalledTimes(2)
+    read.answer([])
+    await settle()
+  })
+
+  it("stops: no read after stopBlocklistRefresh, even when it is called while a read is in flight", async () => {
+    const { startBlocklistRefresh, stopBlocklistRefresh } = freshCopy()
+    const read = slowRead()
+    startBlocklistRefresh()
+    await tick()
+    expect(mockFindMany).toHaveBeenCalledTimes(1)
+    stopBlocklistRefresh()
+    read.answer([])
+    await tick(120_000)
+    expect(mockFindMany).toHaveBeenCalledTimes(1)
+  })
+})
