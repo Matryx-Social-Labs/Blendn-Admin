@@ -66,13 +66,17 @@ const ReactionSchema = z.object({
     .openapi({ description: "Whether the authenticated caller is one of them." }),
 })
 
+/** What a sponsored message's `metadata` says beyond its marker, on both room histories. */
+const SPONSORED_METADATA =
+  "A sponsored message (`sponsored_message_id`) also carries `sponsor_name`, its brand's name, when the brand has one (SCRUM-1072): absent otherwise, never empty. The content keeps its `📣 [Sponsored]` head."
+
 export const ChatMessageSchema = z
   .object({
     id: z.string().uuid(),
     type: z.string(),
     content: z.string().nullable().openapi({ description: "Message text. Null when moderation_hidden is true." }),
     moderation_hidden: z.boolean().optional().openapi({ description: "True if this message was hidden by moderation. Content will be null. Only returned to the message sender." }),
-    metadata: z.unknown().nullable(),
+    metadata: z.unknown().nullable().openapi({ description: SPONSORED_METADATA }),
     pollId: z
       .string()
       .uuid()
@@ -311,7 +315,7 @@ export const GroupChatMessageSchema = z
     parent_id: z.string().uuid().nullable(),
     type: z.enum(["text", "image", "video", "system", "sponsored", "announcement", "poll"]),
     content: z.string().nullable().describe("Null when `moderation_hidden`."),
-    metadata: z.unknown().nullable(),
+    metadata: z.unknown().nullable().describe(SPONSORED_METADATA),
     is_edited: z.boolean(),
     edited_at: z.string().datetime().nullable(),
     is_pinned: z.boolean(),

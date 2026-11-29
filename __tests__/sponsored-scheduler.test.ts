@@ -21,6 +21,7 @@ const mockDb = {
   sponsored_creatives: { findFirst: jest.fn() },
   sponsored_message_sends: { findFirst: jest.fn(), createMany: jest.fn(), update: jest.fn() },
   event_sponsored_messages: { updateMany: jest.fn() },
+  sponsors: { findUnique: jest.fn() },
 }
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
@@ -75,6 +76,7 @@ beforeEach(() => {
     { user_id: "user-b" },
   ])
   mockDb.sponsored_message_sends.createMany.mockResolvedValue({ count: 1 })
+  mockDb.sponsors.findUnique.mockResolvedValue({ name: "Bira 91" })
   mockDb.chat_messages.create.mockResolvedValue({
     id: "message-1",
     content: "📣 [Sponsored]\nStay hydrated",
@@ -172,6 +174,92 @@ describe("the happy path", () => {
       expect(typeof call.where.claim_token).toBe("string")
       expect(call.where.claim_token).toHaveLength(36)
     }
+  })
+})
+
+/*
+ * SCRUM-1072: a sponsored message names its brand, not "Partner". The name is a
+ * field beside the content, never in it: installed builds read the content head
+ * (the chat list hides an advert only on `📣 [Sponsored]`), so the head stays
+ * exactly what they already read, and a build that knows the field shows the brand.
+ */
+describe("the brand's name", () => {
+  const stored = () => mockDb.chat_messages.create.mock.calls[0][0].data
+  const live = () => jest.requireMock("@/lib/socket-server").emitChatMessage.mock.calls[0][1]
+
+  it("keeps the content head exactly as installed builds read it", async () => {
+    await sweepSponsored(NOW)
+
+    expect(stored().content).toBe("📣 [Sponsored]\nStay hydrated")
+  })
+
+  it("is on the stored row and the live payload, read from the campaign's sponsor", async () => {
+    await sweepSponsored(NOW)
+
+    expect(mockDb.sponsors.findUnique).toHaveBeenCalledWith({
+      where: { id: "44444444-4444-4444-8444-444444444444" },
+      select: { name: true },
+    })
+    expect(stored().metadata.sponsor_name).toBe("Bira 91")
+    expect(live().sponsorName).toBe("Bira 91")
+  })
+
+  it("stays a sponsored message wherever the server decides by kind", async () => {
+    await sweepSponsored(NOW)
+
+    expect(stored().metadata).toMatchObject({ sponsored_message_id: CAMPAIGN, sponsor_id: "44444444-4444-4444-8444-444444444444" })
+    expect(live()).toMatchObject({ kind: "sponsored", userName: "Sponsored" })
+  })
+
+  it("is cleaned: no line breaks, no brackets, one space between words", async () => {
+    mockDb.sponsors.findUnique.mockResolvedValue({ name: "  Bira\n91]\r\n\t Taproom ]" })
+
+    await sweepSponsored(NOW)
+
+    expect(stored().metadata.sponsor_name).toBe("Bira 91 Taproom")
+    expect(live().sponsorName).toBe("Bira 91 Taproom")
+  })
+
+  it("loses controls, bidi overrides and zero-width spaces, and keeps the joiners scripts and emoji need", async () => {
+    mockDb.sponsors.findUnique.mockResolvedValue({ name: "Acme\u202E\u0007 Tap\u200Broom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ" })
+
+    await sweepSponsored(NOW)
+
+    expect(stored().metadata.sponsor_name).toBe("Acme Taproom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ")
+  })
+
+  it("carries the name beside a photo's media fields, and on the photo's live payload", async () => {
+    mockDb.sponsored_creatives.findFirst.mockResolvedValue({ id: "creative-1", content: "Stay hydrated", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg" })
+
+    await sweepSponsored(NOW)
+
+    expect(stored().type).toBe("image")
+    expect(stored().metadata).toMatchObject({ sponsor_name: "Bira 91", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg" })
+    expect(live()).toMatchObject({ type: "image", kind: "sponsored", sponsorName: "Bira 91" })
+  })
+
+  it("is clipped to the length a brand name may have", async () => {
+    mockDb.sponsors.findUnique.mockResolvedValue({ name: "B".repeat(200) })
+
+    await sweepSponsored(NOW)
+
+    const name: string = stored().metadata.sponsor_name
+    expect([...name]).toHaveLength(120)
+    expect(name.endsWith("...")).toBe(true)
+  })
+
+  it.each([
+    { label: "nothing left once cleaned", sponsor: { name: " ] \n " } },
+    { label: "no sponsor row", sponsor: null },
+    { label: "only invisible characters", sponsor: { name: "\u200B\u202E\u200D \uFEFF" } },
+  ])("is absent, never empty, with $label", async ({ sponsor }) => {
+    mockDb.sponsors.findUnique.mockResolvedValue(sponsor)
+
+    await sweepSponsored(NOW)
+
+    expect(stored().content).toBe("📣 [Sponsored]\nStay hydrated")
+    expect(stored().metadata).not.toHaveProperty("sponsor_name")
+    expect(live()).not.toHaveProperty("sponsorName")
   })
 })
 

@@ -14,7 +14,7 @@ import { homeOrgIdFor } from "@/lib/event-ownership"
 import { violatedConstraint } from "@/lib/prisma-errors"
 import { eventPermissionSelect, eventPermissions } from "@/lib/rbac"
 import { refuseMixedScript } from "@/lib/name-script"
-import { normaliseSponsorName } from "@/lib/sponsor-name"
+import { normaliseSponsorName, SPONSOR_NAME_MAX } from "@/lib/sponsor-name"
 import { SPONSORSHIP } from "@/lib/constants"
 import { placementPhase, type PlacementPhase } from "@/lib/placement-phase"
 import { placementReach, reachKey } from "@/lib/sponsor-reach"
@@ -34,7 +34,7 @@ import type { placement_status } from "@prisma/client"
 /* -------------------------------------------------------------------------- */
 
 const brandSchema = z.object({
-  name: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2).max(SPONSOR_NAME_MAX),
   website: httpsUrl(500).optional().or(z.literal("")),
   logo_url: httpsUrl(500).optional().or(z.literal("")),
 })
