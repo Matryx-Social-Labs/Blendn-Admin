@@ -647,10 +647,13 @@ stopped waiting for the reminder pass" that claimed reminders may be unsent, and
 promotion.** Until then Railway's default, 0 s of draining, kills the old process
 at once. **The lines are not seen yet.** On staging's first deploy with the
 drain, the replaced process logged `npm error signal SIGTERM` 6 s after the
-SIGTERM, and none of the lines above. The start command is `npm run start`, and
-the log shows npm exiting on that signal (SCRUM-1569). Until that is fixed, treat the
-shutdown as not having run. So: **no deploy
-or promotion while a room is live** (an S1 rollback excepted). Before one, open
+SIGTERM, and none of the lines above: the start command was `npm run start`, and
+npm exited on that signal (SCRUM-1569). `.railway/railway.ts`'s start is now
+`node dist/server.js`, Node directly, so that SIGTERM reaches the server's shutdown.
+Once it is applied, the boot line "Starting HTTP server on … (pid N)" reads pid 1 on
+Railway when Node is the container's first process, the one a deploy signals.
+Until it is applied and the lines are read, treat the shutdown as not having run.
+So: **no deploy or promotion while a room is live** (an S1 rollback excepted). Before one, open
 `railway connect Postgres` for that environment, run
 `SET default_transaction_read_only = on;`, then this; both must be 0:
 
