@@ -13,6 +13,7 @@ jest.mock("@/lib/tigris", () => ({
   ownedPhotoKey: jest.fn(),
   sealUpload: jest.fn(),
   withdrawFromPublic: jest.fn().mockResolvedValue(undefined),
+  deleteFile: jest.fn().mockResolvedValue(undefined),
 }))
 jest.mock("@/lib/moderation/openai-moderation", () => ({
   checkImageContent: jest.fn(),
@@ -26,7 +27,8 @@ jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), e
 jest.mock("@/lib/db", () => ({
   db: {
     profiles: { findUnique: jest.fn(), update: jest.fn((a) => a) },
-    user: { update: jest.fn((a) => a) },
+    user: { update: jest.fn((a) => a), findUnique: jest.fn() },
+    photo_checks: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(),
     // The pull and the User.image mirror run in one transaction (SCRUM-479).
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(jest.requireMock("@/lib/db").db)),
@@ -165,8 +167,10 @@ describe("moderateProfilePhoto (after the response)", () => {
 
   it("a clean verdict upgrades the record and touches nothing else", async () => {
     vendor.mockResolvedValue({ checked: true, result: { action: "allow" } })
+    ;(db.profiles.findUnique as jest.Mock).mockResolvedValue({ photos: [URL], blur_photo: null })
     await moderateProfilePhoto(URL, "u1")
     expect(db.profiles.update).not.toHaveBeenCalled()
+    expect(jest.requireMock("@/lib/tigris").deleteFile).not.toHaveBeenCalled()
     expect(record).toHaveBeenCalledWith(URL, "u1", true)
   })
 

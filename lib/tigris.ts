@@ -104,8 +104,9 @@ const MOVED_FROM_PUBLIC: readonly UploadFolder[] = ["chat"]
 /**
  * Public folders whose removed objects are withdrawn to the private bucket and
  * kept (SCRUM-479). Only a prefix sweep reaches them there (account deletion,
- * the purge): `deleteFile` is what a user's own delete calls, and a copy kept
- * for 180 days is not theirs to delete.
+ * the purge): `deleteFile` reaches the public bucket only, and a copy kept for
+ * 180 days is not theirs to delete (a user's own delete withdraws a pulled
+ * photo instead, `deleteOwnPhoto`).
  */
 const WITHDRAWN_TO_PRIVATE: readonly UploadFolder[] = ["profile"]
 

@@ -3,7 +3,8 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { deleteFile, ownedObjectKey, type UploadFolder } from "@/lib/tigris"
+import { deleteOwnPhoto } from "@/lib/photos"
+import { ownedPhotoKey } from "@/lib/tigris"
 import {
   successResponse,
   unauthorizedResponse,
@@ -12,9 +13,6 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { readJson } from "@/lib/api-input"
-
-/** What a person may delete of their own: their photos and their chat media. Event media is the dashboard's. */
-const DELETABLE_FOLDERS: UploadFolder[] = ["profile", "chat"]
 
 const deleteSchema = z.object({
   url: z.string().url(),
@@ -39,18 +37,20 @@ export async function DELETE(request: NextRequest) {
     const { url } = parsed.data
 
     /*
-     * Exact host, https, decoded, no traversal, and `{folder}/{userId}/` with
-     * the folder from an allow-list -- the binding `checkProfilePhoto` already
-     * uses before it fetches anything. The previous parser matched the bucket
-     * hostname anywhere in the string and then trusted `split("/")[1]`.
+     * Exact host, https, decoded, no traversal, and `profile/{userId}/` -- the
+     * binding `checkProfilePhoto` already uses before it fetches anything. The
+     * previous parser matched the bucket hostname anywhere in the string and
+     * then trusted `split("/")[1]`. Only profile photos: the app deletes
+     * nothing else here, a sent chat image is a sealed copy no author holds
+     * (SCRUM-448), and event media is the dashboard's (SCRUM-1393).
      */
-    const key = DELETABLE_FOLDERS.map((f) => ownedObjectKey(url, authUser.userId, f)).find(Boolean)
+    const key = ownedPhotoKey(url, authUser.userId)
     if (!key) {
       return errorResponse("You do not have permission to delete this file", 403)
     }
 
-    // Delete the file
-    await deleteFile(key)
+    // Kept, not deleted, while moderation holds it; the answer is the same either way.
+    await deleteOwnPhoto(url, key, authUser.userId)
 
     return successResponse({ deleted: true })
   } catch (error) {
