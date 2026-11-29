@@ -3,7 +3,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import { randomUUID } from "crypto"
 
-import { db, putInRoom, testId } from "./helpers"
+import { attended, db, putInRoom, testId } from "./helpers"
 import { arrive, call, cleanupCrewWorld, liveEvent, person, routes, world, type Person } from "./crew-world"
 
 /**
@@ -82,6 +82,11 @@ beforeAll(async () => {
   await db.chat_group_members.createMany({
     data: rooms.map((g) => ({ chat_group_id: g.id, user_id: viewer.id, anonymous_name: "Otter V", joined_at: AT })),
   })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await db.event_occurrences.createMany({
+    data: eventIds.map((event_id) => ({ event_id, occurs_on: new Date(START.toISOString().slice(0, 10)), start_time: START, end_time: new Date(START.getTime() + 3 * 3_600_000) })),
+  })
+  for (const eventId of eventIds) await attended(eventId, viewer.id)
 
   // One live room: the viewer and 25 people in it, arrived at one instant, joined at one instant.
   const live = await liveEvent(host.id)

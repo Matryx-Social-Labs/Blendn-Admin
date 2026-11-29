@@ -10,7 +10,7 @@ import { NextRequest } from "next/server"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const eventChat = require("@/app/api/mobile/events/[eventId]/chat/route") as typeof import("@/app/api/mobile/events/[eventId]/chat/route")
 
@@ -26,6 +26,9 @@ async function member(groupId: string, label: string, status: "active" | "muted"
   const id = await makeUser(testId(label))
   users.push(id)
   await db.chat_group_members.create({ data: { chat_group_id: groupId, user_id: id, status, anonymous_name: testId("Heron") } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  const { event_id } = await db.chat_groups.findUniqueOrThrow({ where: { id: groupId }, select: { event_id: true } })
+  await attended(event_id!, id)
   return id
 }
 

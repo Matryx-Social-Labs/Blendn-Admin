@@ -255,15 +255,16 @@ test.describe("mobile API contract", () => {
     ).toEqual(previous)
   })
 
-  test("a room that has not opened tells an entitled caller when, in the same envelope", async ({
+  test("a room that has not opened tells a caller it admits when, in the same envelope", async ({
     baseURL,
   }) => {
     /*
      * The one 403 here with a body the client reads rather than prints: the
      * countdown ("The room opens in 2 d 4 h") is `opensAt`. The recording above
      * is of 200s only, so this pins the refusal's own keys. The event is made
-     * for the test and removed after; the caller saves it, which entitles them
-     * without an RSVP row to explain.
+     * for the test and removed after. The caller runs it (owner of its
+     * organisation): since D-064 only a check-in or running the event admits,
+     * and nobody checks in before doors.
      */
     const db = new PrismaClient({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }),
@@ -275,6 +276,8 @@ test.describe("mobile API contract", () => {
     expect(user, "the QA seed must have run — this is a seeded attendee").toBeTruthy()
 
     const start = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+    const org = await db.organisations.create({ data: { kind: "company", display_name: `Contract org ${Date.now()}`, status: "verified" } })
+    await db.organisation_members.create({ data: { org_id: org.id, user_id: user!.id, role: "owner" } })
     const event = await db.events.create({
       data: {
         slug: `contract-not-open-${Date.now()}`,
@@ -285,6 +288,7 @@ test.describe("mobile API contract", () => {
         timezone: "UTC",
         status: "published",
         organizer_id: user!.id,
+        organizer_org_id: org.id,
         visibility: "unlisted",
       },
     })
@@ -293,7 +297,6 @@ test.describe("mobile API contract", () => {
       extraHTTPHeaders: { Authorization: `Bearer ${signAccessToken(user!.id, user!.email)}` },
     })
     try {
-      await db.event_favorites.create({ data: { event_id: event.id, user_id: user!.id } })
       const res = await ctx.get(`/api/mobile/events/${event.id}/chat`)
       const body = await res.json()
 
@@ -306,8 +309,9 @@ test.describe("mobile API contract", () => {
       await ctx.dispose()
       await db.chat_group_members.deleteMany({ where: { chat_group: { event_id: event.id } } })
       await db.chat_groups.deleteMany({ where: { event_id: event.id } })
-      await db.event_favorites.deleteMany({ where: { event_id: event.id } })
       await db.events.deleteMany({ where: { id: event.id } })
+      await db.organisation_members.deleteMany({ where: { org_id: org.id } })
+      await db.organisations.deleteMany({ where: { id: org.id } })
       await db.$disconnect()
     }
   })

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import { isUuid } from "@/lib/api-input"
+import { checkInCount } from "@/lib/chat-window"
 import { roomOwnerDenial, roomWindowFor, withOwnerDoor } from "@/lib/room-kind"
 
 /**
@@ -29,7 +30,8 @@ export async function roomForMember(
       kind: true,
       event_id: true,
       status: true,
-      event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true } },
+      // The check-in rides on the event's read: only the rejoin asks it (`admittedTo`, D-064).
+      event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...checkInCount(userId) } },
     },
   })
   // The owner's door for this room's kind only; an event's room has none to read.

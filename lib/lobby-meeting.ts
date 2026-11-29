@@ -33,5 +33,7 @@ async function seatedIn(roomId: string, userId: string, now: Date): Promise<bool
   })
   if (!room || room.kind !== "board_post" || room.status === "archived") return false
   const door = await withOwnerDoor(roomId, userId, { kind: room.kind, event: null })
-  return roomReadDenialFor(door, room.members[0] ?? null, userId, now) === null
+  // A Lobby post's room: its owner decides, so the event room's check-in (`admitted`) does not apply.
+  const member = room.members[0]
+  return roomReadDenialFor(door, member ? { ...member, admitted: true } : null, userId, now) === null
 }

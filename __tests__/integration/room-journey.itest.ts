@@ -21,7 +21,7 @@ jest.mock("expo-server-sdk", () => ({
 }))
 
 import { signAccessToken } from "@/lib/mobile-auth"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { sendRatingRequests } from "@/lib/services/event-notifications.service"
 import { nextLocalTime } from "@/lib/event-wall-clock"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
@@ -180,8 +180,8 @@ describe("a room you leave, mute and report", () => {
     expect(post.status).toBe(403)
     expect(post.json.errorCode).toBe("LEFT_ROOM")
 
-    expect(await canJoinChat(me.id, chatGroupId)).toBe(false)
-    expect(await canJoinChat(other.id, chatGroupId)).toBe(true)
+    expect(await chatJoinDenial(me.id, chatGroupId)).not.toBeNull()
+    expect(await chatJoinDenial(other.id, chatGroupId)).toBeNull()
 
     const list = await call(groups.GET as unknown as Handler, "/api/mobile/chat/groups", me)
     expect(list.json.data.groups.map((g: { id: string }) => g.id)).not.toContain(chatGroupId)
@@ -200,7 +200,7 @@ describe("a room you leave, mute and report", () => {
 
     const reopened = await call(eventChat.GET as Handler, `/api/mobile/events/${eventId}/chat`, me, { params: { eventId } })
     expect(reopened.status).toBe(200)
-    expect(await canJoinChat(me.id, chatGroupId)).toBe(true)
+    expect(await chatJoinDenial(me.id, chatGroupId)).toBeNull()
   })
 
   it("files a room report the admin queue can find, and refuses anybody who was never in it", async () => {

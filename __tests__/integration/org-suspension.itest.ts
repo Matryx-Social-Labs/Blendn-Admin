@@ -29,7 +29,7 @@ import { setOrganisationStatus } from "@/lib/onboarding-actions"
 import { actorFor } from "@/lib/org-membership"
 import { eventPermissions } from "@/lib/rbac"
 import { visibleEventsWhere } from "@/lib/event-visibility"
-import { canJoinChat, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
+import { chatJoinDenial, canJoinEvent, canJoinEventRoom } from "@/lib/socket-auth"
 import { chatWindowState } from "@/lib/chat-window"
 
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, testId } from "./helpers"
@@ -123,7 +123,7 @@ describe("suspending an organisation", () => {
     // Before: the stranger sees all three published events and is in the room.
     expect(await listedIds(f.token)).toEqual(expect.objectContaining(new Set([f.upcoming, f.live, f.legacy])))
     expect((await eventRoute.GET(authed(`/api/mobile/events/${f.upcoming}`, f.token), params(f.upcoming))).status).toBe(200)
-    expect(await canJoinChat(f.stranger, f.group.id)).toBe(true)
+    expect(await chatJoinDenial(f.stranger, f.group.id)).toBeNull()
 
     await setOrganisationStatus(f.org.id, "suspended", "Repeated safety reports at their events.")
 
@@ -151,7 +151,7 @@ describe("suspending an organisation", () => {
     expect((await eventRoute.GET(authed(`/api/mobile/events/${f.upcoming}`, f.token), params(f.upcoming))).status).toBe(404)
     expect((await rsvpRoute.POST(authed(`/api/mobile/events/${f.upcoming}/rsvp`, f.token, "POST", { status: "going" }), params(f.upcoming))).status).toBe(404)
     expect((await rosterRoute.GET(authed(`/api/mobile/events/${f.live}/checkins`, f.token), params(f.live))).status).toBe(404)
-    expect(await canJoinChat(f.stranger, f.group.id)).toBe(false)
+    expect(await chatJoinDenial(f.stranger, f.group.id)).not.toBeNull()
     expect(await canJoinEvent(f.stranger, f.live)).toBe(false)
     expect(await canJoinEventRoom(f.stranger, f.live)).toBe(false)
     expect(chatWindowState({ start_time: null, end_time: new Date(Date.now() + 3600_000), status: "draft", deleted_at: null, kind: "event" }, { status: "active" })).toEqual({ open: false, reason: "hidden" })

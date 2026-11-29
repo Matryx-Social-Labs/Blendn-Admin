@@ -3,7 +3,7 @@ import { $Enums, Prisma, type org_role, type user_role } from "@prisma/client"
 // Relative: reachable from server.ts via socket-ops-auth. See v0.12.1.
 import { db } from "./db"
 import { isUuid } from "./api-input"
-import type { PermissionActor, SponsorGrant } from "./rbac"
+import { eventPermissionSelect, eventPermissions, type PermissionActor, type SponsorGrant } from "./rbac"
 
 /**
  * The membership filter every read must use: memberships of organisations
@@ -277,4 +277,19 @@ export async function placesAtEventBulk(
     distinct: ["event_id"],
   })
   return new Set(rows.map((r) => r.event_id))
+}
+
+/**
+ * Whether this person runs or hosts the event (`eventPermissions().canOperate`):
+ * its organizing org, its claimed venue's org, or an admin. Built with
+ * `actorFor`, so the role is the row's, never a token's. Read by an event
+ * room's door for somebody with no check-in (`admittedTo`, lib/room-kind.ts),
+ * and by the room's reads that hosts never see (lib/tonight.ts re-exports it).
+ */
+export async function operatesEvent(userId: string, eventId: string): Promise<boolean> {
+  const [actor, event] = await Promise.all([
+    actorFor({ id: userId, role: "attendee" }),
+    db.events.findUnique({ where: { id: eventId }, select: eventPermissionSelect }),
+  ])
+  return !!event && eventPermissions(actor, event).canOperate
 }

@@ -33,7 +33,7 @@ import { matchRecipients } from "@/lib/lobby"
 import { pushGates } from "@/lib/push-notifications"
 import { feeScheduleFromMarket, type MarketFeeRow } from "@/lib/ticket-fees"
 import { bytesOf, has, JPEG_WITH_GPS, METADATA } from "../support/gps-photos"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const boardRoute = require("@/app/api/mobile/events/[eventId]/board/route") as typeof import("@/app/api/mobile/events/[eventId]/board/route")
 const postRoute = require("@/app/api/mobile/events/[eventId]/board/[postId]/route") as typeof import("@/app/api/mobile/events/[eventId]/board/[postId]/route")
@@ -509,6 +509,8 @@ describe("one lifecycle", () => {
     await db.chat_group_members.create({ data: { chat_group_id: room.id, user_id: author.id, status: "active" } })
     await db.chat_groups.create({ data: { event_id: eventId, name: "room", status: "active" } })
     await db.chat_group_members.create({ data: { chat_group_id: (await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId } })).id, user_id: author.id, status: "left" } })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(eventId, author.id)
 
     const endedAgo = (ms: number) => db.events.update({ where: { id: eventId }, data: { start_time: new Date(Date.now() - ms - 3_600_000), end_time: new Date(Date.now() - ms) } })
     const readRoom = () => messagesRoute.GET(req("GET", `/x`, author.token), { params: Promise.resolve({ chatGroupId: room.id }) })

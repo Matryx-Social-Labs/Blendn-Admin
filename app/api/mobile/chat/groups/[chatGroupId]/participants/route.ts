@@ -4,8 +4,8 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { keptApartIn } from "@/lib/conversations"
-import { NOT_LIVE_MESSAGE } from "@/lib/chat-window"
-import { ownerRoster, withOwnerDoor, roomReadDenialFor, roomScope } from "@/lib/room-kind"
+import { checkInCount, NOT_LIVE_MESSAGE } from "@/lib/chat-window"
+import { admittedTo, ownerRoster, withOwnerDoor, roomReadDenialFor, roomScope } from "@/lib/room-kind"
 import { bannedRefusal } from "@/lib/moderation/actions"
 import { idForViewer } from "@/lib/room-handle"
 import { hiddenInRooms } from "@/lib/room-people"
@@ -17,6 +17,7 @@ import {
   errorResponse,
   serverErrorResponse,
   ErrorCode,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 import { isUuid } from "@/lib/api-input"
 import { boundedInt } from "@/lib/pagination"
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         id: true,
         kind: true,
         event_id: true,
-        event: { select: { status: true, deleted_at: true, kind: true, start_time: true, end_time: true } },
+        event: { select: { id: true, status: true, deleted_at: true, kind: true, start_time: true, end_time: true, ...checkInCount(authUser.userId) } },
       },
     })
     // The owner's door, for this room's kind alone (`withOwnerDoor`).
@@ -73,11 +74,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     })
 
     // The roster is part of reading the room; same rule (SCRUM-205), every kind (F8).
-    const denial = roomReadDenialFor(chatGroup, membership, authUser.userId)
+    // An event's room asks for a check-in or a host (D-064). Only asked of a member.
+    const mayEnter = membership ? await admittedTo(authUser.userId, chatGroup) : false
+    const denial = roomReadDenialFor(chatGroup, membership && { ...membership, admitted: mayEnter }, authUser.userId)
     if (denial === "hidden") return notFoundResponse("Chat group not found")
     if (denial === "not_member") return errorResponse("You are not a member of this chat group", 403)
     if (denial === "banned") return errorResponse(bannedRefusal(membership!), 403, ErrorCode.USER_BANNED)
     if (denial === "not_live") return errorResponse(NOT_LIVE_MESSAGE, 403, ErrorCode.NOT_LIVE)
+    if (denial === "check_in_required") return checkInRequiredResponse()
 
     /*
      * A block is a safety promise, not a mute.

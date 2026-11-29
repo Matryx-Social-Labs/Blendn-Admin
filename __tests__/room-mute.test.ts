@@ -64,7 +64,7 @@ const NOW = new Date("2026-09-28T20:00:00Z")
 // The room's door reads its kind and owner too (step 7): an event room, published.
 const EVENT_ROOM = {
   last_allowed_at: null,
-  chat_group: { kind: "event", event: { kind: "event", status: "published", deleted_at: null }, board_post: null },
+  chat_group: { kind: "event", event: { id: "event-1", kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null }, board_post: null },
 }
 const HOUR = 60 * 60 * 1000
 

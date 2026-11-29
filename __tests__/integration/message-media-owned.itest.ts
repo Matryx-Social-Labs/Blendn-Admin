@@ -34,7 +34,7 @@ jest.mock("@/lib/tigris", () => ({ ...jest.requireActual("@/lib/tigris"), sealUp
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { conversationPair } from "@/lib/conversations"
-import { db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 import { DM_PHOTOS_OFF, NO_ROOM_MEDIA } from "@/lib/validations/chat"
 import { moderateMessage } from "@/lib/moderation"
 import { sealUpload } from "@/lib/tigris"
@@ -125,6 +125,8 @@ async function liveRoom() {
   await db.chat_group_members.create({
     data: { chat_group_id: group.id, user_id: memberId, anonymous_name: `Pseudo ${testId("x")}` },
   })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(event.id, memberId)
   return { eventId: event.id, groupId: group.id, memberId, token: signAccessToken(memberId, user.email) }
 }
 

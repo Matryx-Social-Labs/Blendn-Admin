@@ -6,7 +6,7 @@ import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { keptApartFrom } from "@/lib/conversations"
 import { bannedRefusal, chatClosedMessage, leftByChoice } from "@/lib/chat-window"
 import { roomForMember } from "@/lib/room-membership"
-import { roomScope } from "@/lib/room-kind"
+import { admittedTo, roomScope } from "@/lib/room-kind"
 import { emitChatMemberLeft } from "@/lib/socket-server"
 import {
   successResponse,
@@ -15,6 +15,7 @@ import {
   errorResponse,
   serverErrorResponse,
   ErrorCode,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 
 interface RouteParams {
@@ -124,6 +125,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (membership.status === "banned") {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
+    // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way
+    // back, nor told it is in.
+    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
     if (membership.status === "active" || membership.status === "muted") {
       return successResponse({ chatGroupId: group.id, left: false })
     }

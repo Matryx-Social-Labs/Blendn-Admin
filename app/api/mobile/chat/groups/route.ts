@@ -10,7 +10,7 @@ import {
   buildChatRows,
   eventMemberArgs,
   eventRowsWithEvent,
-  EVENT_ROOM_WHERE,
+  eventRoomWhere,
   LISTED_MEMBER_STATUSES,
   liveRoomsOnly,
 } from "@/lib/chat-group-rows"
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
      * were still talking (step 9 review of the chat list).
      */
     const listed = { user_id: authUser.userId, status: { in: [...LISTED_MEMBER_STATUSES] } }
-    const eventRoomsWhere = { ...listed, chat_group: EVENT_ROOM_WHERE, ...live }
+    const eventRoomsWhere = { ...listed, chat_group: eventRoomWhere(authUser.userId), ...live }
 
     /*
      * One level, not four: the block list, the page's count, the page and the
