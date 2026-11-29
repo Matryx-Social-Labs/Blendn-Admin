@@ -102,7 +102,8 @@ async function call(handler: unknown, url: string, as: Person, params: Record<st
 
 /** A night on now, at a fenced venue, run by an organisation with an owner and a staff member. */
 async function night() {
-  const owner = await person("rc-owner", "organizer")
+  // The host on a phone: an attendee account (the app refuses any other role) that owns the org (SCRUM-1246).
+  const owner = await person("rc-owner")
   const staff = await person("rc-staff")
   const org = await db.organisations.create({ data: { kind: "company", display_name: testId("rc-org"), status: "verified" } })
   orgs.push(org.id)

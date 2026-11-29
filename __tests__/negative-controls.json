@@ -1320,6 +1320,13 @@
       "date": "2026-09-12",
       "note": "The defect this guards was found by joining a room from a socket.io client, posting through the REST route, and receiving nothing — in dev and against the production build."
     },
+    "integration/room-needs-a-check-in.itest.ts": {
+      "guards": "D-064 / SCRUM-1545 against real Postgres, real routes, the real check-in and check-out and a real Socket.io server: Going or saved with no check-in is refused the room's read, send and socket join with no member row written; checked in, checked out and point-forgotten are admitted; an RSVP-only member row from before is refused at every door (history, send, participants, reactions, poll read and vote, rejoin), is not listed, gets no socket delivery or reply push and is not in the announcement's reach; hosts and staff with no check-in are admitted with a guest-shaped row and are never here or a wave target; the review bypass cannot widen; a Lobby post's room is unchanged; a checked-in send reads the check-in inside the events statement",
+      "mutation": "(a) lib/room-kind.ts admittedTo's first line made `if (room.kind !== \"event\" || room) return true` (a member row is enough again); (b) the `OR: [venueDaysWhere, { check_ins: … }]` line deleted from eventRoomWhere in lib/chat-group-rows.ts. One at a time, run this file on a db:migrate database, revert",
+      "observed": "(a) 10 failing, 13 passing. (b) 1 failing, 22 passing (the RSVP-only row is listed). Green after each revert (cp of the saved file): 23 passed",
+      "reverted": true,
+      "date": "2026-11-29"
+    },
     "integration/banned-cannot-read-the-room.itest.ts": {
       "guards": "messages GET, participants GET and the event-chat GET all refuse a banned member with the true sentence, still serve active, muted and left members, 404 a draft event's room, and never create a room row for a draft event (SCRUM-205)",
       "mutation": "In lib/chat-window.ts, delete `if (membership.status === \"banned\") return \"banned\"` from roomReadDenial.",
