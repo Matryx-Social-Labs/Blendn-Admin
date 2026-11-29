@@ -18,6 +18,7 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { readJson } from "@/lib/api-input"
+import { REACHABLE } from "@/lib/room-people"
 import { createdBefore, keysetPage, LEGACY_PAGE, LIST_PAGE, NEWEST_FIRST, parseListQuery, type ListPagination } from "@/lib/pagination"
 
 /**
@@ -58,8 +59,8 @@ export async function GET(request: NextRequest) {
      * the page, the count and the cursor below are exact without a per-row filter.
      */
     await releaseHeldRequests([me]).catch(() => undefined)
-    const incomingWhere = { recipient_id: me, held_at: null, dismissed_at: null, withdrawn_at: null, sender: { deletedAt: null } }
-    const outgoingWhere = { sender_id: me, withdrawn_at: null, recipient: { deletedAt: null } }
+    const incomingWhere = { recipient_id: me, held_at: null, dismissed_at: null, withdrawn_at: null, sender: REACHABLE }
+    const outgoingWhere = { sender_id: me, withdrawn_at: null, recipient: REACHABLE }
     const cursorFor = (which: "incoming" | "outgoing") => (list === which && after ? createdBefore(after) : {})
 
     const [incoming, outgoing] = await Promise.all([

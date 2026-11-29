@@ -1,5 +1,5 @@
 import { blockCounterparties } from "@/lib/conversations"
-import { notStrangersTo } from "@/lib/room-people"
+import { notStrangersTo, REACHABLE } from "@/lib/room-people"
 import { cameFromMatch } from "@/lib/conversation-identity"
 import { idInConversation } from "@/lib/conversation-handle"
 import { db } from "@/lib/db"
@@ -182,12 +182,12 @@ export async function ratablePeers(
 
   const [conversations, already, blocks, friends] = await Promise.all([
     db.private_conversations.findMany({
-      // Both parties live: a deleted account is nobody to rate (SCRUM-989); the rater is live by being signed in.
+      // Both parties can be reached (`REACHABLE`): a deleted, suspended or locked account is nobody to rate (SCRUM-989); the rater can, by being signed in.
       where: {
         origin_event_id: eventId,
         OR: [{ user1_id: raterId }, { user2_id: raterId }],
-        user1: { deletedAt: null },
-        user2: { deletedAt: null },
+        user1: REACHABLE,
+        user2: REACHABLE,
       },
       select: {
         id: true,

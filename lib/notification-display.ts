@@ -6,6 +6,7 @@ import { UNNAMED } from "@/lib/conversation-identity"
 import { blockCounterparties, closedPairKeys } from "@/lib/conversations"
 import { admittingBlendRooms } from "@/lib/room-kind"
 import { acceptableInviteCrewIds } from "@/lib/crews/views"
+import { REACHABLE } from "@/lib/room-people"
 
 /**
  * What a bell row can say for the person reading it, beyond the push's own
@@ -135,7 +136,7 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
             held_at: null,
             dismissed_at: null,
             withdrawn_at: null,
-            sender: { deletedAt: null },
+            sender: REACHABLE,
           },
           select: { id: true, sender: { select: personSelect } },
         })
@@ -151,14 +152,14 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
       : [],
     messageRequestRows.length
       ? db.message_requests.findMany({
-          where: { id: { in: unique(messageRequestRows.map((r) => uuidOf(r.payload, "requestId"))) }, recipient_id: viewerId, status: "pending" },
+          where: { id: { in: unique(messageRequestRows.map((r) => uuidOf(r.payload, "requestId"))) }, recipient_id: viewerId, status: "pending", sender: REACHABLE },
           // The sender as `GET /message-requests` shows them to the same person: a message request carries a name by design.
           select: { id: true, sender: { select: { name: true, image: true } } },
         })
       : [],
     boardRows.length
       ? db.board_requests.findMany({
-          where: { id: { in: unique(boardRows.map((r) => uuidOf(r.payload, "requestId"))) }, to_user_id: viewerId, ...VISIBLE_TO_AUTHOR, status: "pending" },
+          where: { id: { in: unique(boardRows.map((r) => uuidOf(r.payload, "requestId"))) }, to_user_id: viewerId, ...VISIBLE_TO_AUTHOR, status: "pending", from: REACHABLE },
           select: { id: true },
         })
       : [],

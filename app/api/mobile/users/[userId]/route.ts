@@ -20,6 +20,7 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { SYSTEM_USER_ID } from "@/lib/event-kind"
+import { REACHABLE } from "@/lib/room-people"
 
 export async function GET(
   request: NextRequest,
@@ -60,10 +61,12 @@ export async function GET(
 
     // Get the user's public profile
     const user = await db.user.findUnique({
-      // A deleted account is nobody to look at. Without this the anonymised
-      // row served as a profile — `identityVisible: true`, a member-since
-      // date, an attendance count — to anyone who kept the id.
-      where: { id: userId, deletedAt: null },
+      // A deleted, suspended or locked account is nobody to look at
+      // (`REACHABLE`), and answers as an id nobody has. Without this the
+      // anonymised row of a deleted one served as a profile —
+      // `identityVisible: true`, a member-since date, an attendance count — to
+      // anyone who kept the id.
+      where: { id: userId, ...REACHABLE },
       select: publicUserSelect,
     })
 

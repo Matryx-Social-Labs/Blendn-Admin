@@ -16,7 +16,7 @@ import { blockCounterparties } from "./conversations"
 import { db } from "./db"
 import { tellAuthorPostTakenDown } from "./board-takedown"
 import { closePostRooms } from "./room-close"
-import { strangersApartBetween } from "./room-people"
+import { REACHABLE, strangersApartBetween } from "./room-people"
 import { checkContactInfo } from "./moderation/contact-info"
 import { checkKeywords } from "./moderation/keyword-filter"
 import { checkTextContent, notChecked, type ModerationCheck } from "./moderation/openai-moderation"
@@ -229,7 +229,8 @@ export async function boardWriteDenial(
     }),
     db.user_interests.count({ where: { user_id: userId } }),
     blockCounterparties(userId).then((blocked) =>
-      db.board_requests.count({ where: { from_user_id: userId, ...outstandingAsk(new Date(), blocked) } })
+      // The asks the asker's own list shows (`REACHABLE` on the author): one they cannot see cannot hold a place in the cap.
+      db.board_requests.count({ where: { from_user_id: userId, to: REACHABLE, ...outstandingAsk(new Date(), blocked) } })
     ),
     db.board_requests.count({
       where: {
@@ -544,7 +545,7 @@ export async function seatBoardRoom(
   post: { id: string; event_id: string; author_id: string; body: string }
 ): Promise<string | null> {
   const accepted = await tx.board_requests.findMany({
-    where: { post_id: post.id, status: "accepted", from: { suspended_at: null, deletedAt: null } },
+    where: { post_id: post.id, status: "accepted", from: REACHABLE },
     select: { from_user_id: true },
     orderBy: [{ decided_at: "asc" }, { id: "asc" }],
   })

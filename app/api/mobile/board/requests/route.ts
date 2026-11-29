@@ -14,6 +14,7 @@ import {
 import { blockCounterparties } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
+import { REACHABLE } from "@/lib/room-people"
 import {
   successResponse,
   unauthorizedResponse,
@@ -70,6 +71,8 @@ export async function GET(request: NextRequest) {
     const newest = { created_at: "desc" as const }
     // A closed Lobby's asks are in no list (SCRUM-1026): kept server-side only, then purged.
     const open = lobbyNotClosed(now)
+    // Both people can be reached (`REACHABLE`): an ask with a deleted, suspended or locked account is in no list.
+    const reachable = { from: REACHABLE, to: REACHABLE }
 
     /*
      * Each direction in three slices, so the page cannot be filled by history.
@@ -86,13 +89,13 @@ export async function GET(request: NextRequest) {
       // An ask from somebody blocked either way is not shown: the block is the
       // answer, and accepting is refused on it anyway.
       db.board_requests.findMany({
-        where: { to_user_id: user.userId, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blockedIds }, ...liveRequest(now) },
+        where: { to_user_id: user.userId, ...reachable, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blockedIds }, ...liveRequest(now) },
         orderBy: newest,
         take: PAGE,
         select,
       }),
       db.board_requests.findMany({
-        where: { to_user_id: user.userId, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blockedIds }, status: { not: "pending" }, ...open },
+        where: { to_user_id: user.userId, ...reachable, ...VISIBLE_TO_AUTHOR, from_user_id: { notIn: blockedIds }, status: { not: "pending" }, ...open },
         orderBy: [{ status: "asc" }, newest],
         take: PAGE,
         select,
@@ -100,6 +103,7 @@ export async function GET(request: NextRequest) {
       db.board_requests.findMany({
         where: {
           to_user_id: user.userId,
+          ...reachable,
           ...VISIBLE_TO_AUTHOR,
           from_user_id: { notIn: blockedIds },
           status: "pending",
@@ -118,7 +122,7 @@ export async function GET(request: NextRequest) {
        * answered is the decline, delivered by position instead of by word.
        */
       db.board_requests.findMany({
-        where: { from_user_id: user.userId, ...outstandingAsk(now, blockedIds) },
+        where: { from_user_id: user.userId, ...reachable, ...outstandingAsk(now, blockedIds) },
         orderBy: newest,
         take: PAGE,
         select,
@@ -126,6 +130,7 @@ export async function GET(request: NextRequest) {
       db.board_requests.findMany({
         where: {
           from_user_id: user.userId,
+          ...reachable,
           ...open,
           OR: [
             { status: { in: ["accepted", "withdrawn"] } },
@@ -139,6 +144,7 @@ export async function GET(request: NextRequest) {
       db.board_requests.findMany({
         where: {
           from_user_id: user.userId,
+          ...reachable,
           status: { in: ["pending", "declined"] },
           asker_withdrawn_at: null,
           ...open,
