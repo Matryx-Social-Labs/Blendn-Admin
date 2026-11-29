@@ -300,9 +300,11 @@ async function deleteIfRemoved(url: string, userId: string): Promise<void> {
     db.profiles.findUnique({ where: { id: userId }, select: { photos: true, blur_photo: true } }),
     db.user.findUnique({ where: { id: userId }, select: { image: true } }),
     // A concurrent check pulled it: the hold's private copy is made from this public object.
-    db.photo_checks.count({ where: { url, hidden: true } }),
+    db.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } }),
   ])
-  if (pulled || profile?.photos.includes(url) || profile?.blur_photo === url || user?.image === url) return
+  // By object, not spelling: a `?query` variant of the URL names the same key.
+  const names = (u: string | null | undefined) => !!u && ownedPhotoKey(u, userId) === key
+  if (pulled.some((r) => names(r.url)) || profile?.photos.some(names) || names(profile?.blur_photo) || names(user?.image)) return
   await deleteFile(key)
 }
 

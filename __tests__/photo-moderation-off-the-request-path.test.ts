@@ -28,7 +28,7 @@ jest.mock("@/lib/db", () => ({
   db: {
     profiles: { findUnique: jest.fn(), update: jest.fn((a) => a) },
     user: { update: jest.fn((a) => a), findUnique: jest.fn() },
-    photo_checks: { count: jest.fn().mockResolvedValue(0) },
+    photo_checks: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(),
     // The pull and the User.image mirror run in one transaction (SCRUM-479).
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(jest.requireMock("@/lib/db").db)),
