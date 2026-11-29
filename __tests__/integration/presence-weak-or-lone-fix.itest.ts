@@ -9,7 +9,8 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sweepPresence } from "@/lib/presence-sweeper"
-import { DEPARTURE_ALLOWANCE_MINUTES, DEPARTURE_GRACE_MINUTES } from "@/lib/presence"
+import { CONFIRMED_WINDOW_MINUTES, DEPARTURE_ALLOWANCE_MINUTES, DEPARTURE_GRACE_MINUTES } from "@/lib/presence"
+import { hereNowFor } from "@/lib/attendee-counts"
 import { MAX_GPS_ACCURACY_METERS } from "@/lib/geofence"
 import { closeDb, db, makeUser, onboard, testId } from "./helpers"
 
@@ -119,6 +120,20 @@ describe("a weak fix (worse than the door accepts) never starts or advances the 
     const after = await g.row()
     expect(after.left_area_at).toBeNull()
     expect(after.last_seen_at).toEqual(before.last_seen_at)
+  })
+
+  it("with no outside reading on record, moves last_seen_at so the guest stays here now, and checks nobody out (D-065)", async () => {
+    const g = await guest("wf-weak-here")
+    // Silent past the here-now window (and the write throttle): only a blurry fix indoors from here on.
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    expect((await hereNowFor(g.eventId)).hereCount).toBe(0)
+    expect((await g.ping(OUTSIDE, WEAK)).status).toBe("unknown")
+    const after = await g.row()
+    expect(after.left_area_at).toBeNull()
+    expect(Date.now() - after.last_seen_at!.getTime()).toBeLessThan(60_000)
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+    await sweepPresence(later(1))
+    expect((await g.row()).status).toBe("checked_in")
   })
 
   it("does not stand in for the second outside reading after a lone good one", async () => {
