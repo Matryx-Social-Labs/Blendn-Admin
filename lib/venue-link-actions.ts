@@ -8,7 +8,7 @@ import { getAuth } from "@/lib/auth"
 import { auditLog } from "@/lib/audit-log"
 import { actorFor } from "@/lib/org-membership"
 import { realEventsWhere } from "@/lib/event-kind"
-import { eventPermissions } from "@/lib/rbac"
+import { eventPermissions, type PermissionActor } from "@/lib/rbac"
 import { claimedVenueEventsWhere, startsAfterClaim } from "@/lib/event-visibility"
 
 /**
@@ -49,6 +49,18 @@ function ownsFromClaim(
     orgIds.includes(event.venue.owner_org_id) &&
     startsAfterClaim(event.venue, event.start_time)
   )
+}
+
+type ClaimedVenueEvent = Parameters<typeof ownsFromClaim>[1]
+
+/**
+ * Confirming or disputing a link is the venue's word about another org's event:
+ * its owners' and admins', never its staff's, who operate the night (SCRUM-1428).
+ */
+function refuseUnlessVenueSpeaks(actor: PermissionActor, event: ClaimedVenueEvent): void {
+  if (actor.role === "app_admin") return
+  if (!ownsFromClaim(actor.orgIds, event)) throw new Refusal("Forbidden")
+  if (!ownsFromClaim(actor.editOrgIds, event)) throw new Refusal("Only the venue organisation’s owners and admins can confirm or dispute this.")
 }
 
 export interface VenueLinkedEvent {
@@ -173,7 +185,7 @@ export async function disputeVenueLink(eventId: string, reason: string): Promise
   // disputing their own link would be unlinking, which is a different action
   // with different consequences. And only from the claim on: an event held
   // before it is not the owner's to flag (SCRUM-500).
-  if (actor.role !== "app_admin" && !ownsFromClaim(actor.orgIds, event)) throw new Refusal("Forbidden")
+  refuseUnlessVenueSpeaks(actor, event)
 
   if (event.venue_link_status === "disputed") return
 
@@ -220,7 +232,7 @@ export async function confirmVenueLink(eventId: string): Promise<void> {
   })
   if (!event?.venue_id) throw new Refusal("This event is not linked to a venue.")
 
-  if (actor.role !== "app_admin" && !ownsFromClaim(actor.orgIds, event)) throw new Refusal("Forbidden")
+  refuseUnlessVenueSpeaks(actor, event)
 
   await db.events.update({
     where: { id: eventId },

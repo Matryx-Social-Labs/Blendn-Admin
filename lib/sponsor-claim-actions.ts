@@ -12,6 +12,7 @@ import { requireAdmin } from "@/lib/current-user"
 import { db } from "@/lib/db"
 import { gstinMessage, validateGstin } from "@/lib/gstin"
 import { actorFor } from "@/lib/org-membership"
+import { homeOrgForWrite } from "@/lib/event-ownership"
 import { claimants, notifyClaimant } from "@/lib/claim-decision-notify"
 import { appUrl } from "@/lib/email"
 
@@ -147,8 +148,8 @@ export async function fileSponsorClaim(
     if (!result.valid) throw new Refusal(gstinMessage(result))
   }
 
-  const actor = await actorFor(user)
-  const orgId = actor.orgIds[0]
+  // The home organisation, as every "my org" picker (SCRUM-148); staff file for none (SCRUM-1428).
+  const orgId = await homeOrgForWrite(user)
   if (!orgId) throw new Refusal("Your account is not attached to an organisation yet.")
 
   const sponsor = await db.sponsors.findUnique({

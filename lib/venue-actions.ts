@@ -38,7 +38,7 @@ function refuseIfFenceDrifted(fence: Geofence, pin: { lat: number; lng: number }
 import { VENUE_TYPES, venueTypeLabel } from "@/lib/venue-types"
 import { defaultVenueFence, nearbyVenues, type NearbyVenue } from "@/lib/venue-rules"
 import { Prisma, type venue_type } from "@prisma/client"
-import { homeOrgIdFor } from "@/lib/event-ownership"
+import { homeOrgForWrite } from "@/lib/event-ownership"
 import { activeMembership } from "@/lib/org-membership"
 import { overUserLimit } from "@/lib/rate-limit"
 import { realEventsWhere } from "@/lib/event-kind"
@@ -169,8 +169,8 @@ export async function createVenue(input: CreateVenueInput): Promise<{ id: string
     geofence = defaultVenueFence(input.lat, input.lng, input.venueType)
   }
 
-  // The same "my org" as event creation: oldest live membership (SCRUM-148).
-  const orgId = user.role === "app_admin" ? null : await homeOrgIdFor(user)
+  // The same "my org" as event creation: oldest live membership (SCRUM-148); staff add none (SCRUM-1428).
+  const orgId = user.role === "app_admin" ? null : await homeOrgForWrite(user)
 
   if (user.role !== "app_admin" && !orgId) {
     throw new Refusal("Your account is not attached to an organisation yet.")
@@ -242,6 +242,9 @@ export interface UpdateVenueInput {
   floors?: number | null
 }
 
+/** What `venueForWrite` tells a `staff` member of the venue's organisation. */
+const VENUE_STAFF_REFUSAL = "Only the venue organisation’s owners and admins can change this."
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** The building's floors, as the CHECK `venues_floors_range` allows. */
@@ -279,10 +282,12 @@ async function venueForWrite(
     const member = orgId
       ? await db.organisation_members.findFirst({
           where: { user_id: user.id, org_id: orgId, ...activeMembership },
-          select: { id: true },
+          select: { role: true },
         })
       : null
     if (!member) throw new Refusal("Forbidden")
+    // Its owners and admins; staff run nights there and change nothing about the place (SCRUM-1428).
+    if (member.role === "staff") throw new Refusal(VENUE_STAFF_REFUSAL)
   }
   return { id: venue.id, name: venue.name, owner_org_id: venue.owner_org_id }
 }
@@ -550,16 +555,6 @@ export async function setVenueOpenOnBlendn(id: string, open: boolean): Promise<v
   if (!venue.owner_org_id) {
     throw new Refusal("Only a claimed venue can leave the app’s Places. An unclaimed one is always listed.")
   }
-  // Taking a venue out of the app is its organisation's owners' and admins'
-  // call, not every member's (step 18 security review, L2): staff run nights.
-  if (user.role !== "app_admin") {
-    const manager = await db.organisation_members.findFirst({
-      where: { user_id: user.id, org_id: venue.owner_org_id, role: { in: ["owner", "admin"] }, ...activeMembership },
-      select: { id: true },
-    })
-    if (!manager) throw new Refusal("Only the venue organisation’s owners and admins can change this.")
-  }
-
   const changed = await db.$transaction(async (tx) => {
     // Conditional, so two clicks racing write one row and one audit entry.
     const { count } = await tx.venues.updateMany({
