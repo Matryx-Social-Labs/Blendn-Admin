@@ -1716,6 +1716,18 @@
       "observed": "1 failing: `if (response.status === 401) {` not found.",
       "date": "2026-09-18"
     },
+    "csp-zod-jitless.test.ts": {
+      "guards": "SCRUM-1534: instrumentation-client.ts (the first module of every client bundle) sets zod's jitless, so building and parsing a z.object never calls Function; the first test is the control that the Function watch sees zod's probe when nothing configures it.",
+      "mutation": "(NC) the suite on origin/dev ffbbbf7c with no config line (commit 7463bca9). (M1) zodConfig({ jitless: false }) in instrumentation-client.ts (run by the pr-test-analyzer review).",
+      "observed": "NC: 1 of 2 failing locally and in CI run 46251814935 (jitless undefined; the control passing). M1: 1 of 2 failing. Restored; 2 of 2.",
+      "date": "2026-11-29"
+    },
+    "csp-no-eval.spec.ts": {
+      "guards": "SCRUM-1534 against the production server's enforced CSP (no 'unsafe-eval'): /login and /dashboard/events/new file no securitypolicyviolation, listened for from before any page script; the header is asserted enforcing and eval-free so the spec cannot pass on a dev or report-only server.",
+      "mutation": "(NC) the spec on origin/dev ffbbbf7c with no zod config line (commit 7463bca9), CI e2e job 141311514173.",
+      "observed": "NC: 2 of 2 failing, each with one violation {blockedURI: eval, directive: script-src}: /login from chunk 1uc6-zg42vce-.js, the new-event form from 1gyxozx5_xyzv.js (the chunk of Sentry BLENDN-ADMIN-R). With the line, see the PR's CI run.",
+      "date": "2026-11-29"
+    },
     "save-as-venue.test.ts": {
       "guards": "A place picked from the event form's map is listed as an unclaimed venue before its event saves, with the event's area, and the event links it; a refusal is said and the event saves anyway (SCRUM-353c). With organisers-add-venues.itest.ts (asUnclaimed) and e2e/where-new-place-listed.spec.ts (list, then reuse).",
       "mutation": "M40: lib/venue-actions.ts createVenue ignoring `asUnclaimed` (a venue owner saving an event's place owns it). M41: components/event-form.tsx submit not calling saveAsVenue. M42: location-section.tsx pickPlace not asking venuesNear (no \u201calready listed \u2014 use it\u201d). M43 (security review): lib/venue-actions.ts refuseUnknownVenueType neutered (`false &&`). React review: M45 inherit() without setAreaSource(\"venue-pin\") for a venue with no area; M46 submit() without the `submitting` ref guard; M47 takeListed() applying a stale venueById answer.",
