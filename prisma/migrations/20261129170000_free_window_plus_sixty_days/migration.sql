@@ -8,7 +8,8 @@
 -- window, a 90-day one included.
 --
 -- Hours, not days: `timestamptz + interval '90 days'` counts calendar days in the session time zone,
--- and the app counts 90 x 24 h, so across a DST change a 90-day window would read as owed.
+-- and the app counts 90 x 24 h, so across a DST change a 90-day window would read as owed. And the app
+-- wrote the window from the end read back as a JS Date (milliseconds), while the column keeps microseconds.
 -- A window whose first free event row is gone has nothing to compare with; the join skips it
 -- (staging 2026-11-29: none). A window with no event id is skipped the same way.
 --
@@ -25,6 +26,6 @@ UPDATE organisations o
    SET analytics_free_until = o.analytics_free_until + interval '1440 hours'
   FROM events e
  WHERE e.id = o.first_free_event_id
-   AND o.analytics_free_until <> e.end_time + interval '2160 hours';
+   AND o.analytics_free_until <> date_trunc('milliseconds', e.end_time) + interval '2160 hours';
 
 COMMIT;

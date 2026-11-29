@@ -3425,9 +3425,9 @@
       "date": "2026-11-29"
     },
     "free-window-plus-sixty.itest.ts": {
-      "guards": "SCRUM-1269 (register D-015) against Postgres, the migration file as Prisma applies it, in an America/Toronto session: a 30-day window moves by exactly 60 days, a window whose event end moved (span -19 days) by exactly 60, a 90-day window across a DST change and an organisation with no window or with a gone first event are untouched; a second run moves only the moved event's row again.",
-      "mutation": "(M2422) both intervals written in days (60 days, 90 days); (M2423) the guard alone in days; (M2424) the <> 90-day guard deleted; (M2425) the window re-derived as end_time + 90 days.",
-      "observed": "M2422: fails on the 30-day row (an hour off across DST). M2423: fails on the 90-day row (moved). M2424: fails on the 90-day row (moved). M2425: fails on the moved event's row (end + 90, not + 41). Each restored from a copy; 1 of 1 green.",
+      "guards": "SCRUM-1269 (register D-015) against Postgres, the migration file as Prisma applies it, in an America/Toronto session, on fixed dates that cross the 2026-11-01 DST change: a 30-day window, a window whose event end moved later (span -19 days) and one whose end moved earlier (span 130) each move by exactly 60 days; a 90-day window, a 90-day window over an end with microseconds, an organisation with no window, a window with no event id and a window whose first event is gone are untouched; a second run moves only the row still off 90 days.",
+      "mutation": "(M2422) both intervals in days; (M2423) the guard alone in days; (M2424) the <> 90-day guard deleted; (M2425) the window re-derived as end + 2160 hours; (M2426) <> weakened to <; (M2427) date_trunc('milliseconds') dropped from the guard.",
+      "observed": "M2422: fails on the 30-day row (an hour off across DST). M2423 and M2424: fail on the 90-day row (moved). M2425: fails on the moved-later row (end + 90, not + 41). M2426: fails on the span-130 row (not moved). M2427: fails on the microsecond row (moved; also the RED before the guard truncated). Each restored from a copy; 1 of 1 green.",
       "date": "2026-11-29"
     }
   },
