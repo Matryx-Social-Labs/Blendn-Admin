@@ -10,9 +10,10 @@ import { test, expect, type Page } from "@playwright/test"
  * caught and the form works, but the browser still reports the violation, once
  * per page load. `instrumentation-client.ts` turns that probe off. /login's
  * reports were a second probe: it prefetches /apply, whose bundle carried Node
- * polyfills (util's is-generator-function) while that page imported `crypto`
- * (now lib/email-domain.ts). /apply itself is report-only WITH 'unsafe-eval',
- * so only this prefetch can show it. The listener is in place before any page
+ * polyfills (util's is-generator-function) because the page imported
+ * lib/org-invites, which imports `crypto`; it imports lib/email-domain now.
+ * /apply itself is report-only WITH 'unsafe-eval', so only the prefetch from
+ * /login can show it. The listener is in place before any page
  * script runs, so this fails on any blocked eval, from zod or anything else.
  *
  * No form is submitted: the sign-in budget belongs to sign-in.spec.ts.
@@ -36,6 +37,9 @@ async function violationsAfterLoad(page: Page) {
 
 test("/login files no CSP violation", async ({ page }) => {
   await watchViolations(page)
+  // The /apply prefetch is what once carried the probe here: wait for it, so a
+  // green run cannot mean "the prefetch never happened".
+  const prefetched = page.waitForRequest((r) => new URL(r.url()).pathname === "/apply")
   const response = await page.goto("/login")
 
   // The enforcing header, or this spec proves nothing.
@@ -43,6 +47,7 @@ test("/login files no CSP violation", async ({ page }) => {
   expect(response?.headers()["content-security-policy"]).not.toContain("'unsafe-eval'")
   await expect(page.locator("#email")).toBeVisible()
   await page.locator("#email").fill("someone@example.com")
+  await prefetched
 
   expect(await violationsAfterLoad(page)).toEqual([])
 })
@@ -56,6 +61,22 @@ test.describe("signed in", () => {
 
     expect(response?.headers()["content-security-policy"]).not.toContain("'unsafe-eval'")
     await page.locator(`input[name="title"]:visible`).fill("e2e csp check (never saved)")
+
+    expect(await violationsAfterLoad(page)).toEqual([])
+  })
+})
+
+test.describe("signed in as an admin", () => {
+  test.use({ storageState: "e2e/.auth/admin.json" })
+
+  // The claims table imports lib/claim-flags, which reached lib/org-invites'
+  // `crypto` one module down.
+  test("the claims queue files no CSP violation", async ({ page }) => {
+    await watchViolations(page)
+    const response = await page.goto("/dashboard/claims")
+
+    expect(response?.headers()["content-security-policy"]).not.toContain("'unsafe-eval'")
+    await expect(page.getByText("events@toit.in").first()).toBeVisible()
 
     expect(await violationsAfterLoad(page)).toEqual([])
   })
