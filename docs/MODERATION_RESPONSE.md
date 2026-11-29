@@ -22,6 +22,9 @@ Someone in danger now: emergency services first (112 in India, 911 in Canada).
 Staff alerts go to `STAFF_ALERT_SLACK_WEBHOOK_URL` and/or `STAFF_ALERT_EMAIL`.
 Pages (urgent reports and pulled sexual images) go to `STAFF_PAGE_WEBHOOK_URL`
 and/or `STAFF_PAGE_EMAIL`, or to the staff alert's channels when neither is set.
+The urgent report reasons are child safety, intimate image, under 18,
+impersonation and threat (`lib/report-reasons.ts`). A line the keyword list hid
+as a threat is a severe flag in the staff alert, not a page.
 Open the queues on the schedule in the on-call sheet as well.
 
 | Message | Do |

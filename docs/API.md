@@ -4788,8 +4788,8 @@ so an older app's free text keeps working and keeps its words.
 
 | Severity | Reasons |
 |---|---|
-| S1, urgent | `child_safety`, `intimate_image`, `under_18`, `impersonation` |
-| S1 | `threat`, `unsafe` |
+| S1, urgent | `child_safety`, `intimate_image`, `under_18`, `impersonation`, `threat` |
+| S1 | `unsafe` |
 | S2 | `harassment`, `hate_speech`, `pile_on`, `inappropriate_content`, `inappropriate_messages`, `inappropriate_photos`, `offensive`, `fake_profile`, `host_conduct`, `organiser_conduct`, `unsafe_venue` |
 | S3 | `spam`, `contact_details`, `misleading`, `misleading_listing`, `not_real`, `other` |
 
