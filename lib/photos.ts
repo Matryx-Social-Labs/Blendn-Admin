@@ -199,6 +199,7 @@ export async function moderateProfilePhoto(url: string, userId: string): Promise
       return
     }
     await recordPhotoCheck(url, userId, check.checked)
+    if (check.checked) await deleteIfRemoved(url, userId)
   } catch (error) {
     // Nothing above us: `after()` reports a rejection with a bare
     // console.error, which is not where this app's errors go. A photo that
@@ -269,6 +270,36 @@ async function withdraw(url: string, userId: string): Promise<void> {
       error: error instanceof Error ? error.message : String(error),
     })
   }
+}
+
+/**
+ * The owner's own delete of a profile photo (`DELETE /uploads/delete`), unless
+ * moderation still holds it (SCRUM-1393).
+ *
+ * Pulled: withdrawn, not deleted -- the copy is what the 180-day hold keeps,
+ * and this retries a withdrawal that failed at the pull. Not judged yet (an
+ * outage, or the check still running after the save): left where moderation
+ * reaches it, the public URL, and recorded unchecked so the sweeper judges it;
+ * the clean verdict deletes it (`deleteIfRemoved`). Withdrawing it instead
+ * would put it out of the sweeper's reach, which reads the public bucket only.
+ */
+export async function deleteOwnPhoto(url: string, key: string, userId: string): Promise<void> {
+  const check = await db.photo_checks.findUnique({ where: { url }, select: { checked: true, hidden: true } })
+  if (check?.hidden) return withdrawFromPublic(key)
+  if (!check?.checked) return recordPhotoCheck(url, userId, false)
+  await deleteFile(key)
+}
+
+/** A photo its owner deleted while it waited for this clean verdict goes now, like a replaced blur (SCRUM-520). */
+async function deleteIfRemoved(url: string, userId: string): Promise<void> {
+  const key = ownedPhotoKey(url, userId)
+  if (!key) return
+  const [profile, user] = await Promise.all([
+    db.profiles.findUnique({ where: { id: userId }, select: { photos: true, blur_photo: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { image: true } }),
+  ])
+  if (profile?.photos.includes(url) || profile?.blur_photo === url || user?.image === url) return
+  await deleteFile(key)
 }
 
 /**
