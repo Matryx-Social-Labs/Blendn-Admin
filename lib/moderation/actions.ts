@@ -153,6 +153,7 @@ async function abuseHiddenCount(userId: string, chatGroupId: string, since: Date
            SELECT 1 FROM moderation_flags k
             WHERE k.message_id = f.message_id
               AND k.source = 'auto_keyword'
+              AND k.auto_action = 'hidden'
               AND k.categories ? 'profanity'
               AND CASE WHEN jsonb_typeof(k.categories) = 'object'
                     THEN k.categories - 'profanity' - ${UNJUDGED_KEY}::text = '{}'::jsonb END

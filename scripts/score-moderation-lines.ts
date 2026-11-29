@@ -29,6 +29,7 @@ async function score(text: string, apiKey: string): Promise<{ model: string; fla
       })
       if (!response.ok) throw new Error(`status ${response.status}`)
       const data = await response.json()
+      if (!data.results?.[0]?.category_scores) throw new Error("status 200 without a result")
       return { model: data.model, ...data.results[0] }
     } catch (error) {
       // One retry, for a network error only.

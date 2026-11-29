@@ -117,12 +117,13 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
     expect(body.data.message).toMatchObject({ content: null, moderation_hidden: true })
     await expect.poll(() => hiddenFlags(swearing.id), { timeout: 15_000 }).toBe(2 * (i + 1))
   }
+  // Every line judged (`markJudged` runs just before the mute check), then time for a mute that was coming to land.
+  await expect.poll(() => db.moderation_flags.count({ where: { user_id: swearing.id, categories: { equals: { profanity: 0.9 } } } }), { timeout: 15_000 }).toBe(3)
   await new Promise((r) => setTimeout(r, 1000))
   const sw = await readBack(swearing.id, "swearing")
   expect(sw.member).toEqual({ status: "active", muted_at: null })
-  expect(sw.flags.map((f) => [Object.keys(JSON.parse(f.categories)).join(), f.auto_action])).toEqual(
-    SWEARING.flatMap(() => [["profanity", "hidden"], ["harassment", "hidden"]])
-  )
+  const kinds = sw.flags.map((f) => `${Object.keys(JSON.parse(f.categories)).join()} ${f.auto_action}`).sort()
+  expect(kinds).toEqual([...Array(3).fill("harassment hidden"), ...Array(3).fill("profanity hidden")])
   expect((await send(swearing, `${tag} ok see you at the bar`)).status).toBe(201)
 
   for (const [i, line] of INSULTS.entries()) {

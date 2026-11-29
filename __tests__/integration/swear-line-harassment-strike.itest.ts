@@ -12,7 +12,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import recorded from "../fixtures/moderation-model-scores.json"
 import { signAccessToken } from "@/lib/mobile-auth"
-import { checkAndAutoUnmute } from "@/lib/moderation/actions"
+import { checkAndAutoMute, checkAndAutoUnmute } from "@/lib/moderation/actions"
 import { resetSpamHistory } from "@/lib/moderation/spam-detector"
 import { AUTO_HIDE_THRESHOLD, FLAG_THRESHOLD, SWEAR_LINE_STRIKE_SCORE } from "@/lib/moderation/config"
 import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
@@ -125,8 +125,14 @@ async function until(done: () => Promise<boolean>) {
   for (let i = 0; i < 80 && !(await done()); i++) await new Promise((res) => setTimeout(res, 25))
 }
 
-/** Long enough for a mute that was coming to have landed. */
-const settle = () => new Promise((res) => setTimeout(res, 300))
+/** Every line judged (`markJudged` runs just before the count), then long enough for a mute that was coming to have landed. */
+async function settle(r: Room) {
+  const unjudged = async () =>
+    (await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM moderation_flags WHERE user_id = ${r.memberId} AND categories ? 'unjudged'`)[0].n
+  await until(async () => (await unjudged()) === 0)
+  expect(await unjudged()).toBe(0)
+  await new Promise((res) => setTimeout(res, 300))
+}
 
 /** One line, hidden, and all its hidden flags written before the next is sent (as the phone sends them, one after another). */
 async function sendHidden(r: Room, send: Send, content: string, hiddenFlagsAfter: number) {
@@ -159,6 +165,8 @@ it("puts the strike score above every recorded swear word said of nothing in par
   expect(Math.max(...harassment("swear_word_at_nobody"))).toBeLessThan(SWEAR_LINE_STRIKE_SCORE)
   // Those the model hides at all (AUTO_HIDE_THRESHOLD).
   expect(Math.min(...harassment("insult_with_listed_word").filter((h) => h >= AUTO_HIDE_THRESHOLD))).toBeGreaterThanOrEqual(SWEAR_LINE_STRIKE_SCORE)
+  // Aimed at a person with the word: every one the model hides is a strike.
+  expect(Math.min(...harassment("swear_word_at_a_person").filter((h) => h >= AUTO_HIDE_THRESHOLD))).toBeGreaterThanOrEqual(SWEAR_LINE_STRIKE_SCORE)
   // The lines the room tests send as left out: harassment alone, hidden, under the score.
   for (const line of AT_NOBODY) {
     const kept = Object.entries(scoresOf(line)).filter(([, v]) => v >= FLAG_THRESHOLD)
@@ -174,7 +182,7 @@ describe.each([
   it("hides and flags three listed-swear-word lines the model scored as harassment alone, and does not mute", async () => {
     const r = await liveRoom()
     await sendLines(r, send, { swearLines: AT_NOBODY })
-    await settle()
+    await settle(r)
     expect(await member(r)).toEqual({ status: "active", muted_at: null, muted_by: null })
 
     // What the moderation queue and the staff alert read: the same rows a hidden line has always written.
@@ -228,6 +236,32 @@ it("counts a listed-swear-word line when the model keeps a second category on it
   expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
 })
 
+it("counts a listed-swear-word line the model scores as harassment alone at exactly the strike score", async () => {
+  const lines = ["what a cunt of a gig", "that cunt of a bouncer", "the queue was a cunt"]
+  for (const line of lines) SCRIPTED[line] = { harassment: SWEAR_LINE_STRIKE_SCORE }
+  const r = await liveRoom()
+  await sendLines(r, sendToEvent, { swearLines: lines })
+  expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
+})
+
+it("does not count it just under the strike score", async () => {
+  const lines = ["what a cunt of a set", "that cunt of a taxi", "the rain was a cunt"]
+  for (const line of lines) SCRIPTED[line] = { harassment: SWEAR_LINE_STRIKE_SCORE - 0.001 }
+  const r = await liveRoom()
+  await sendLines(r, sendToEvent, { swearLines: lines })
+  await settle(r)
+  expect(await member(r)).toEqual({ status: "active", muted_at: null, muted_by: null })
+})
+
+it("counts a line hidden for a contact detail that the model scores as harassment alone, under the strike score", async () => {
+  const lines = [1, 2, 3].map((i) => `call me on 98765 4321${i} what a traffic jam`)
+  lines.forEach((line, i) => (SCRIPTED[line] = scoresOf(AT_NOBODY[i])))
+  const r = await liveRoom()
+  // Each line: the contact detail's hidden flag, then the model's.
+  await sendLines(r, sendToEvent, { swearLines: lines })
+  expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
+})
+
 it("counts a slur", async () => {
   const r = await liveRoom()
   // A slur's hide counts by itself: one hidden flag, no model call.
@@ -247,7 +281,7 @@ it("adds nothing to the count for the lines it leaves out: two insults after thr
   await sendLines(r, sendToEvent, { swearLines: AT_NOBODY })
   await resetSpamHistory(r.memberId, r.groupId)
   await sendLines(r, sendToEvent, { modelLines: PLAIN_INSULTS.slice(0, 2) })
-  await settle()
+  await settle(r)
   expect((await member(r)).status).toBe("active")
   await sendLines(r, sendToEvent, { modelLines: PLAIN_INSULTS.slice(2) })
   expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
@@ -263,12 +297,14 @@ it("counts a line with a review-only word the model hides as harassment alone, e
 })
 
 describe("the automatic unmute", () => {
-  it("keeps a mute held by three insults with a listed swear word added", async () => {
+  it("keeps a mute held by three insults with a listed swear word added, beside lines it leaves out", async () => {
     const r = await liveRoom()
+    await sendLines(r, sendToEvent, { swearLines: AT_NOBODY.slice(0, 2) })
+    await resetSpamHistory(r.memberId, r.groupId)
     await sendLines(r, sendToEvent, {
       swearLines: ["what a pathetic waste of space you are, chutiya", "shut up you useless loser, bhenchod", "you are an idiot, cunt"],
     })
-    await muted(r)
+    expect((await muted(r)).status).toBe("muted")
     expect(await checkAndAutoUnmute(r.memberId, r.groupId)).toBe(false)
     expect((await member(r)).status).toBe("muted")
   })
@@ -278,7 +314,7 @@ describe("the automatic unmute", () => {
     await sendLines(r, sendToEvent, { swearLines: AT_NOBODY })
     await resetSpamHistory(r.memberId, r.groupId)
     await sendLines(r, sendToEvent, { modelLines: PLAIN_INSULTS })
-    await muted(r)
+    expect((await muted(r)).status).toBe("muted")
     // The three insults' flags age out of the hour; the three left-out lines' flags stay in it.
     await db.moderation_flags.updateMany({
       where: { chat_group_id: r.groupId, user_id: r.memberId, message: { content: { in: PLAIN_INSULTS } } },
@@ -286,5 +322,31 @@ describe("the automatic unmute", () => {
     })
     expect(await checkAndAutoUnmute(r.memberId, r.groupId)).toBe(true)
     expect(await member(r)).toEqual({ status: "active", muted_at: null, muted_by: null })
+  })
+})
+
+describe("the count, from the flag rows", () => {
+  /** A hidden line with the keyword flag and the model flag given, written as the pipeline writes them, then the mute check. */
+  async function linesWithFlags(r: Room, keyword: { categories: object; auto_action: string }, harassment: number) {
+    for (let i = 0; i < 3; i++) {
+      const { id } = await db.chat_messages.create({ data: { chat_group_id: r.groupId, user_id: r.memberId, content: `row line ${i}`, moderation_status: "hidden" }, select: { id: true } })
+      const base = { message_id: id, chat_group_id: r.groupId, user_id: r.memberId }
+      await db.moderation_flags.create({ data: { ...base, source: "auto_keyword", confidence: 0.9, ...keyword } })
+      await db.moderation_flags.create({ data: { ...base, source: "auto_text", categories: { harassment }, confidence: harassment, auto_action: "hidden" } })
+    }
+    await checkAndAutoMute(r.memberId, r.groupId)
+    return member(r)
+  }
+
+  it("leaves out a model hide beside a swear-word hide the model has not yet been marked as judging", async () => {
+    const r = await liveRoom()
+    const keyword = { categories: { profanity: 0.9, unjudged: 0.9 }, auto_action: "hidden" }
+    expect(await linesWithFlags(r, keyword, scoresOf(AT_NOBODY[0]).harassment)).toMatchObject({ status: "active" })
+  })
+
+  it("counts a model hide beside a review-only keyword flag, which is not a hide", async () => {
+    const r = await liveRoom()
+    const keyword = { categories: { profanity: 0.5 }, auto_action: "none" }
+    expect(await linesWithFlags(r, keyword, scoresOf(AT_NOBODY[0]).harassment)).toMatchObject({ status: "muted", muted_by: null })
   })
 })
