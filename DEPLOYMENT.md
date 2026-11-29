@@ -127,7 +127,7 @@ a migration only adds: add the column or table, backfill, switch the code, and
 drop or rename the old shape in a later deploy, once no running build reads it.
 Rollback is therefore the previous build plus a forward-fix migration, never a
 hand-reverted schema. Take a manual dump before any promotion that carries a
-migration (the backups section, ops task 04).
+migration ([Backups and restore](#backups-and-restore)).
 
 `__tests__/migration-tx.test.ts` holds every migration after its
 `LAST_UNCHECKED` to this, and to locks that last as long as the table is big:
@@ -610,7 +610,8 @@ Do step 1, then the first of steps 2 to 6 that matches.
    if the fix has a higher version, else `MOBILE_MIN_APP_BUILD_IOS` / `_ANDROID` (the
    store build number). Older builds then get 426 "update required"; a build that sends
    no version or build header is never refused (`docs/API.md`, Update required).
-6. **Data lost.** Change nothing more and call the owner.
+6. **Data lost.** Change nothing more and call the owner. Recovery is
+   [Backups and restore](#backups-and-restore), below.
 
 **Comms.** The app cannot show a message without the API. In an S1, reply to
 store reviews that report it (App Store Connect, Ratings and Reviews;
@@ -819,3 +820,139 @@ its own; if it does not within three intervals, or the loop has no error line at
 all (a dead timer), redeploy the running deployment (`railway redeploy`): the
 loops start again with the process. A loop that stalls again after a redeploy is
 a code defect: a Jira ticket, label `incident`.
+
+## Backups and restore
+
+Railway's scheduled backups and Point-in-Time Recovery (PITR) are settings on
+the Postgres service, per environment. They change in the console without a
+commit, so the console is the authority on what runs, how often and how long it
+is kept, not this file (SCRUM-1190). Beside them is the hand dump below, kept
+outside Railway. `pg_restore` never targets the live database: a copy is
+restored beside it and the web service is pointed at the copy. The one
+exception is Railway's in-place volume restore, which only the owner orders.
+
+**What a restore can start from.** The newest copy older than the damage: a
+PITR point or a scheduled backup (the Postgres service's Backups tab lists
+them), or a hand dump.
+- **PITR**: Railway restores to the chosen time into a new Postgres service
+  alongside; the live one is untouched. Run the count check on the new service,
+  then [put it in service](#put-a-restored-copy-in-service).
+- **A scheduled volume backup**: Railway restores it only in place, mounting the
+  backup instead of the live volume (the old volume is kept, unmounted). It
+  brings back the whole server, roles included, and replaces the live database:
+  the owner's call, only when the live data is already lost, and after a dump of
+  it if it still answers.
+- **A hand dump**: below. It is kept outside the repo and outside Railway, mode
+  600, excluded from Time Machine, and deleted by exact path when its
+  keep-until date passes. A dump holds password hashes, refresh and push tokens
+  and personal data: treat it as credentials.
+
+**How much is lost (RPO)** is the age of the newest restorable copy: the newest
+dump; the schedule interval where scheduled backups run; where PITR is enabled,
+the gap between the damage and the newest point before it that the console
+offers.
+
+**How long it takes (RTO).** `pg_restore` of a 4.5 MB dump of the 132 MB staging
+database into an empty Postgres took 6 s, measured 2026-11-29 (server up 3 s,
+restore 3 s, count check under 1 s); it grows with the data. **End to end** it
+is the restore plus pointing the web service at the copy, which is one redeploy;
+the redeploy's time, measured by the rollback drill, goes here (SCRUM-1405).
+
+#### Take a dump
+
+**Take a manual dump right before any promotion that carries a migration**, and
+before every production promotion. Take it before the promotion starts, never
+during: the dump holds a lock that a migration waits behind.
+
+Bash or zsh, from the repo root of a clone linked with the Railway CLI
+(Operating production, First steps). Set `DB_ENV` (`staging` or `production`)
+first. The connection details go from the CLI into a mode-600 file and never
+reach the screen or a command line.
+`pg_dump`, `pg_restore` and `psql` come from Homebrew's libpq, which is not on
+`PATH` by default; `pg_dump`'s major must be the server's or newer.
+
+```bash
+DB_ENV=staging
+export PATH="/opt/homebrew/opt/libpq/bin:$PATH"
+T=$(mktemp -d); export PGSERVICEFILE="$T/pg_service.conf"
+pgsvc() { railway variables --json -s "$2" -e "$DB_ENV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const u=new URL(JSON.parse(s).DATABASE_PUBLIC_URL);process.stdout.write(`[${process.argv[1]}]\nhost=${u.hostname}\nport=${u.port}\nuser=${decodeURIComponent(u.username)}\npassword=${decodeURIComponent(u.password)}\ndbname=${u.pathname.slice(1)}\nsslmode=require\nconnect_timeout=10\n`)})' "$1" | (umask 077; cat >> "$PGSERVICEFILE"); }
+pgsvc src Postgres
+src() { PGSERVICE=src PGOPTIONS=-cdefault_transaction_read_only=on "$@"; }
+COUNTS="SELECT concat_ws(' ', (SELECT count(*) FROM \"User\"), (SELECT count(*) FROM events), (SELECT count(*) FROM chat_messages), (SELECT count(*) FROM private_messages), (SELECT count(*) FROM _prisma_migrations), (SELECT count(*) FROM pg_tables WHERE schemaname = 'public'))"
+mkdir -p -m 700 ~/.blendn-qa; F=~/.blendn-qa/$DB_ENV-backup-$(date -u +%F).dump
+(umask 077; : > "$F"); tmutil addexclusion "$F"
+pg_dump --version; src psql -X -At -c 'SHOW server_version'
+src psql -X -At -c "$COUNTS"
+src pg_dump --format=custom -f "$F"
+src psql -X -At -c "$COUNTS"
+```
+
+Note the server's version and both count lines. `src` makes the `psql` sessions
+read-only (a guard against slips, not a security control; `pg_dump` reads in a
+read-only transaction of its own). The dump is one snapshot taken between the
+two count lines, so they bracket it; on a quiet database they are equal.
+
+Check it: `shasum -a 256 "$F" | cut -c1-16` (record it with `ls -l "$F"`), and
+`pg_restore --list "$F" | grep -c ' TABLE DATA public '`, which today equals
+the sixth number (tables in `public`, one data entry each). A difference means
+look, not necessarily bad: a partitioned table has no data entry of its own.
+
+#### Prove it restores
+
+Into a throwaway local Postgres of **the source's major, and its minor or
+newer**: a dump of 17.12 fails in 17.11 (`ALTER COLUMN … SET (pg_attver=…)`),
+and the `postgres:17` tag on a machine can be stale, so pin the tag to the
+`SHOW server_version` above. Never restore into a shared test database. The
+server restarts once after it first starts, hence the second wait.
+
+```bash
+docker run -d --name restore-check -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55472:5432 postgres:17.12
+docker exec restore-check postgres --version
+scratch() { env -u PGSERVICEFILE -u PGSERVICE -u PGOPTIONS PGHOST=127.0.0.1 PGPORT=55472 PGUSER=postgres "$@"; }
+until scratch pg_isready -q; do sleep 1; done; sleep 3; until scratch pg_isready -q; do sleep 1; done
+scratch createdb restored
+scratch pg_restore -d restored --single-transaction --no-owner --no-privileges --exit-on-error "$F"; echo "pg_restore exit $?"
+scratch psql -X -At -d restored -c "$COUNTS"
+docker rm -fv restore-check
+```
+
+Exit 0, and counts within the two lines read at dump time, mean the dump is
+whole and loads: `--exit-on-error` stops on any table, trigger, constraint or
+index that does not come back. It does not check roles and grants (a
+per-database dump has no roles, and `--no-privileges` skips grants; step 3
+below restores them), row contents, or the tables it does not count.
+`docker rm -fv` removes the container and its data. When the copy is not going
+into service, remove the service file: `rm -rf "$T"; unset PGSERVICEFILE`.
+
+#### Put a restored copy in service
+
+The owner's call, for production always. Everything written to the old
+database after the copy's point is not in the copy: the owner decides whether
+the web service is taken down while this runs.
+1. In the same environment, add a new Postgres service, or take the one PITR
+   made. Its major is the source's and its minor the source's or newer
+   (`SHOW server_version`). Leave the old service as it is.
+2. A dump goes in with the new service as `new`, never `src`. With the shell
+   from *Take a dump* still open (else run its lines up to `COUNTS=` again
+   and set `F` to the dump's path):
+   `pgsvc new <new service name>`, then
+   `PGSERVICE=new psql -X -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"`
+   must print 0 (an empty database, not the live one), then
+   `PGSERVICE=new pg_restore -d service=new --single-transaction --no-owner --no-privileges --exit-on-error "$F"`,
+   the count check (`PGSERVICE=new psql -X -At -c "$COUNTS"`), and
+   `PGSERVICE=new psql -X -c 'ANALYZE'` (a dump carries no planner statistics).
+3. Where the web service connects as `blendn_app` (`MIGRATE_DATABASE_URL` is
+   set), the new server has no such role. Create it with its rights, as the
+   owner role `MIGRATE_DATABASE_URL` will use (the migration is safe to run
+   again): `PGSERVICE=new psql -X -v ON_ERROR_STOP=1 -f prisma/migrations/20261126190000_blendn_app_role/migration.sql`.
+   The owner sets its password with `PGSERVICE=new psql -X`, then
+   `\password blendn_app`, which keeps it off every command line and log.
+4. On Blendn-Admin, Variables: `DATABASE_URL` becomes `blendn_app`'s URL on the
+   new service (where it was the owner's, the new service's own URL), and
+   `MIGRATE_DATABASE_URL` the new service's owner URL. Saving redeploys; the
+   pre-deploy `prisma migrate deploy` applies any migration the copy lacks (a
+   dump taken before a promotion lacks that promotion's): read the deploy log
+   for it. Then Operating production step 1's checks, and the copy's counts and
+   times on the incident ticket.
+5. `rm -rf "$T"; unset PGSERVICEFILE`. The old Postgres service stays until the
+   owner removes it.
