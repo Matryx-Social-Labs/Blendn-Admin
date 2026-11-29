@@ -36,7 +36,6 @@ const orgs: string[] = []
 let host = ""
 let sponsorUser = ""
 let eventId = ""
-let sponsorId = ""
 
 async function org(label: string, member: string, maySponsor = false) {
   const o = await db.organisations.create({ data: { kind: "company", display_name: testId(label), status: "verified", may_sponsor: maySponsor } })
@@ -64,8 +63,7 @@ beforeAll(async () => {
   await db.events.update({ where: { id: eventId }, data: { organizer_org_id: hostOrg } })
 
   const brand = await db.sponsors.create({ data: { name: testId("snsr-brand"), name_key: testId("snsrbrand"), org_id: sponsorOrg }, select: { id: true } })
-  sponsorId = brand.id
-  await db.event_sponsors.create({ data: { event_id: eventId, sponsor_id: sponsorId, status: "approved", created_by: host } })
+  await db.event_sponsors.create({ data: { event_id: eventId, sponsor_id: brand.id, status: "approved", created_by: host } })
 
   const group = await db.chat_groups.create({ data: { event_id: eventId, name: "Room" }, select: { id: true } })
   await db.chat_group_members.create({ data: { chat_group_id: group.id, user_id: guest, anonymous_name: PSEUDONYM } })
@@ -75,7 +73,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.audit_logs.deleteMany({ where: { user_id: { in: users } } })
   await cleanup(users, events)
-  await db.sponsors.deleteMany({ where: { id: sponsorId } })
+  await db.sponsors.deleteMany({ where: { org_id: { in: orgs } } })
   await db.organisation_members.deleteMany({ where: { org_id: { in: orgs } } })
   await db.organisations.deleteMany({ where: { id: { in: orgs } } })
   await closeDb()
