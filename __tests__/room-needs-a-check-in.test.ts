@@ -25,7 +25,7 @@ const read = (...p: string[]) => readFileSync(join(__dirname, "..", ...p), "utf8
 
 const NOW = new Date("2026-11-28T09:00:00Z")
 const EVENT = {
-  status: "published",
+  status: "published" as const,
   deleted_at: null,
   kind: "event" as const,
   start_time: new Date("2026-11-28T08:30:00Z"),

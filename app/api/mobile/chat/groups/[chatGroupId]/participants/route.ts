@@ -75,8 +75,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     // The roster is part of reading the room; same rule (SCRUM-205), every kind (F8).
     // An event's room asks for a check-in or a host (D-064). Only asked of a member.
-    const admitted = membership ? await admittedTo(authUser.userId, chatGroup) : false
-    const denial = roomReadDenialFor(chatGroup, membership && { ...membership, admitted }, authUser.userId)
+    const mayEnter = membership ? await admittedTo(authUser.userId, chatGroup) : false
+    const denial = roomReadDenialFor(chatGroup, membership && { ...membership, admitted: mayEnter }, authUser.userId)
     if (denial === "hidden") return notFoundResponse("Chat group not found")
     if (denial === "not_member") return errorResponse("You are not a member of this chat group", 403)
     if (denial === "banned") return errorResponse(bannedRefusal(membership!), 403, ErrorCode.USER_BANNED)

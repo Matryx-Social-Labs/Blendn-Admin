@@ -284,7 +284,8 @@ export interface ServerToClientEvents {
   "chat:memberLeft": (data: { chatGroupId: string; userId: string }) => void
 
   // System events
-  error: (data: { message: string; code?: string }) => void
+  // `reasonCode` beside `FORBIDDEN` when the refusal has a remedy: CHECK_IN_REQUIRED on `join:chat` (D-064).
+  error: (data: { message: string; code?: string; reasonCode?: string }) => void
   connected: (data: { userId: string }) => void
 
   /**
