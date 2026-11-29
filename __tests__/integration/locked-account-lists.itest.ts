@@ -24,6 +24,7 @@ import { acceptableInviteCrewIds } from "@/lib/crews/views"
 import { friendOffersFor } from "@/lib/friend-offer"
 import { inviteTokenFor } from "@/lib/friends"
 import { livePostsWhere } from "@/lib/lobby"
+import { lobbyNewCounts } from "@/lib/lobby-news"
 import { decorateNotifications } from "@/lib/notification-display"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { ratablePeers } from "@/lib/trust"
@@ -212,6 +213,26 @@ describe("lists show a stamped account as they show an erased one", () => {
     for (const id of [fromMinor, toMinor]) expect(mentions(after, id)).toBe(false)
   })
 
+  it("the Lobby's \"N new\" on Going", async () => {
+    const c = await cast("ll-news")
+    const host = await makeUser(testId("ll-news-host"), "organizer")
+    world.users.push(host)
+    const { eventId } = await liveEvent(host)
+    // Doors tomorrow: the Lobby is open, so its new posts are news.
+    const start = new Date(Date.now() + 24 * 3600_000)
+    const end = new Date(start.getTime() + 3 * 3600_000)
+    await db.events.update({ where: { id: eventId }, data: { start_time: start, end_time: end } })
+    await db.event_occurrences.updateMany({ where: { event_id: eventId }, data: { start_time: start, end_time: end } })
+    const event = await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { id: true, start_time: true, end_time: true, ticketing_mode: true } })
+    for (const author of [c.adult, c.minor]) {
+      await db.board_posts.create({ data: { event_id: eventId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
+    }
+    const news = async () => (await lobbyNewCounts(c.viewer.id, [event])).get(eventId)
+    expect(await news()).toBe(2)
+    await stamp(c.minor)
+    expect(await news()).toBe(1)
+  })
+
   it("a crew's members, and an invite from inside a crew", async () => {
     const c = await cast("ll-crew")
     const { crewId } = await crewOf(c.viewer, [c.adult, c.minor])
@@ -227,6 +248,11 @@ describe("lists show a stamped account as they show an erased one", () => {
 
     expect(await members()).toBe(2)
     expect([...(await acceptableInviteCrewIds(invitee.id, [crewId]))]).toEqual([])
+    // The accept agrees with the list: no crew, as for a crew nobody has.
+    const [joined, nowhere] = [await api.join(invitee, crewId), await api.join(invitee, randomUUID())]
+    expect(joined.status).toBe(404)
+    expect(joined).toEqual(nowhere)
+    expect(await db.crew_members.count({ where: { crew_id: crewId, user_id: invitee.id } })).toBe(0)
   })
 
   it("the waves waiting in a room", async () => {

@@ -29,6 +29,10 @@ export async function lobbyNewCounts(viewerId: string, events: readonly NewsEven
      WHERE p.event_id = ANY(${open.map((e) => e.id)}::uuid[])
        AND p.deleted_at IS NULL
        AND p.author_id <> ${viewerId}
+       -- An author who can be reached, as livePostsWhere asks (REACHABLE): not deleted, suspended or locked.
+       AND EXISTS (
+         SELECT 1 FROM "User" u LEFT JOIN profiles pr ON pr.id = u.id
+          WHERE u.id = p.author_id AND u."deletedAt" IS NULL AND u.suspended_at IS NULL AND pr.under_18_since IS NULL)
        ${hidden.length ? Prisma.sql`AND NOT (p.author_id = ANY(${hidden}::text[]))` : Prisma.empty}
        AND (s.seen_at IS NULL OR date_trunc('milliseconds', p.created_at) > s.seen_at)
        AND NOT (p.event_id = ANY(${noTickets}::uuid[]) AND p.sub_kind IS NOT DISTINCT FROM 'ticket')

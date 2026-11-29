@@ -4405,8 +4405,9 @@ Five consequences worth knowing about:
   It is in no list that shows a person: `GET /friends` (and its `count`),
   `GET /friends/requests` both ways, `GET /message-requests` (and its
   `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
-  request rows (`open: false`), the Lobby's posts and `GET /board/requests`,
-  a crew's members and the invites it sends, the waves waiting in a room, the
+  request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
+  and `GET /board/requests`, a crew's members and the invites it sends (whose
+  accept is the 404 of a crew that does not exist), the waves waiting in a room, the
   add-friend offer on a match and the people to rate after one. `GET
   /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
   their own 404. A send into a conversation that already exists with it is
