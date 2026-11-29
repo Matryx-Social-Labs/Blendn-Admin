@@ -539,8 +539,8 @@ export const PresignedUrlRequestSchema = z
     folder: z.enum(["profile", "chat"]).default("profile").openapi({
       description: "Event media is uploaded from the dashboard (`POST /api/uploads/presigned-url`), never from the app.",
     }),
-    size: z.number().int().min(1).optional().openapi({
-      description: "Byte length of the file you will PUT. Signed into the URL as `content-length` (PUT exactly this many bytes); above the folder's ceiling is 400.",
+    size: z.number().int().min(1).openapi({
+      description: "Required, whatever the app version (SCRUM-1242). Byte length of the file you will PUT. Signed into the URL as `content-length` (PUT exactly this many bytes); missing or above the folder's ceiling is 400.",
     }),
   })
   .openapi("PresignedUrlRequest")
