@@ -2,7 +2,8 @@ process.env.NEXTAUTH_SECRET = "socket-guards-test-secret-of-32-characters"
 const mockDb = {
   chat_group_members: { findUnique: jest.fn() },
   private_conversations: { findUnique: jest.fn() },
-  // Typing leaves out the typist's block counterparties (SCRUM-338).
+  // Typing leaves out the typist's blocks (SCRUM-338), closed pairs and reporters (`keptApartFrom`, SCRUM-1476): one statement.
+  $queryRaw: jest.fn().mockResolvedValue([]),
   blocked_users: { findMany: jest.fn().mockResolvedValue([]) },
   profiles: { findUnique: jest.fn() },
   // `emitPrivateRead` persists before it relays: the receipt used to be a live
@@ -291,17 +292,18 @@ describe("emitChatTyping", () => {
     expect(typingSocketEmit).not.toHaveBeenCalled()
   })
 
-  it("leaves out everyone the typist blocked or was blocked by (SCRUM-338)", async () => {
+  it("leaves out everyone the typist blocked or was blocked by (SCRUM-338), a closed pair and whoever reported them (SCRUM-1476)", async () => {
     mockDb.chat_group_members.findUnique.mockResolvedValue(member("Hidden Dune", "active"))
-    mockDb.blocked_users.findMany.mockResolvedValueOnce([
-      { blocker_id: USER, blocked_id: "they_were_blocked" },
-      { blocker_id: "they_blocked_me", blocked_id: USER },
-    ])
+    mockDb.$queryRaw.mockResolvedValueOnce(["they_were_blocked", "they_blocked_me", "unmatched", "reported_me"].map((id) => ({ id })))
     const { socket, except, roomEmit } = makeSocket()
 
     await emitChatTyping(socket, CHAT_ID, true)
 
-    expect(except).toHaveBeenCalledWith(["user:they_were_blocked", "user:they_blocked_me"])
+    // Whoever reported the typist, never whom the typist reported: a report is one direction.
+    const asked = JSON.stringify(mockDb.$queryRaw.mock.calls.at(-1))
+    expect(asked).toContain("WHERE reported_id")
+    expect(asked).not.toContain("WHERE reporter_id")
+    expect(except).toHaveBeenCalledWith(["user:they_were_blocked", "user:they_blocked_me", "user:unmatched", "user:reported_me"])
     expect(roomEmit).toHaveBeenCalledTimes(1)
   })
 
@@ -310,7 +312,7 @@ describe("emitChatTyping", () => {
     // escape the listener (it would take the process down) nor fall back to
     // broadcasting to everyone, blocked people included.
     mockDb.chat_group_members.findUnique.mockResolvedValue(member("Hidden Dune", "active"))
-    mockDb.blocked_users.findMany.mockRejectedValueOnce(new Error("connection terminated"))
+    mockDb.$queryRaw.mockRejectedValueOnce(new Error("connection terminated"))
     const { socket, roomEmit } = makeSocket()
 
     await expect(emitChatTyping(socket, CHAT_ID, true)).resolves.toBeUndefined()

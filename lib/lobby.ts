@@ -4,11 +4,11 @@ import type { Prisma, board_post_kind, board_post_sub_kind } from "@prisma/clien
 import { lobbyHidesTickets, OFFER_ANSWERS } from "./board"
 import { boardPseudonyms, visibleBoardRequests } from "./board-access"
 import { broadcastAuthorName, broadcastAuthorSelect } from "./broadcast-author"
-import { blockCounterparties } from "./conversations"
+import { keptApartFrom } from "./conversations"
 import { db } from "./db"
 import { ticketingOn } from "./env"
 import { photoFor } from "./lobby-photo"
-import { notStrangersTo, REACHABLE, strangersApartBetween } from "./room-people"
+import { REACHABLE, strangersApartBetween } from "./room-people"
 
 /**
  * The Lobby's reads (SCRUM-1026): what the screens need from one event's
@@ -35,16 +35,8 @@ export function hidesTickets(event: { ticketing_mode: string }): boolean {
 }
 
 /**
- * Who is not in this person's Lobby: anybody blocked either way, and their
- * friends (the owner's rule: a friend must never meet a friend as a pseudonym).
- */
-export async function hiddenAuthorsFor(viewerId: string): Promise<string[]> {
-  const [blocked, friends] = await Promise.all([blockCounterparties(viewerId), notStrangersTo(viewerId)])
-  return [...blocked, ...friends]
-}
-
-/**
- * This event's live posts as this viewer may see them. `not` on a nullable
+ * This event's live posts as this viewer may see them: `hidden` is the room's
+ * list (`hiddenInRooms`: blocks, closed pairs, the reported, friends). `not` on a nullable
  * column excludes NULL, so a spare-ticket filter is written as the explicit OR.
  */
 export function livePostsWhere(event: { id: string; ticketing_mode: string }, hidden: readonly string[]): Prisma.board_postsWhereInput {
@@ -239,8 +231,9 @@ export async function joinedThrough(event: LobbyEvent, viewerId: string, hidden:
  * Who hears "Someone offers what you're looking for" for this new offer: the
  * authors of this event's live posts looking for what it offers, with the
  * switch on, and never anybody kept apart from the offerer (a block either
- * way, a closed conversation, or a friendship: the Lobby hides those posts
- * from each other, so a push about one would be the same disclosure).
+ * way, a closed conversation, a friendship, or a report of the offerer: the
+ * Lobby hides those posts from them, so a push about one would be the same
+ * disclosure).
  */
 export const MATCH_PUSH_MAX = 200
 
@@ -265,8 +258,8 @@ export async function matchRecipients(offer: {
     take: MATCH_PUSH_MAX,
   })
   const ids = seekers.map((s) => s.author_id)
-  const apart = await strangersApartBetween([offer.author_id], ids)
-  return ids.filter((id) => !apart.has(`${offer.author_id}|${id}`))
+  const [apart, reporters] = await Promise.all([strangersApartBetween([offer.author_id], ids), keptApartFrom(offer.author_id)])
+  return ids.filter((id) => !apart.has(`${offer.author_id}|${id}`) && !reporters.includes(id))
 }
 
 /** The three switches, as the API names them. No row is all off. */

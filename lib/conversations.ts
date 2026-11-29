@@ -1,5 +1,7 @@
 // Relative, not "@/lib/db" — see lib/live-snapshot.ts for why. Enforced by
 // __tests__/server-import-boundary.test.ts.
+import { Prisma } from "@prisma/client"
+
 import { db } from "./db"
 
 /**
@@ -188,19 +190,39 @@ export async function blockCounterpartiesMany(userIds: readonly string[]): Promi
 }
 
 /**
- * Who this person must not share a room with, for the room's delivery, its
- * history, its typing and its roster: everybody in a block with them, in every
- * kind of room — and in a board post's room, everybody they closed a
- * conversation with too (step 10 review H2). An unmatch is permanent, and a
- * car of three is no place to undo it; the post's seating keeps such a pair
- * apart (`seatBoardRoom`), this keeps an unmatch made after seating from
- * putting them back in front of each other. A crew's and a Blend's rooms keep
- * closed pairs out at their doors.
+ * Whose lines, typing and Lobby posts `viewerId` never sees, in every kind of
+ * room (SCRUM-1476): everybody in a block with them either way, everybody they
+ * closed a conversation with (an unmatch is permanent, whoever made it), and
+ * everybody they reported (any status, so a closed report does not bring the
+ * person back and tell the reporter the outcome). `hiddenInRooms` without the
+ * friends: a friend under a pseudonym in chat is deliberate. For the history,
+ * the rooms list and the Lobby's asks; a crew's and a Blend's doors keep
+ * closed pairs out already, so there it is blocks and reports.
  */
-export async function keptApartIn(userId: string, roomKind: string): Promise<string[]> {
-  if (roomKind !== "board_post") return blockCounterparties(userId)
-  const [blocked, closed] = await Promise.all([blockCounterparties(userId), closedPairKeys(userId)])
-  return [...new Set([...blocked, ...closed])]
+export function keptApartIn(viewerId: string): Promise<string[]> {
+  return apartFrom(viewerId, Prisma.sql`SELECT reported_id FROM user_reports WHERE reporter_id = ${viewerId}`)
+}
+
+/**
+ * `keptApartIn` turned round, for what one person sends into a room (a line,
+ * typing, a departure): the people who must not receive it. The same blocks
+ * and closed pairs, and whoever reported THEM: a report is one direction, so
+ * the reported person still hears the reporter. One indexed statement per
+ * send, however many are in the room.
+ */
+export function keptApartFrom(authorId: string): Promise<string[]> {
+  return apartFrom(authorId, Prisma.sql`SELECT reporter_id FROM user_reports WHERE reported_id = ${authorId}`)
+}
+
+/** Both lists in one statement: blocks either way, closed pairs, and the report side given. */
+async function apartFrom(userId: string, reports: Prisma.Sql): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT blocked_id AS id FROM blocked_users WHERE blocker_id = ${userId}
+    UNION SELECT blocker_id FROM blocked_users WHERE blocked_id = ${userId}
+    UNION SELECT CASE WHEN user1_id = ${userId} THEN user2_id ELSE user1_id END FROM private_conversations
+      WHERE closed_at IS NOT NULL AND (user1_id = ${userId} OR user2_id = ${userId})
+    UNION ${reports}`
+  return rows.map((r) => r.id)
 }
 
 /** The other user in every closed pair involving this user. */

@@ -8,7 +8,7 @@ import { startSponsoredScheduler } from "./sponsored-scheduler"
 import { displayNameInConversation, firstName, isPseudonymous } from "./conversation-identity"
 import { viewersHiddenFromMany } from "./room-people"
 import { idInConversation } from "./conversation-handle"
-import { keptApartIn } from "./conversations"
+import { keptApartFrom } from "./conversations"
 import { canJoinChat, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
 import { liveInVenueDay } from "./chat-window"
 import { authenticateDashboardSocket, eventOpsView, opsRoom, type OpsView } from "./socket-ops-auth"
@@ -669,8 +669,8 @@ export async function emitChatTyping(
     // A block hides the typist from whoever they blocked or were blocked by —
     // the same people `emitChatMessage` leaves out. Typing went to the whole
     // room, so a blocker watched the person they blocked type (SCRUM-338).
-    // A board post's room hides a closed conversation's pair too (`keptApartIn`).
-    const hidden = await keptApartIn(socket.data.userId, membership.chat_group.kind)
+    // And from a closed pair, and from whoever reported the typist (`keptApartFrom`).
+    const hidden = await keptApartFrom(socket.data.userId)
     // A crew's room calls its members by first name, a Blend's by tonight's
     // pseudonym (`namesInRoom`); an event's by the pseudonym on the row.
     const userName =

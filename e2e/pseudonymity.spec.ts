@@ -210,22 +210,43 @@ test.describe("a room never carries another attendee's real name", () => {
       where: { id: { in: group!.members.map((m) => m.user_id) } },
       select: { id: true, name: true, email: true },
     })
-    const [viewer, ...others] = members
+    /*
+     * The controls: another member's words and handle must be in what the viewer
+     * reads. A room's history leaves out anybody in a block with the viewer, a
+     * closed pair and anybody they reported (SCRUM-1476), so the words are a
+     * line by somebody else, of the first member with such a line to read.
+     */
+    const keptApartFrom = async (viewerId: string) => {
+      const [blocks, closed, reported] = await Promise.all([
+        db.blocked_users.findMany({ where: { OR: [{ blocker_id: viewerId }, { blocked_id: viewerId }] }, select: { blocker_id: true, blocked_id: true } }),
+        db.private_conversations.findMany({ where: { closed_at: { not: null }, OR: [{ user1_id: viewerId }, { user2_id: viewerId }] }, select: { user1_id: true, user2_id: true } }),
+        db.user_reports.findMany({ where: { reporter_id: viewerId }, select: { reported_id: true } }),
+      ])
+      return new Set([...blocks.flatMap((b) => [b.blocker_id, b.blocked_id]), ...closed.flatMap((c) => [c.user1_id, c.user2_id]), ...reported.map((r) => r.reported_id)])
+    }
+    let pick: { viewer: (typeof members)[number]; theirs: { content: string } } | null = null
+    for (const candidate of members) {
+      const apart = await keptApartFrom(candidate.id)
+      const line = await db.chat_messages.findFirst({
+        where: {
+          chat_group_id: group!.id,
+          user_id: { in: members.filter((p) => p.id !== candidate.id && !apart.has(p.id)).map((p) => p.id) },
+          deleted_at: null,
+          // A bare `not` would drop every NULL status, which is what the seed writes.
+          OR: [{ moderation_status: null }, { moderation_status: { not: "hidden" } }],
+        },
+        select: { content: true },
+      })
+      if (line) {
+        pick = { viewer: candidate, theirs: line }
+        break
+      }
+    }
+    expect(pick, "the room must hold a message from someone other than the viewer that the viewer may read").not.toBeNull()
+    const { viewer, theirs } = pick!
+    const others = members.filter((p) => p.id !== viewer.id)
     const named = others.filter((p) => p.name && p.name.trim().length > 2)
     expect(named.length, "need at least one other named member").toBeGreaterThan(0)
-
-    // The controls: another member's words and handle must be in what the viewer reads.
-    const theirs = await db.chat_messages.findFirst({
-      where: {
-        chat_group_id: group!.id,
-        user_id: { in: others.map((p) => p.id) },
-        deleted_at: null,
-        // A bare `not` would drop every NULL status, which is what the seed writes.
-        OR: [{ moderation_status: null }, { moderation_status: { not: "hidden" } }],
-      },
-      select: { content: true },
-    })
-    expect(theirs, "the room must hold a message from someone other than the viewer").not.toBeNull()
     const handles = group!.members.filter((m) => m.user_id !== viewer.id).flatMap((m) => (m.anonymous_name ? [m.anonymous_name] : []))
 
     const ctx = await playwrightRequest.newContext({
@@ -234,7 +255,7 @@ test.describe("a room never carries another attendee's real name", () => {
     })
     const leaked: string[] = []
     for (const [url, control] of [
-      [`/api/mobile/chat/groups/${group!.id}/messages`, theirs!.content],
+      [`/api/mobile/chat/groups/${group!.id}/messages`, theirs.content],
       [`/api/mobile/chat/groups/${group!.id}/participants`, handles],
     ] as const) {
       const res = await ctx.get(url)

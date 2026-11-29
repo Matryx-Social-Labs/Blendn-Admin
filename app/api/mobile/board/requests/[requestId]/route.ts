@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import { boardPseudonyms, isLiveRequest, liveRequest, seatBoardRoom } from "@/lib/board-access"
 import {
-  blockCounterparties,
+  keptApartIn,
   openConversation,
   ConversationClosedError,
 } from "@/lib/conversations"
@@ -203,7 +203,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
      * afterwards opens a brand new channel to them, which is the block failing
      * at the one moment it is being tested.
      */
-    const blocked = await blockCounterparties(user.userId)
+    // …or since a closed pair or a report of the asker: the asks list no longer shows it (`keptApartIn`).
+    const blocked = await keptApartIn(user.userId)
     // Answered as a closed or linked pair is: as for an ask the author was never shown.
     if (blocked.includes(boardRequest.from_user_id)) return hideAsk(requestId)
 
