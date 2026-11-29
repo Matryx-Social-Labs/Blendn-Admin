@@ -112,7 +112,8 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
           averageRating: stars.averageRating,
           ratingCount: stars.ratingCount,
           met,
-          moodMessages: typeof mood.total === "number" ? mood.total : 0,
+          // No mood line under the floor (D-066): the panel it points to reads no mood either.
+          moodMessages: mood.moodRead && typeof mood.total === "number" ? mood.total : 0,
           overviewUrl: `${base}/dashboard/events/${event.id}`,
           nextUrl,
           unsubscribeUrl: unsubscribe,

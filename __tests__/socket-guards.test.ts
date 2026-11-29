@@ -237,6 +237,7 @@ describe("joinEventOps (the Live tab's join)", () => {
       checkedOutTotal: 6, unconfirmed: 0, capacity: 80, fillPct: 38, overCapacity: false, checkInRate10m: 4, medianRate10m: 4,
       messagesPerMinute: 2, activeChatters30m: 12, openFlags: 0, social: null, topics: [], alerts: [],
       sentiment: { positive: 25, neutral: 9, negative: { min: 23, max: 27 } },
+      moodRead: true,
       categories: [{ category: "crowding", count: 7, suppressed: false }, { category: "entry_queue", count: null, suppressed: true }],
     }
     mockReadLiveSnapshot.mockResolvedValue({ snapshot, negatives: 19 })

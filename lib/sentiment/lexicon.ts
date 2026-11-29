@@ -107,6 +107,15 @@ const ROMANISED_INDIC_WORD =
 const readsAsEnglish = (text: string) =>
   ASCII_TEXT.test(text) && ENGLISH_FUNCTION_WORD.test(text) && !ROMANISED_INDIC_WORD.test(text)
 
+/**
+ * An opinion the lists above do not carry, inside an English sentence: "this is lit", "the music is bad", "this party
+ * is mast". Without it the rule below filed each as neutral chatter, and a happy small night read all neutral (D-066).
+ * Each word is one the hand-written oracle (`__tests__/sentiment-oracle.test.ts`) showed settled wrongly. Not a
+ * polarity: "lit" and "dead" have neutral senses too ("is the path lit", "my phone is dead"), so the line goes to the
+ * model rather than being labelled here.
+ */
+const UNREAD_OPINION = /\b(lit|vibes?|fire|good|fun|killing it|boring|bad|dead|mast|jhakaas|bakwaas|bekaar)\b|:-?\(/i
+
 /** A safety cue: the classifier sends the line first, in a call of its own. The lexicon never settles one (see below). */
 export function hasSafetyCue(text: string): boolean {
   return detectCategory(text.trim()) === "safety_conduct"
@@ -169,7 +178,7 @@ export function classifyWithLexicon(text: string): Classification | null {
   // No polarity signal AND no category cue is the case this tier exists for:
   // plain English logistics chatter, confidently neutral, no LLM needed.
   if (!sentiment && !category) {
-    if (!readsAsEnglish(trimmed)) return null
+    if (!readsAsEnglish(trimmed) || UNREAD_OPINION.test(trimmed)) return null
     return { sentiment: "neutral", category: "other", topic: null, confidence: 0.8, source: "lexicon" }
   }
 

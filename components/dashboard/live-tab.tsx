@@ -286,7 +286,8 @@ export function LiveTab({
           {snapshot.view === "host" ? (
             <>
               <SentimentBar snapshot={snapshot} />
-              <TalkingAbout topics={snapshot.topics} live />
+              {/* What the room liked is a reading of its mood: none under the floor (D-066). */}
+              {snapshot.moodRead ? <TalkingAbout topics={snapshot.topics} live /> : null}
               <CategoryBars
                 title="Complaints — last 30 min"
                 hint="negative + safety messages"
@@ -326,6 +327,9 @@ function venueDescription(s: VenueLiveSnapshot): string {
   return `${liveCountLabel(s.checkedInTotal)} checked in, ${liveCountLabel(s.checkedOutTotal)} left. Shown as ranges, so one person arriving or leaving does not show.`
 }
 
+/** Under the floor (`moodRead`, D-066) the window's labels draw no bar and name no mood. */
+const TOO_FEW = "Too few messages to read the mood yet."
+
 /** The mood as ranges and the complaints by name: bars would draw the counts back, and a count beside the negatives gives a held one back (SCRUM-1500). */
 function VenueMood({ snapshot }: { snapshot: VenueLiveSnapshot }) {
   const { positive, neutral, negative } = snapshot.sentiment
@@ -333,7 +337,9 @@ function VenueMood({ snapshot }: { snapshot: VenueLiveSnapshot }) {
     <div className="flex flex-col gap-1.5">
       <h3 className="text-sm font-bold">Mood — last 30 min</h3>
       <p className="text-[0.78rem] text-muted-foreground">
-        {liveCountLabel(positive)} positive · {liveCountLabel(neutral)} neutral · {liveCountLabel(negative)} negative
+        {snapshot.moodRead
+          ? `${liveCountLabel(positive)} positive · ${liveCountLabel(neutral)} neutral · ${liveCountLabel(negative)} negative`
+          : TOO_FEW}
       </p>
       <h3 className="mt-2 text-sm font-bold">Complaints — last 30 min</h3>
       {snapshot.raised.length === 0 ? (
@@ -348,7 +354,7 @@ function VenueMood({ snapshot }: { snapshot: VenueLiveSnapshot }) {
 }
 
 /** The host's mood: exact, but a band of negatives beside one held-back category (D-012), drawn and judged at its midpoint. */
-function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number; neutral: number; negative: number | CountRange } } }) {
+function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number; neutral: number; negative: number | CountRange }; moodRead: boolean } }) {
   const { positive, neutral, negative: told } = snapshot.sentiment
   const negative = midpoint(told)
   const total = positive + neutral + negative
@@ -367,6 +373,8 @@ function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number;
         <p className="text-[0.78rem] text-muted-foreground">
           Nothing classified yet in this window.
         </p>
+      ) : !snapshot.moodRead ? (
+        <p className="text-[0.78rem] text-muted-foreground">{TOO_FEW}</p>
       ) : (
         <>
           <div className="flex h-3 overflow-hidden rounded-full bg-surface-raised">

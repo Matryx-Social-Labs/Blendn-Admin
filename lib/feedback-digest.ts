@@ -3,7 +3,7 @@ import type { feedback_sentiment, feedback_topic, issue_category } from "@prisma
 
 import { chatClosesAt } from "./chat-window"
 import { db } from "./db"
-import { discloseCategories, discloseGroup, discloseHeadcount, discloseStars, discloseTopics, publishedRaters, spreadsByEventId, discloseNegatives, plus, raisedCategories, type CountRange, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type StarSpread } from "./disclosure"
+import { discloseCategories, discloseGroup, discloseHeadcount, discloseStars, discloseTopics, publishedRaters, spreadsByEventId, discloseNegatives, fewCount, plus, raisedCategories, type CountRange, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type StarSpread } from "./disclosure"
 import { publishedRatingGroups } from "./rating-batches"
 import { escalates } from "./sentiment/taxonomy"
 
@@ -57,6 +57,13 @@ export interface FeedbackDigest {
   categories: DisclosedCategory[]
   /** A venue's: the categories raised, named without a count, in a fixed order (`raisedCategories`). None for a host. */
   raised: string[]
+  /** Whether a mood can be read at all (`moodReadable`, D-066): when false no surface draws `counts` or names a mood. */
+  moodRead: boolean
+  /**
+   * What was true at the night beside its mood, a host's only (a venue sees nothing it did not before): people who wrote
+   * (null once the purge has taken an author), and votes on polls whose results are out (null with no such poll).
+   */
+  activity: { writers: FewCount | null; pollVotes: FewCount | null } | null
   /** What the room liked, by people (`discloseTopics`). None for a venue, whose screens do not carry it. */
   topics: DisclosedTopic[]
   /** All zero, and the average null, until `MIN_CELL` people have rated. */
@@ -87,6 +94,8 @@ export async function buildFeedbackDigest(
   page: number | null = 1
 ): Promise<FeedbackDigest> {
   const eventId = event.id
+  // A host's only; started now, read where the digest is put together.
+  const pollVotes = view === "host" ? revealedPollVotes(eventId) : null
   const [ratingGroups, raters] = await Promise.all([
     publishedRatingGroups({ id: eventId }),
     db.event_ratings.count({ where: { event_id: eventId } }),
@@ -153,6 +162,8 @@ export async function buildFeedbackDigest(
      * a safety concern was raised -- but the number is null, because "1
      * safety_conduct" in a room of six is a sentence with an author.
      */
+    moodRead: tally.moodRead,
+    activity: venue ? null : { writers: tally.writers === null ? null : fewCount(tally.writers), pollVotes: await pollVotes },
     categories: venue ? [] : categories,
     raised: venue && typeof split.counts.negative !== "object" ? raisedCategories(categories, split.counts.negative) : [],
     topics: venue ? [] : discloseTopics(topicPeople, population),
@@ -209,6 +220,29 @@ export function moodSplit(
   return { counts: { positive: parts[0], neutral: parts[1], negative: parts[2] }, total }
 }
 
+/**
+ * Under this many labelled messages, or from fewer than `MOOD_MIN_PEOPLE` people, no surface reads a mood: no bar, no
+ * mood named, no mood alert (D-066). A "can we read it" rule, not a disclosure floor: a count shown beside it still
+ * goes through lib/disclosure.ts. Ten short lines drew a full neutral bar at the pilot.
+ */
+export const MOOD_MIN_MESSAGES = 20
+/** One talkative guest is not a room's mood. */
+export const MOOD_MIN_PEOPLE = 5
+
+/** Whether a mood can be read from `messages` labelled messages written by `people` people (D-066). */
+export const moodReadable = (messages: number, people: number): boolean => messages >= MOOD_MIN_MESSAGES && people >= MOOD_MIN_PEOPLE
+
+/**
+ * Votes on the room's polls whose results are out (closed, or open with results shown: the polls' own reveal rule,
+ * lib/polls.ts), a few under five; null with none. A running total of a hidden poll would show each vote land.
+ */
+async function revealedPollVotes(eventId: string): Promise<FewCount | null> {
+  const votes = await db.chat_poll_votes.count({
+    where: { poll: { message: { chat_group: { event_id: eventId } }, OR: [{ results_visible: true }, { closes_at: { lte: new Date() } }] } },
+  })
+  return votes === 0 ? null : fewCount(votes)
+}
+
 /** A feedback row as the tally reads it: `userId` is null once the purge has detached its message. */
 export interface TallyRow {
   sentiment: feedback_sentiment
@@ -239,8 +273,12 @@ export function tallyFeedback(rows: readonly TallyRow[]) {
   // Per category, each person's messages in it.
   const people = new Map<string, Map<string, number>>()
   const liked = new Map<string, Set<string>>()
+  const authors = new Set<string>()
+  let authorless = 0
   for (const row of rows) {
     counts[row.sentiment] += 1
+    if (row.userId) authors.add(row.userId)
+    else authorless += 1
     if (row.sentiment === "positive" && row.topic && row.userId) liked.set(row.topic, (liked.get(row.topic) ?? new Set<string>()).add(row.userId))
     if (row.sentiment !== "negative" && !escalates(row.category)) continue
     categoryCounts.set(row.category, (categoryCounts.get(row.category) ?? 0) + 1)
@@ -253,7 +291,15 @@ export function tallyFeedback(rows: readonly TallyRow[]) {
   // The largest single person's messages per category: the dominance rule's numerator (SCRUM-1285).
   const topMessages = new Map([...people].map(([category, who]) => [category, Math.max(0, ...who.values())]))
   const topics = new Map([...liked].map(([topic, who]) => [topic, who.size]))
-  return { counts, categoryCounts, negatives, contributors, topMessages, topics }
+  /*
+   * ponytail: the purge takes a row's author, so each authorless row counts as one more person: an old busy night keeps
+   * its mood, and a night of 20+ lines from under five people reads as one from day 180. A writer count frozen with the
+   * tally is the upgrade (ROADMAP § Backend), before the first real purge.
+   */
+  const moodRead = moodReadable(rows.length, authors.size + authorless)
+  // Who wrote, for "People writing": none once an author is gone, rather than a count the purge has inflated.
+  const writers = authorless > 0 ? null : authors.size
+  return { counts, categoryCounts, negatives, contributors, topMessages, topics, moodRead, writers }
 }
 
 /**

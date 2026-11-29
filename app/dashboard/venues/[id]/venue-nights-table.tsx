@@ -5,7 +5,7 @@ import { IconCalendar } from "@tabler/icons-react"
 import { DataTable, type Column } from "@/components/dashboard/data-table"
 import { EmptyState } from "@/components/dashboard/primitives"
 import { countLabel, splitShares } from "@/lib/dashboard-format"
-import type { VenueMood, VenueNightRow } from "@/lib/venue-nights"
+import type { VenueNightRow } from "@/lib/venue-nights"
 
 /**
  * "Nights here" (Venue C, SCRUM-1051, mockup `venue-C-both.png`): one row per
@@ -56,8 +56,10 @@ const MOODS = [
 ] as const
 
 /** The night's mood: the bar from the disclosed parts, and the same in words for a screen reader and on hover. */
-function MoodBar({ mood }: { mood: VenueMood | null }) {
+function MoodBar({ mood }: { mood: VenueNightRow["mood"] }) {
   if (!mood) return <span className="text-faint-foreground">—</span>
+  // Under the floor (D-066): no bar and no word.
+  if (mood === "too_few") return <span className="text-muted-foreground">too few to read</span>
   // Every mood a few: nominal widths side by side would draw a split nobody measured (`splitShares`).
   const shares = splitShares(mood.parts)
   if (!shares) return <span className="text-muted-foreground">a few messages</span>

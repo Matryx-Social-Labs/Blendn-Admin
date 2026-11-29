@@ -6,7 +6,8 @@ import { TalkingAbout } from "@/components/dashboard/talking-about"
 import { countLabel as count, formatNumber, splitShares } from "@/lib/dashboard-format"
 import { eventClock } from "@/lib/event-phase"
 import type { EventInsights, Stage } from "@/lib/event-insights"
-import type { FeedbackDigest } from "@/lib/feedback-digest"
+import { MIN_CELL, type FewCount } from "@/lib/disclosure"
+import { MOOD_MIN_MESSAGES, MOOD_MIN_PEOPLE, type FeedbackDigest } from "@/lib/feedback-digest"
 import { cn } from "@/lib/utils"
 
 /*
@@ -93,8 +94,57 @@ function FunnelRow({ label, stage, whole }: { label: string; stage: Stage | null
   )
 }
 
+/**
+ * Under the floor (D-066) the mood panel says it cannot read one, with what the host already sees: the total as
+ * disclosed and who wrote (a few under five; left out when unknown). A venue is given no writers.
+ */
+export function TooFewToRead({ total, writers, windowOpen }: { total: FeedbackDigest["total"]; writers: FewCount | null; windowOpen: boolean }) {
+  const people = writers === null ? "" : ` from ${writers === "few" ? `fewer than ${MIN_CELL}` : formatNumber(writers)} ${writers === 1 ? "person" : "people"}`
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-[0.8125rem] font-bold">{windowOpen ? "Too few messages to read the mood yet" : "Too few messages to read the mood"}</h3>
+      <p className="max-w-[60ch] text-[0.8125rem] text-muted-foreground">
+        {`${count(total)} message${total === 1 ? "" : "s"}${people}. A mood needs ${MOOD_MIN_MESSAGES} messages from ${MOOD_MIN_PEOPLE} people.`}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * What was true at the night beside its mood (D-066), each figure as disclosed: people writing, mutual waves (the Feedback
+ * tab's, as the Overview's funnel tells them; the Overview has them in "Did people meet"), and poll votes. A one-sided
+ * wave is never counted (lib/connection-metrics.ts).
+ */
+export function ActivityFigures({ activity, mutualWaves }: { activity: NonNullable<FeedbackDigest["activity"]>; mutualWaves?: string }) {
+  const figures = [
+    activity.writers === null ? null : { label: "People writing", value: count(activity.writers), hint: "in the room chat" },
+    mutualWaves === undefined ? null : { label: "Mutual waves", value: mutualWaves, hint: "both waved" },
+    activity.pollVotes === null ? null : { label: "Poll votes", value: count(activity.pollVotes), hint: "on polls with results out" },
+  ].filter((f) => f !== null)
+  if (figures.length === 0) return null
+  return (
+    <div className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3 @xl/main:grid-cols-3">
+      {figures.map((f) => (
+        <Figure key={f.label} {...f} />
+      ))}
+    </div>
+  )
+}
+
+/** Mutual waves as the Overview's funnel tells them: held under its floor, left out for a night that did not record them. */
+export const mutualWavesShown = (funnel: EventInsights["funnel"]): string | undefined =>
+  funnel.held ? "held back" : funnel.byWay ? count(funnel.byWay.waves) : undefined
+
 /** The night's mood, from the Feedback digest; the quotes stay on Feedback. */
-export function NightMoodPanel({ mood, live, eventId }: { mood: Pick<FeedbackDigest, "counts" | "total" | "categories" | "topics">; live: boolean; eventId: string }) {
+export function NightMoodPanel({
+  mood,
+  live,
+  eventId,
+}: {
+  mood: Pick<FeedbackDigest, "counts" | "total" | "categories" | "topics" | "moodRead" | "windowOpen" | "activity">
+  live: boolean
+  eventId: string
+}) {
   const { positive, neutral, negative } = mood.counts
   const total = mood.total
   const top = mood.categories[0]
@@ -109,6 +159,8 @@ export function NightMoodPanel({ mood, live, eventId }: { mood: Pick<FeedbackDig
     >
       {total === 0 ? (
         <p className="text-[0.78rem] text-muted-foreground">Nothing in the room chat was classified.</p>
+      ) : !mood.moodRead ? (
+        <TooFewToRead total={total} writers={mood.activity?.writers ?? null} windowOpen={mood.windowOpen} />
       ) : (
         <>
           {shares ? (
@@ -123,7 +175,9 @@ export function NightMoodPanel({ mood, live, eventId }: { mood: Pick<FeedbackDig
           </p>
         </>
       )}
-      <TalkingAbout topics={mood.topics} />
+      {mood.activity ? <ActivityFigures activity={mood.activity} /> : null}
+      {/* What the room liked is a reading of its mood: none under the floor. */}
+      {mood.moodRead ? <TalkingAbout topics={mood.topics} /> : null}
       <p className="text-[0.78rem] text-muted-foreground">
         {top ? `Top complaint: ${top.category.replaceAll("_", " ")}${top.count !== null ? ` (${formatNumber(top.count)})` : ""}. ` : "No complaints classified. "}
         {live ? (
