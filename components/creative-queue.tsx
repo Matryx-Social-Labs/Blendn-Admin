@@ -50,7 +50,8 @@ function CreativeCard({ row }: { row: CreativeQueueRow }) {
   function decide(decision: "approve" | "reject", note?: string) {
     startTransition(async () => {
       try {
-        await decideCreative(row.id, decision, note)
+        // The name this card shows: an approval is of it too, and is refused if the brand has been renamed since.
+        await decideCreative(row.id, decision, note, row.brandName)
         toast.success(
           decision === "approve"
             ? "Approved — the organizer can switch it on."

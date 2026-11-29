@@ -189,7 +189,7 @@ describe("a sponsored creative", () => {
     const creative = await db.sponsored_creatives.create({ data: { message_id: message.id, content: "Race copy" } })
 
     const { firstWon } = await race(
-      () => decideCreative(creative.id, "approve"),
+      () => decideCreative(creative.id, "approve", undefined, brand.name),
       () => decideCreative(creative.id, "reject", REASON)
     )
 
