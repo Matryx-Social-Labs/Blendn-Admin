@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { logger } from "@/lib/logger"
-import { clip, sendPushNotification } from "@/lib/push-notifications"
+import { sendPushNotification } from "@/lib/push-notifications"
+import { clip } from "@/lib/utils"
 
 /** At most this many wave pushes reach one person in a rolling hour (register D-060). */
 export const WAVE_PUSHES_PER_HOUR = 3

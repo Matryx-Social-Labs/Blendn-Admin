@@ -12,6 +12,7 @@ import { db } from "./db"
 import { beat } from "./heartbeat"
 import { logger } from "./logger"
 import { placementIsRunnable } from "./placement-phase"
+import { roomSponsorName } from "./sponsor-name"
 import { attendeeLabel } from "./pseudonym"
 import { sweepExpiredGrants } from "./upload-grants"
 
@@ -433,6 +434,10 @@ async function sendOne(
     return "deactivated"
   }
 
+  // The brand's name beside the content, never in it: installed builds read the head to keep an advert out of the chat list (SCRUM-1072).
+  const sponsor = await db.sponsors.findUnique({ where: { id: campaign.sponsor_id }, select: { name: true } })
+  const sponsorName = roomSponsorName(sponsor?.name)
+
   const audience = await roomSnapshot(groupId, campaign.id)
 
   /*
@@ -517,6 +522,7 @@ async function sendOne(
         sponsored_message_id: campaign.id,
         creative_id: creative.id,
         sponsor_id: campaign.sponsor_id,
+        ...(sponsorName ? { sponsor_name: sponsorName } : {}),
         ...(creative.media_url
           ? { media_url: creative.media_url, media_type: creative.media_type }
           : {}),
@@ -543,6 +549,7 @@ async function sendOne(
     type,
     createdAt: created.created_at.toISOString(),
     userId: event.organizer_id,
+    sponsorName,
   })
 
   await finalize(campaign, token, now)
@@ -595,7 +602,7 @@ async function connected(groupId: string): Promise<number> {
 
 async function emit(
   groupId: string,
-  message: { id: string; content: string; type: string; createdAt: string; userId: string }
+  message: { id: string; content: string; type: string; createdAt: string; userId: string; sponsorName?: string }
 ): Promise<void> {
   try {
     const { emitChatMessage } = await import("./socket-server")
@@ -611,6 +618,7 @@ async function emit(
       kind: "sponsored",
       userId: message.userId,
       userName: "Sponsored",
+      ...(message.sponsorName ? { sponsorName: message.sponsorName } : {}),
       createdAt: message.createdAt,
     })
   } catch (error) {

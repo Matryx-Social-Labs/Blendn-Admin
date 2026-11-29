@@ -9,7 +9,7 @@ import { db } from "./db"
 import { hit } from "./rate-limit-store"
 import { isRoomMuted } from "./room-mute"
 import { badgeCountsFor } from "./badge-count"
-import { characters, clipCharacters } from "./utils"
+import { clip } from "./utils"
 import { beganAsRequest } from "./conversation-identity"
 import { quietHolds } from "./quiet-hours"
 
@@ -1186,11 +1186,6 @@ export async function notifyLobbyHostPost(
     body: clip(body, 120),
     data: { type: "board_host_post", eventId: event.id, hostPostId },
   })
-}
-
-/** A preview at most `max` characters long, cut between graphemes so an emoji is never halved (`clipCharacters`). */
-export function clip(text: string, max: number): string {
-  return characters(text) > max ? clipCharacters(text, max - 3) + "..." : text
 }
 
 /**

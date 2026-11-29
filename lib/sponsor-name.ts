@@ -1,3 +1,19 @@
+import { clip } from "./utils"
+
+/** The longest brand name the dashboard takes (`brandSchema`, `lib/sponsor-actions.ts`). */
+export const SPONSOR_NAME_MAX = 120
+
+/**
+ * A brand's name as a room shows it beside a sponsored message
+ * (`metadata.sponsor_name`, the socket's `sponsorName`; SCRUM-1072): one line,
+ * no `]`, single spaces, at most `SPONSOR_NAME_MAX`. Undefined when nothing is
+ * left, so the field is absent rather than empty and the app says "Partner".
+ */
+export function roomSponsorName(name: string | null | undefined): string | undefined {
+  const clean = (name ?? "").replace(/\]/g, "").replace(/\s+/g, " ").trim()
+  return clean ? clip(clean, SPONSOR_NAME_MAX) : undefined
+}
+
 /**
  * The normalised form of a brand name, used to catch duplicates.
  *

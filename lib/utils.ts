@@ -24,6 +24,11 @@ export function clipCharacters(text: string, max: number): string {
   return clipped
 }
 
+/** A preview at most `max` characters long, cut between graphemes so an emoji is never halved (`clipCharacters`). */
+export function clip(text: string, max: number): string {
+  return characters(text) > max ? clipCharacters(text, max - 3) + "..." : text
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }

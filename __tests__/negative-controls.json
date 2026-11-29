@@ -47,6 +47,13 @@
       "observed": "NC: the suite fails to compile. M1: 2 of 46 failing. M2: 5 of 46 failing. Restored; 46 of 46. N1: the unhandled-rejection case failing. Restored.",
       "date": "2026-11-29"
     },
+    "sponsored-brand-name.itest.ts": {
+      "guards": "SCRUM-1072: a sponsored send names its brand as metadata.sponsor_name on the row (returned as stored by GET /chat/groups/:id/messages, no other sponsor key added) and as sponsorName on the chat:message payload, with the content head left exactly '📣 [Sponsored]\\n<text>' (installed builds hide an advert from the chat list by that head); a brand with no usable name gets no key at all. The unit half (sponsored-scheduler.test.ts, 'the brand's name') pins the cleaning (line breaks, ']', spaces), the 120-character clip and the kind markers.",
+      "mutation": "IM1 drop the sponsor_name spread from the row's metadata. IM2 drop sponsorName from the emit. IM3 the history route rewrites metadata (sponsor_name removed, an owner key added). Unit: M1 no field (3 failing), M2 ']' kept (2), M3 '' when no name (2), M4 brand written into the head as '[Announcement from X]' (3), M5 no clip (1).",
+      "observed": "IM1, IM2, IM3: 1 failing each (the named case); unit M1-M5 as listed; all green restored",
+      "date": "2026-11-29",
+      "source": "growth/10 SCRUM-1072"
+    },
     "wave-push.itest.ts": {
       "guards": "SCRUM-1527 on a db:migrate database through the real route: the `wave` enum value and profiles.push_waves (NOT NULL default true); one bell row and one Expo message to the person waved at, title the event, body the sentence, wire data {type: group_message, eventId, chatGroupId, notificationId} on channel messages, no id, handle, pseudonym or name of the sender; GET /notifications serves the row as its room titled with the sentence; none for a recipient who left, a block, waves off (the wave still stored), a wave back that makes a match (the match push only); the 4th wave in an hour stored and listed with no row or push and one capped log line. After review: waves switched off through PUT /me/notification-preferences; a suspended recipient refused with nothing written; the hour rolls (rows 61 minutes old no longer count); a Flow 9 token gets channel matches; at night on the event's clock the checked-in recipient rings at once while the same push to somebody never checked in there is held.",
       "mutation": "(M5) the wave's wire downgrade to group_message removed. (M6) delivery computed from the downgraded payload (rooms) instead of the wave. (M3) cap > 3. (M4) preference check removed. (N2) the PUT's push_waves mapping removed. (N3) the open check-in exemption removed from quiet hours (outTonight keeps only RSVPs). (N4) the cap counts all time.",

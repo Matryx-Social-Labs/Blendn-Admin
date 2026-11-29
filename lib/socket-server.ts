@@ -208,6 +208,8 @@ export interface ServerToClientEvents {
        * from "Sponsored" and the client drew it as a peer's bubble (K3.4).
        */
       kind?: "sponsored"
+      /** On a sponsored message: its brand's name, when it has one (SCRUM-1072). Absent otherwise; the app then says "Partner". */
+      sponsorName?: string
       /** On a `poll` message: the poll to read and vote on (`/events/:eventId/polls/:pollId`). */
       pollId?: string
       userId: string
@@ -1865,6 +1867,7 @@ export function emitChatMessage(
     content: string
     type: string
     kind?: "sponsored"
+    sponsorName?: string
     pollId?: string
     userId: string
     userName: string

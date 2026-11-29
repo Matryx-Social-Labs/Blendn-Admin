@@ -5,7 +5,7 @@ import { z } from "zod"
 import { fileBoardReport } from "@/lib/board-access"
 import { BOARD } from "@/lib/constants"
 import { db } from "@/lib/db"
-import { clip } from "@/lib/push-notifications"
+import { clip } from "@/lib/utils"
 import { characters, clipCharacters } from "@/lib/utils"
 
 jest.mock("@/lib/db", () => ({ db: {} }))
