@@ -15,13 +15,29 @@ import { NextRequest } from "next/server"
 process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
 
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }))
 jest.mock("@/lib/moderation/openai-moderation", () => ({ checkImageContent: jest.fn() }))
+/** Raw uploads a seal has consumed: the real `sealUpload` deletes its source once the copy is written (upload-seal.test.ts). */
+const mockSealedSources = new Set<string>()
 jest.mock("@/lib/tigris", () => ({
   ...jest.requireActual("@/lib/tigris"),
   deleteFile: jest.fn().mockResolvedValue(undefined),
   withdrawFromPublic: jest.fn().mockResolvedValue(undefined),
+  sealUpload: jest.fn(async (key: string, _folder: string, userId: string) => {
+    if (mockSealedSources.has(key)) return { refused: "missing" }
+    mockSealedSources.add(key)
+    // A key of its own each time, as `generateKey(folder, "sealed", userId)` makes one.
+    const sealedKey = `profile/${userId}/sealed-${mockSealedSources.size}-${key.split("/").pop()}`
+    return {
+      key: sealedKey,
+      url: `https://${process.env.TIGRIS_BUCKET || "blendn-media"}.fly.storage.tigris.dev/${sealedKey}`,
+      bytes: 120_000,
+      contentType: "image/jpeg",
+    }
+  }),
 }))
 
+import { after } from "next/server"
 import { checkImageContent } from "@/lib/moderation/openai-moderation"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { moderateProfilePhoto } from "@/lib/photos"
@@ -30,6 +46,9 @@ import { db, closeDb, makeUser, onboard } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const deleteRoute = require("@/app/api/mobile/uploads/delete/route") as typeof import("@/app/api/mobile/uploads/delete/route")
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as
+  typeof import("@/app/api/mobile/profiles/[userId]/route")
 
 const users: string[] = []
 afterAll(async () => {
@@ -66,7 +85,21 @@ async function person() {
         body: JSON.stringify({ url: photo }),
       })
     )
-  return { id, key, url, kept, remove }
+  const put = (body: object) =>
+    profileRoute.PUT(
+      new NextRequest(`http://localhost/api/mobile/profiles/${id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ userId: id }) }
+    )
+  return { id, key, url, kept, remove, put }
+}
+
+/** Run what the request registered with `after()`, as Next does once the response is sent, even an error one. */
+const runAfter = async () => {
+  for (const [task] of (after as jest.Mock).mock.calls) await (task as () => Promise<unknown>)()
 }
 
 const checkOf = (url: string) =>
@@ -227,6 +260,48 @@ describe("the verdict on a photo its owner removed", () => {
     await moderateProfilePhoto(photo, id)
 
     expect(await checkOf(photo)).toEqual({ checked: false, hidden: false })
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * The save's own check is registered before the profile is written (the PUT,
+ * `after(... moderateProfilePhoto ...)`), and Next runs it even when the save
+ * then fails. The copy that save sealed is then on no profile. Deleting it on
+ * a clean verdict loses nothing the owner can use: the error answer never
+ * carries its URL, its source upload is gone (the seal consumes it), and the
+ * app drops the tile, so a retry is a new upload and a new seal.
+ */
+describe("a save that fails after sealing its photo", () => {
+  it("leaves a copy nobody can reach, which the clean verdict deletes; the same upload cannot be re-sent, a new one saves", async () => {
+    const { id, kept, url, put } = await person()
+    const raw = url("raw-upload.jpg").replace("/sealed-1790641297767-cfg6ta-", "/1790641297767-cfg6ta-")
+    // Three Tier B changes today: the next one is refused with a 429 after the photo is sealed.
+    await db.profiles.update({ where: { id }, data: { work_field: "design", tier_b_changes: [new Date(), new Date(), new Date()] } })
+
+    const refused = await put({ photos: [kept, raw], work_field: "software" })
+
+    expect(refused.status).toBe(429)
+    const sealedKey = `profile/${id}/sealed-${mockSealedSources.size}-1790641297767-cfg6ta-raw-upload.jpg`
+    expect(JSON.stringify(await refused.json())).not.toContain("sealed-")
+    expect((await db.profiles.findUniqueOrThrow({ where: { id }, select: { photos: true } })).photos).toEqual([kept])
+
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await runAfter()
+    expect(deleteFile).toHaveBeenCalledWith(sealedKey)
+
+    // The app's retry of the same URL fails today, before and after this change: its source went at the seal.
+    jest.clearAllMocks()
+    const again = await put({ photos: [kept, raw] })
+    expect(again.status).toBe(400)
+
+    // What the app does instead: a new upload, which saves.
+    const fresh = await put({ photos: [kept, raw.replace("raw-upload", "raw-upload-2")] })
+    expect(fresh.status).toBe(200)
+    const saved = (await db.profiles.findUniqueOrThrow({ where: { id }, select: { photos: true } })).photos
+    expect(saved).toHaveLength(2)
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await runAfter()
     expect(deleteFile).not.toHaveBeenCalled()
   })
 })
