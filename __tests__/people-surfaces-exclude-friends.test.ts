@@ -122,10 +122,11 @@ describe("every room people list hides who the deck hides, through one helper", 
     expect(ROOM_LISTS.filter((file) => !ASKS_THE_LIST.test(read(file)))).toEqual([])
   })
 
-  it("leaves no second copy of the deck's reported-people read outside lib/conversations.ts", () => {
+  // Two forms of one read: `hiddenInRooms`'s (room-people) and the chat lists' one statement (conversations).
+  it("leaves no other copy of the reported-people read than lib/room-people.ts and lib/conversations.ts", () => {
     const copies = [...sources(join(ROOT, "app")), ...sources(join(ROOT, "lib"))]
       .map((f) => ({ file: f.slice(ROOT.length + 1), src: readFileSync(f, "utf8") }))
-      .filter(({ file, src }) => file !== "lib/conversations.ts" && !file.startsWith("app/dashboard/") && /user_reports\.findMany\(\{\s*where:\s*\{\s*reporter_id/.test(src))
+      .filter(({ file, src }) => !["lib/room-people.ts", "lib/conversations.ts"].includes(file) && !file.startsWith("app/dashboard/") && /user_reports\.findMany\(\{\s*where:\s*\{\s*reporter_id|FROM user_reports WHERE reporter_id/.test(src))
       .map((r) => r.file)
     expect(copies).toEqual([])
   })

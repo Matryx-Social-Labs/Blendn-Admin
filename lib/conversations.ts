@@ -1,5 +1,7 @@
 // Relative, not "@/lib/db" — see lib/live-snapshot.ts for why. Enforced by
 // __tests__/server-import-boundary.test.ts.
+import { Prisma } from "@prisma/client"
+
 import { db } from "./db"
 
 /**
@@ -197,29 +199,30 @@ export async function blockCounterpartiesMany(userIds: readonly string[]): Promi
  * the rooms list and the Lobby's asks; a crew's and a Blend's doors keep
  * closed pairs out already, so there it is blocks and reports.
  */
-export async function keptApartIn(viewerId: string): Promise<string[]> {
-  const [blocked, closed, reported] = await Promise.all([
-    blockCounterparties(viewerId),
-    closedPairKeys(viewerId),
-    db.user_reports.findMany({ where: { reporter_id: viewerId }, select: { reported_id: true }, distinct: ["reported_id"] }),
-  ])
-  return [...new Set([...blocked, ...closed, ...reported.map((r) => r.reported_id)])]
+export function keptApartIn(viewerId: string): Promise<string[]> {
+  return apartFrom(viewerId, Prisma.sql`SELECT reported_id FROM user_reports WHERE reporter_id = ${viewerId}`)
 }
 
 /**
  * `keptApartIn` turned round, for what one person sends into a room (a line,
  * typing, a departure): the people who must not receive it. The same blocks
  * and closed pairs, and whoever reported THEM: a report is one direction, so
- * the reported person still hears the reporter. Three indexed reads per send,
- * however many are in the room.
+ * the reported person still hears the reporter. One indexed statement per
+ * send, however many are in the room.
  */
-export async function keptApartFrom(authorId: string): Promise<string[]> {
-  const [blocked, closed, reporters] = await Promise.all([
-    blockCounterparties(authorId),
-    closedPairKeys(authorId),
-    db.user_reports.findMany({ where: { reported_id: authorId }, select: { reporter_id: true }, distinct: ["reporter_id"] }),
-  ])
-  return [...new Set([...blocked, ...closed, ...reporters.map((r) => r.reporter_id)])]
+export function keptApartFrom(authorId: string): Promise<string[]> {
+  return apartFrom(authorId, Prisma.sql`SELECT reporter_id FROM user_reports WHERE reported_id = ${authorId}`)
+}
+
+/** Both lists in one statement: blocks either way, closed pairs, and the report side given. */
+async function apartFrom(userId: string, reports: Prisma.Sql): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT blocked_id AS id FROM blocked_users WHERE blocker_id = ${userId}
+    UNION SELECT blocker_id FROM blocked_users WHERE blocked_id = ${userId}
+    UNION SELECT CASE WHEN user1_id = ${userId} THEN user2_id ELSE user1_id END FROM private_conversations
+      WHERE closed_at IS NOT NULL AND (user1_id = ${userId} OR user2_id = ${userId})
+    UNION ${reports}`
+  return rows.map((r) => r.id)
 }
 
 /** The other user in every closed pair involving this user. */
