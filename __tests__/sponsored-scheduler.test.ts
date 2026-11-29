@@ -220,6 +220,24 @@ describe("the brand's name", () => {
     expect(live().sponsorName).toBe("Bira 91 Taproom")
   })
 
+  it("loses controls, bidi overrides and zero-width spaces, and keeps the joiners scripts and emoji need", async () => {
+    mockDb.sponsors.findUnique.mockResolvedValue({ name: "Acme\u202E\u0007 Tap\u200Broom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ" })
+
+    await sweepSponsored(NOW)
+
+    expect(stored().metadata.sponsor_name).toBe("Acme Taproom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ")
+  })
+
+  it("carries the name beside a photo's media fields, and on the photo's live payload", async () => {
+    mockDb.sponsored_creatives.findFirst.mockResolvedValue({ id: "creative-1", content: "Stay hydrated", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg" })
+
+    await sweepSponsored(NOW)
+
+    expect(stored().type).toBe("image")
+    expect(stored().metadata).toMatchObject({ sponsor_name: "Bira 91", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg" })
+    expect(live()).toMatchObject({ type: "image", kind: "sponsored", sponsorName: "Bira 91" })
+  })
+
   it("is clipped to the length a brand name may have", async () => {
     mockDb.sponsors.findUnique.mockResolvedValue({ name: "B".repeat(200) })
 
@@ -233,6 +251,7 @@ describe("the brand's name", () => {
   it.each([
     { label: "nothing left once cleaned", sponsor: { name: " ] \n " } },
     { label: "no sponsor row", sponsor: null },
+    { label: "only invisible characters", sponsor: { name: "\u200B\u202E\u200D \uFEFF" } },
   ])("is absent, never empty, with $label", async ({ sponsor }) => {
     mockDb.sponsors.findUnique.mockResolvedValue(sponsor)
 

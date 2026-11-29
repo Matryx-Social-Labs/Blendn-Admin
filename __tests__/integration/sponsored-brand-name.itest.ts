@@ -3,7 +3,10 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 import { sweepSponsored } from "@/lib/sponsored-scheduler"
 
 import { db, testId } from "./helpers"
-import { api, arrive, cleanupCrewWorld, liveEvent, person, socketHarness, until } from "./crew-world"
+import { api, arrive, call, cleanupCrewWorld, liveEvent, person, socketHarness, until, type Person } from "./crew-world"
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const eventChat = require("@/app/api/mobile/events/[eventId]/chat/route") as typeof import("@/app/api/mobile/events/[eventId]/chat/route")
 
 /**
  * A sponsored message names its brand (SCRUM-1072): `metadata.sponsor_name` on
@@ -56,13 +59,26 @@ async function dueCampaign(label: string, name: string) {
     },
   })
   await db.sponsored_creatives.create({ data: { message_id: campaign.id, content: "Two-for-one on the tap till 11", moderation_status: "approved" } })
-  return { reader, roomId: room.id, campaignId: campaign.id, sponsorId: brand.id, heard: listener.heard }
+  return { reader, eventId: e.eventId, roomId: room.id, campaignId: campaign.id, sponsorId: brand.id, heard: listener.heard }
 }
 
 /** What the reader's socket heard: the `message` of each `chat:message`, as the wire carried it. */
 async function heardOnce(heard: { message: { message: Record<string, unknown> }[] }) {
-  await until(() => heard.message.length > 0)
+  expect(await until(() => heard.message.length > 0)).toBe(true)
   return heard.message.map((m) => m.message)
+}
+
+/** The message's `metadata` as each room history serves it: the room's own, then the event's. */
+async function servedMetadata(reader: Person, roomId: string, eventId: string, messageId: string) {
+  const room = await api.read(reader, roomId)
+  const event = await call(eventChat.GET, `/api/mobile/events/${eventId}/chat`, reader, { params: { eventId } })
+  expect([room.status, event.status]).toEqual([200, 200])
+  const pick = (messages: { id: string; metadata: unknown }[]) => {
+    const found = messages.find((m) => m.id === messageId)
+    expect(found).toBeDefined()
+    return found!.metadata
+  }
+  return [pick(room.body.data.messages), pick(event.body.data.messages)]
 }
 
 async function sentRow(campaignId: string) {
@@ -76,7 +92,7 @@ async function sentRow(campaignId: string) {
 
 describe("a sponsored send names its brand", () => {
   it("on the row, on the live payload and in the room's history, with the head unchanged", async () => {
-    const { reader, roomId, campaignId, sponsorId, heard } = await dueCampaign("brand-named", " Bira\n91 ]")
+    const { reader, eventId, roomId, campaignId, sponsorId, heard } = await dueCampaign("brand-named", " Bira\n91 ]")
 
     await sweepSponsored(new Date())
 
@@ -88,16 +104,15 @@ describe("a sponsored send names its brand", () => {
     expect(live).toHaveLength(1)
     expect(live[0]).toMatchObject({ id: row.id, content: row.content, kind: "sponsored", sponsorName: "Bira 91" })
 
-    // The history returns the row's metadata as stored: the name and nothing else about the sponsor.
-    const history = await api.read(reader, roomId)
-    expect(history.status).toBe(200)
-    const served = history.body.data.messages.find((m: { id: string }) => m.id === row.id)
-    expect(served.metadata).toEqual(row.metadata)
-    expect(Object.keys(served.metadata).sort()).toEqual(["creative_id", "sponsor_id", "sponsor_name", "sponsored_message_id"])
+    // Both histories return the row's metadata as stored: the name and nothing else about the sponsor.
+    for (const served of await servedMetadata(reader, roomId, eventId, row.id)) {
+      expect(served).toEqual(row.metadata)
+      expect(Object.keys(served as object).sort()).toEqual(["creative_id", "sponsor_id", "sponsor_name", "sponsored_message_id"])
+    }
   })
 
   it("leaves the field out when the brand has no usable name", async () => {
-    const { reader, roomId, campaignId, heard } = await dueCampaign("brand-blank", " ] \n ")
+    const { reader, eventId, roomId, campaignId, heard } = await dueCampaign("brand-blank", " ] \n ")
 
     await sweepSponsored(new Date())
 
@@ -107,7 +122,6 @@ describe("a sponsored send names its brand", () => {
     const live = await heardOnce(heard)
     expect(live).toHaveLength(1)
     expect(live[0]).not.toHaveProperty("sponsorName")
-    const history = await api.read(reader, roomId)
-    expect(history.body.data.messages.find((m: { id: string }) => m.id === row.id).metadata).not.toHaveProperty("sponsor_name")
+    for (const served of await servedMetadata(reader, roomId, eventId, row.id)) expect(served).not.toHaveProperty("sponsor_name")
   })
 })

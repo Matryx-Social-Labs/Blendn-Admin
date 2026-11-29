@@ -48,9 +48,9 @@
       "date": "2026-11-29"
     },
     "sponsored-brand-name.itest.ts": {
-      "guards": "SCRUM-1072: a sponsored send names its brand as metadata.sponsor_name on the row (returned as stored by GET /chat/groups/:id/messages, no other sponsor key added) and as sponsorName on the chat:message payload, with the content head left exactly '📣 [Sponsored]\\n<text>' (installed builds hide an advert from the chat list by that head); a brand with no usable name gets no key at all. The unit half (sponsored-scheduler.test.ts, 'the brand's name') pins the cleaning (line breaks, ']', spaces), the 120-character clip and the kind markers.",
-      "mutation": "IM1 drop the sponsor_name spread from the row's metadata. IM2 drop sponsorName from the emit. IM3 the history route rewrites metadata (sponsor_name removed, an owner key added). Unit: M1 no field (3 failing), M2 ']' kept (2), M3 '' when no name (2), M4 brand written into the head as '[Announcement from X]' (3), M5 no clip (1).",
-      "observed": "IM1, IM2, IM3: 1 failing each (the named case); unit M1-M5 as listed; all green restored",
+      "guards": "SCRUM-1072: a sponsored send names its brand as metadata.sponsor_name on the row (returned as stored by GET /chat/groups/:id/messages and GET /events/:eventId/chat, no other sponsor key added) and as sponsorName on the chat:message payload, with the content head left exactly '📣 [Sponsored]\\n<text>' (installed builds hide an advert from the chat list by that head); a brand with no usable name gets no key at all. The unit half (sponsored-scheduler.test.ts, 'the brand's name') pins the cleaning (line breaks, ']', spaces, controls, bidi and zero-width characters but not ZWJ/ZWNJ), the 120-character clip, a photo's media fields beside the name, and the kind markers.",
+      "mutation": "IM1 drop the sponsor_name spread from the row's metadata. IM2 drop sponsorName from the emit. IM3 the room history route rewrites metadata (sponsor_name removed, an owner key added). IM4 the event history route drops sponsor_name. Unit: M1 no field (3 failing), M2 ']' kept (2), M3 '' when no name (2), M4 brand written into the head as '[Announcement from X]' (3), M5 no clip (1), M6 no invisible-character strip (4).",
+      "observed": "IM1-IM4: 1 failing each (the named case; IM2 read off a real socket); unit M1-M6 as listed; all green restored",
       "date": "2026-11-29",
       "source": "growth/10 SCRUM-1072"
     },
