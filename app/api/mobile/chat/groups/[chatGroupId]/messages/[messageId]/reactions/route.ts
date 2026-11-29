@@ -6,7 +6,8 @@ import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { chatClosedMessage, LEFT_ROOM_MESSAGE } from "@/lib/chat-window"
 import { mayWriteToRoomFor, withOwnerDoor } from "@/lib/room-kind"
-import { bannedRefusal, mutedRefusal } from "@/lib/moderation/actions"
+import { bannedRefusal } from "@/lib/moderation/actions"
+import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
 import { emitChatReaction } from "@/lib/socket-server"
 import {
   ALLOWED_REACTIONS,
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, denial.reason)
       }
       if (denial.reason === "muted") {
-        return errorResponse(mutedRefusal(membership), 403, ErrorCode.USER_MUTED, denial.reason)
+        return mutedRefusalResponse(membership, denial.reason)
       }
       if (denial.reason === "left") {
         return errorResponse(LEFT_ROOM_MESSAGE, 403, ErrorCode.LEFT_ROOM, denial.reason)

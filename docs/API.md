@@ -2647,6 +2647,22 @@ back as a single `NOT_CHECKED_IN` covering several unrelated situations, so the
 app either showed the wrong reason or let someone type a paragraph and then threw
 it away. `closesAt` lets the room show an honest countdown.
 
+**`mutedBy`** (additive) says who muted you, while `reason` is `muted` and only
+then: `auto` (the room's filter), `host`
+(a person running the event, from the dashboard) or `staff` (Blend'n). It is
+one word, never an id or a name. It is absent when nobody can be named (the
+muter's account is gone), and on a server older than this field: treat an
+absent or unknown value as muted, by nobody named. `GET
+/chat/groups/:chatGroupId/messages` carries it in its `write` too, and a 403
+`USER_MUTED` on a send or a reaction carries it beside `error`, whose sentence
+follows the same word:
+
+| `mutedBy` | `error` |
+|---|---|
+| `host` | The host has muted you in this room. |
+| `auto` | You are muted in this room. Your messages have been flagged for policy violations. |
+| `staff`, or absent | You are muted in this room. |
+
 **`status`** (S-12, additive) is the room's own state, `active`, `locked`
 (the organizer's lock) or `archived`, the same for everybody in it. Read the lock from it,
 not from `write.reason`: that is the caller's own answer, and names their

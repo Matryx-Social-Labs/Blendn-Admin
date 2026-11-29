@@ -2,7 +2,8 @@ const mockFindUser = jest.fn()
 jest.mock("@/lib/db", () => ({ db: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } } }))
 jest.mock("@/lib/socket-server", () => ({ emitChatMessageHidden: jest.fn(), emitChatMemberMuted: jest.fn() }))
 
-import { mutedByOf, mutedRefusal, mutedRefusalResponse } from "@/lib/moderation/actions"
+import { mutedByOf, mutedRefusal } from "@/lib/moderation/actions"
+import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
 import { readFileSync } from "fs"
 import { join } from "path"
 

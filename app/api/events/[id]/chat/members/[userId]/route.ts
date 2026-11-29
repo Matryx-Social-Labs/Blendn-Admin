@@ -7,6 +7,7 @@ import { eventPermissions } from "@/lib/rbac"
 import { actorFor } from "@/lib/org-membership"
 import { auditLog } from "@/lib/audit-log"
 import { emitChatMemberBanned, emitChatMemberMuted } from "@/lib/socket-server"
+import { mutedByRole } from "@/lib/moderation/actions"
 import { readJson, isUuid } from "@/lib/api-input"
 import { roomMemberFromRef, userIdFromRef } from "@/lib/room-handle"
 
@@ -121,7 +122,14 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       emitChatMemberBanned(event.chat_group.id, targetUserId, action === "ban", eventId)
     }
     if (action === "mute" || action === "unmute") {
-      emitChatMemberMuted(event.chat_group.id, targetUserId, action === "mute", "Muted by admin", eventId)
+      emitChatMemberMuted(
+        event.chat_group.id,
+        targetUserId,
+        action === "mute",
+        "Muted by admin",
+        eventId,
+        action === "mute" ? mutedByRole(session.user.role) : undefined
+      )
     }
 
     // The trail the schema promises beside `banned_by` / `muted_by` — a

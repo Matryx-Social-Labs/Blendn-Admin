@@ -23,6 +23,7 @@ import { createEventBudget } from "./socket-budget"
 import { namesInRoom, recognisedInRoomBy } from "./identity"
 import { forVenue, OPS_INTERVAL_MS, type LiveSnapshot, type VenueLiveSnapshot } from "./live-metrics"
 import type { Prisma, user_role } from "@prisma/client"
+import type { MutedBy } from "./moderation/types"
 
 /** `error.data.code` on a refused handshake, by the account's state. */
 const SOCKET_REFUSAL_CODE = {
@@ -271,7 +272,8 @@ export interface ServerToClientEvents {
   // Moderation events
   "chat:messageDeleted": (data: { chatGroupId: string; messageId: string; moderation?: boolean; userId?: string }) => void
   "chat:memberBanned": (data: { chatGroupId: string; userId: string; banned: boolean }) => void
-  "chat:memberMuted": (data: { chatGroupId: string; userId: string; muted: boolean; reason?: string }) => void
+  /** `mutedBy` only on the muted member's own copy of a mute (`emitChatMemberMuted`). */
+  "chat:memberMuted": (data: { chatGroupId: string; userId: string; muted: boolean; reason?: string; mutedBy?: MutedBy }) => void
   /**
    * Somebody left the room themselves. `userId` is the leaver's handle in this
    * event for everyone else, their own real id on their own sockets — the same
@@ -2022,14 +2024,16 @@ export function emitChatMemberLeft(
 }
 
 /**
- * Emit a member mute/unmute to the chat room
+ * Emit a member mute/unmute to the chat room. `mutedBy` (who muted, as one
+ * word) goes on the muted member's own copy of a mute and on no one else's.
  */
 export function emitChatMemberMuted(
   chatGroupId: string,
   userId: string,
   muted: boolean,
   reason?: string,
-  scope?: RoomScope
+  scope?: RoomScope,
+  mutedBy?: MutedBy
 ): void {
   const io = currentIo()
   if (!io) return
@@ -2037,7 +2041,13 @@ export function emitChatMemberMuted(
     chatGroupId,
     io.in(`chat:${chatGroupId}`),
     "chat:memberMuted",
-    (idFor) => ({ chatGroupId, userId: idFor(userId), muted, reason }),
+    (idFor, _recognises, viewer) => ({
+      chatGroupId,
+      userId: idFor(userId),
+      muted,
+      reason,
+      ...(muted && mutedBy && viewer === userId && { mutedBy }),
+    }),
     scope
   )
 }

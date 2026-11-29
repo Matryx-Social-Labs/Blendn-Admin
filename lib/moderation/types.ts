@@ -28,3 +28,10 @@ export interface OpenAIModerationCategory {
   violence: number
   "violence/graphic": number
 }
+
+/**
+ * Who muted somebody in a room, as the muted person is told it: one word, never
+ * an id. `auto` is the room's filter (`muted_by` NULL), `host` a person running
+ * the night, `staff` a member of Blend'n staff (`mutedByOf`).
+ */
+export type MutedBy = "auto" | "host" | "staff"

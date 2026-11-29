@@ -2,6 +2,7 @@ import { test, expect, request as playwrightRequest, type APIRequestContext } fr
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
+import { io as connect, type Socket } from "socket.io-client"
 
 import { signAccessToken } from "../lib/mobile-auth"
 import { roomHandle } from "../lib/room-handle"
@@ -21,18 +22,23 @@ import { statePathFor } from "./global-setup"
  *
  * Each reads both room reads the composer loads (`write.mutedBy`) and is
  * refused a send (`mutedBy` on the 403). The control's reads carry no
- * `mutedBy`. Each member row is read back and printed (`[readback]`).
+ * `mutedBy`. Every guest has a socket in the room: each muted guest's own
+ * `chat:memberMuted` carries the word, the control's copy of all three never
+ * does. Each member row is read back and printed (`[readback]`).
  */
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-t00p1-${randomUUID().slice(0, 8)}`
 const HOUR = 60 * 60 * 1000
 const users: string[] = []
 const contexts: APIRequestContext[] = []
+const sockets: Socket[] = []
+type Muted = { chatGroupId: string; userId: string; muted: boolean; reason?: string; mutedBy?: string }
 let eventId = ""
 let roomId = ""
 
 test.afterAll(async () => {
   try {
+    for (const s of sockets) s.disconnect()
     for (const c of contexts) await c.dispose()
     if (roomId) {
       await db.moderation_flags.deleteMany({ where: { chat_group_id: roomId } })
@@ -68,6 +74,21 @@ async function context(opts: { token?: string; storageState?: string }, baseURL:
   })
   contexts.push(ctx)
   return ctx
+}
+
+/** A guest's socket in the room, recording every `chat:memberMuted` it hears. */
+async function listen(token: string, baseURL: string | undefined) {
+  const socket = connect(baseURL ?? "http://localhost:3000", { auth: { token }, transports: ["websocket"] })
+  sockets.push(socket)
+  const heard: Muted[] = []
+  socket.on("chat:memberMuted", (m: Muted) => heard.push(m))
+  socket.on("error", (e: unknown) => console.log(`[socket] error ${JSON.stringify(e)}`))
+  await new Promise<void>((resolve, reject) => {
+    socket.once("connect", () => resolve())
+    socket.once("connect_error", reject)
+  })
+  socket.emit("join:chat", roomId)
+  return heard
 }
 
 async function readBack(userId: string, label: string) {
@@ -108,6 +129,11 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
   const apps = Object.fromEntries(
     await Promise.all(Object.entries(people).map(async ([k, u]) => [k, await context({ token: signAccessToken(u.id, u.email) }, baseURL)] as const))
   ) as Record<keyof typeof people, APIRequestContext>
+  const heard = Object.fromEntries(
+    await Promise.all(Object.entries(people).map(async ([k, u]) => [k, await listen(signAccessToken(u.id, u.email), baseURL)] as const))
+  ) as Record<keyof typeof people, Muted[]>
+  // No ack on a join: give the server's membership check a moment before anything is emitted.
+  await new Promise((r) => setTimeout(r, 1500))
 
   // The room's own path: three slurs, each hidden by the keyword filter; the third mutes.
   for (let i = 1; i <= 3; i++) {
@@ -125,6 +151,17 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
   }
 
   const expected = { auto: "auto", host: "host", staff: "staff", control: undefined } as const
+
+  // The "Just now" line's source: each muted guest's own copy says who; the bystander's never does.
+  for (const key of ["auto", "host", "staff"] as const) {
+    await expect.poll(() => heard[key].filter((m) => m.userId === people[key].id && m.muted).length, { timeout: 10_000 }).toBe(1)
+    const own = heard[key].find((m) => m.userId === people[key].id && m.muted)
+    console.log(`[socket] ${key}'s own chat:memberMuted ${JSON.stringify({ muted: own?.muted, reason: own?.reason, mutedBy: own?.mutedBy })}`)
+    expect(own?.mutedBy).toBe(expected[key])
+  }
+  await expect.poll(() => heard.control.filter((m) => m.muted).length, { timeout: 10_000 }).toBe(3)
+  console.log(`[socket] control heard ${JSON.stringify(heard.control.map((m) => ({ muted: m.muted, mutedBy: m.mutedBy })))}`)
+  for (const m of heard.control) expect(m).not.toHaveProperty("mutedBy")
   for (const key of Object.keys(people) as (keyof typeof people)[]) {
     const app = apps[key]
     const eventRead = await app.get(`/api/mobile/events/${eventId}/chat`)

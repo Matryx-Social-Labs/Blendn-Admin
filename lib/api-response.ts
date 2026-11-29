@@ -189,11 +189,14 @@ export function errorResponse(
   status: number = 400,
   errorCode?: string,
   /** The reason, in `reasonCode`, when `errorCode` must stay what it was. */
-  reasonCode?: string
+  reasonCode?: string,
+  /** A mute's `mutedBy` (`mutedRefusalResponse`); spread first, so it never overrides the four above. */
+  extra?: { mutedBy?: string }
 ): NextResponse<ApiResponse> {
   const code = errorCode ?? defaultErrorCode(status)
   return NextResponse.json(
     {
+      ...extra,
       success: false,
       error: message,
       ...(code && { errorCode: code }),

@@ -11,7 +11,8 @@ import { idForViewer } from "@/lib/room-handle"
 import { crewMemberImages, namesInRoom } from "@/lib/identity"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { moderateMessage, checkSpam, preSaveCheck, inlineFlags, recordHide } from "@/lib/moderation"
-import { bannedRefusal, checkAndAutoUnmute, hideMessage, flagForReview, checkAndAutoMute, mutedRefusal } from "@/lib/moderation/actions"
+import { bannedRefusal, checkAndAutoUnmute, hideMessage, flagForReview, checkAndAutoMute, mutedByOf } from "@/lib/moderation/actions"
+import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
 import { notChecked, type ModerationCheck } from "@/lib/moderation/openai-moderation"
 import { textCheckFor } from "@/lib/moderation/staging-override"
 import { discardAndRefuse, refuseBigRoomWhileDown, verdictForBigRoom } from "@/lib/moderation/degraded-room"
@@ -272,6 +273,8 @@ export async function GET(
         allowed: writeDenial === null,
         reason: writeDenial?.reason ?? null,
         reasonCode: writeDenial?.reason ?? null,
+        // Who muted you, only while you are (`mutedByOf`).
+        ...(writeDenial?.reason === "muted" && { mutedBy: await mutedByOf(membership.muted_by) }),
         message:
           writeDenial && writeDenial.reason !== "muted" && writeDenial.reason !== "banned" && writeDenial.reason !== "left" && writeDenial.reason !== "not_member"
             ? chatClosedMessage(writeDenial.reason)
@@ -428,7 +431,7 @@ export async function POST(
       const wasUnmuted = await checkAndAutoUnmute(user.userId, chatGroupId)
       if (wasUnmuted) effectiveStatus = "active"
       if (!wasUnmuted) {
-        return errorResponse(mutedRefusal(membership), 403, ErrorCode.USER_MUTED)
+        return mutedRefusalResponse(membership)
       }
       // User was auto-unmuted, proceed with sending
     }
@@ -459,7 +462,7 @@ export async function POST(
         return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, denial.reason)
       }
       if (denial.reason === "muted") {
-        return errorResponse(mutedRefusal(membership), 403, ErrorCode.USER_MUTED, denial.reason)
+        return mutedRefusalResponse(membership, denial.reason)
       }
       if (denial.reason === "left") {
         return errorResponse(LEFT_ROOM_MESSAGE, 403, ErrorCode.LEFT_ROOM, denial.reason)
