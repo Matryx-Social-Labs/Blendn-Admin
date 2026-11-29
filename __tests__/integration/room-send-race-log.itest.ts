@@ -164,6 +164,24 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     expect(raceLines()).toEqual([{ inlineMs: 50, outcome: "verdict", route }])
   })
 
+  it("counts from the check's start, beside the write, not from the race", async () => {
+    const r = await liveRoom()
+    mockCheckText.mockImplementation(after(50, CLEAN))
+    const res = send(r, `overlapped ${route}`)
+    // 30 ms pass while the row is being written (the check has started, the race is not armed yet)…
+    let armedEarly = true
+    await advanceWhen(() => {
+      if (mockCheckText.mock.calls.length === 0) return false
+      armedEarly = raceArmed()
+      return true
+    }, 30)
+    expect(armedEarly).toBe(false)
+    // …and 20 more once the race waits: the verdict lands at 50, all of it counted.
+    await advanceWhen(raceArmed, 20)
+    expect((await res).status).toBe(201)
+    expect(raceLines()).toEqual([{ inlineMs: 50, outcome: "verdict", route }])
+  })
+
   it("logs a 1,500 ms verdict as `timeout` at the 1 s mark, and the line is still emitted", async () => {
     const r = await liveRoom()
     mockCheckText.mockImplementation(after(1500, CLEAN))
@@ -178,14 +196,14 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     const r = await liveRoom()
     mockCheckText.mockRejectedValue(new Error("vendor exploded"))
     expect((await send(r, `broken ${route}`)).status).toBe(201)
-    expect(raceLines()).toEqual([{ inlineMs: expect.any(Number), outcome: "error", route }])
+    expect(raceLines()).toEqual([{ inlineMs: 0, outcome: "error", route }])
   })
 
   it("logs the vendor's own error answer (a 5xx, the breaker open) as `error`", async () => {
     const r = await liveRoom()
     mockCheckText.mockResolvedValue({ checked: false, reason: "error" })
     expect((await send(r, `down ${route}`)).status).toBe(201)
-    expect(raceLines()).toEqual([{ inlineMs: expect.any(Number), outcome: "error", route }])
+    expect(raceLines()).toEqual([{ inlineMs: 0, outcome: "error", route }])
   })
 
   it("logs no key as `no_key`, through the real check", async () => {
@@ -193,7 +211,7 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     delete process.env.OPENAI_API_KEY
     mockCheckText.mockImplementation((content: string) => realModeration.checkTextContent(content))
     expect((await send(r, `keyless ${route}`)).status).toBe(201)
-    expect(raceLines()).toEqual([{ inlineMs: expect.any(Number), outcome: "no_key", route }])
+    expect(raceLines()).toEqual([{ inlineMs: 0, outcome: "no_key", route }])
   })
 
   it("adds the big room's awaited late verdict, and only there", async () => {
@@ -205,6 +223,27 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     await advanceWhen(() => mockHere.mock.calls.length > 0, 500)
     expect((await res).status).toBe(201)
     expect(raceLines()).toEqual([{ inlineMs: 1000, outcome: "timeout", route, lateMs: 500, lateOutcome: "verdict" }])
+  })
+
+  it("logs a big room's refusal too: no late verdict, a 503, and the late outcome said", async () => {
+    const r = await liveRoom()
+    mockHere.mockResolvedValue(BIG)
+    mockCheckText.mockImplementation(after(1500, { checked: false, reason: "error" }))
+    const res = send(r, `refused ${route}`)
+    await advanceWhen(raceArmed, 1000)
+    await advanceWhen(() => mockHere.mock.calls.length > 0, 500)
+    expect((await res).status).toBe(503)
+    expect(raceLines()).toEqual([{ inlineMs: 1000, outcome: "timeout", route, lateMs: 500, lateOutcome: "error" }])
+    expect(emitted).toEqual([])
+  })
+
+  it("logs one `verdict` line for a line the model hides inside the second, and emits nothing", async () => {
+    const r = await liveRoom()
+    mockCheckText.mockResolvedValue({ checked: true, result: { action: "hide", source: "openai_text", categories: { hate: 0.99 }, confidence: 0.99 } })
+    const res = await send(r, `hidden quietly ${route}`)
+    expect(res.status).toBe(200)
+    expect(raceLines()).toEqual([{ inlineMs: 0, outcome: "verdict", route }])
+    expect(emitted).toEqual([])
   })
 
   it("carries exactly the allowed keys: no user, message, room or event id, no content, no categories", async () => {

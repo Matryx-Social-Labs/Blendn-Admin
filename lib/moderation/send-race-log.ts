@@ -19,9 +19,9 @@ import type { ModerationCheck } from "./openai-moderation"
  * Measurement only. It never throws into the route and never changes what the
  * send does; a send refused or hidden before the race logs nothing.
  */
-export const ROOM_SEND_RACE_LOG = "Room send moderation race"
+const ROOM_SEND_RACE_LOG = "Room send moderation race"
 
-export type RaceOutcome = "verdict" | "timeout" | "error" | "no_key"
+type RaceOutcome = "verdict" | "timeout" | "error" | "no_key"
 
 /** `checked` is a verdict whatever it says; otherwise the check's own reason. */
 const outcomeOf = (check: ModerationCheck): RaceOutcome => (check.checked ? "verdict" : check.reason)
@@ -40,7 +40,12 @@ export function raceTiming(route: "group" | "event") {
     },
     /** A big room's awaited late verdict. */
     late(check: ModerationCheck) {
-      if (line) line = { ...line, lateMs: Math.round(performance.now() - raceEndedAt), lateOutcome: outcomeOf(check) }
+      // Called inside verdictForBigRoom's try, whose catch refuses the send: this must never throw either.
+      try {
+        if (line) line = { ...line, lateMs: Math.round(performance.now() - raceEndedAt), lateOutcome: outcomeOf(check) }
+      } catch {
+        // The late fields are lost; the send is not refused for it.
+      }
     },
     /** Once, and never into the caller. */
     log() {
