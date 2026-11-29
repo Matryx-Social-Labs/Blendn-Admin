@@ -8,7 +8,7 @@ import { auditInTx } from "@/lib/audit-log"
 import { getAuth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { relabelKeepsHeldBack } from "@/lib/feedback-digest"
-import { ISSUE_CATEGORIES, SENTIMENTS } from "@/lib/sentiment/taxonomy"
+import { isIssueCategory, isSentiment } from "@/lib/sentiment/taxonomy"
 import { eventPermissions, eventPermissionSelect } from "@/lib/rbac"
 import { actorFor } from "@/lib/org-membership"
 
@@ -35,7 +35,7 @@ export async function correctFeedbackLabel(
   const session = await getAuth()
   if (!session?.user) throw new Refusal("Not authenticated")
   // A server action is a public endpoint: the label is checked before it is judged or written.
-  if (!SENTIMENTS.includes(sentiment) || !ISSUE_CATEGORIES.includes(category)) throw new Refusal(REFUSED)
+  if (!isSentiment(sentiment) || !isIssueCategory(category)) throw new Refusal(REFUSED)
 
   const row = await db.event_feedback.findUnique({
     where: { id: feedbackId },
@@ -49,6 +49,12 @@ export async function correctFeedbackLabel(
     throw new Refusal("Not authorised to correct this label")
   }
 
+  /*
+   * Read committed, on purpose: each read after the lock sees the correction that held it. Under repeatable read the
+   * snapshot is the lock statement's, taken before the wait, and two corrections each allowed alone both went through
+   * (relabel-held-back.itest.ts). The sentiment sweeper's labels can still land mid-check; they are the room's, not
+   * the host's. Time for a big night's read.
+   */
   const allowed = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`feedback-label:${row.event_id}`}, 0))`
     const keeps = await relabelKeepsHeldBack(tx, row.event_id, feedbackId, { sentiment, category })
@@ -66,7 +72,7 @@ export async function correctFeedbackLabel(
       details: { sentiment, category },
     })
     return keeps
-  })
+  }, { timeout: 15_000 })
   if (!allowed) throw new Refusal(REFUSED)
 
   revalidatePath(`/dashboard/events/${row.event_id}/feedback`)

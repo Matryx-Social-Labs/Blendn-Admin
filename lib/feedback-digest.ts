@@ -218,11 +218,10 @@ export async function relabelKeepsHeldBack(
   feedbackId: string,
   label: { sentiment: feedback_sentiment; category: issue_category }
 ): Promise<boolean> {
-  const [rows, members, frozen] = await Promise.all([
-    tx.event_feedback.findMany({ where: { event_id: eventId }, select: { id: true, created_at: true, sentiment: true, category: true, topic: true, message: { select: { user_id: true } } } }),
-    tx.chat_group_members.count({ where: { chat_group: { event_id: eventId } } }),
-    tx.event_feedback_tallies.findUnique({ where: { event_id: eventId }, select: { population: true, contributors: true, top_messages: true } }),
-  ])
+  // One after another: a transaction is one connection.
+  const rows = await tx.event_feedback.findMany({ where: { event_id: eventId }, select: { id: true, created_at: true, sentiment: true, category: true, topic: true, message: { select: { user_id: true } } } })
+  const members = await tx.chat_group_members.count({ where: { chat_group: { event_id: eventId } } })
+  const frozen = await tx.event_feedback_tallies.findUnique({ where: { event_id: eventId }, select: { population: true, contributors: true, top_messages: true } })
   const row = rows.find((r) => r.id === feedbackId)
   if (!row) return false
   const tallied = (list: typeof rows) => tallyFeedback(list.map((r) => ({ sentiment: r.sentiment, category: r.category, topic: r.topic, userId: r.message?.user_id ?? null })))

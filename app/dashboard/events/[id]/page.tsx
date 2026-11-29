@@ -42,6 +42,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /**
+ * Logged issues as a venue is sent them (`alertsForVenue`). Its copy of the entry alert asks the night's complaint
+ * names it is given (`raised`, SCRUM-1494), read only when there is one to decide. The night's names, not the
+ * window's the alert was logged in: a name the night withholds is withheld here too, whatever the window held.
+ */
+async function issuesForVenue<T extends { kind: string; body: string }>(event: Parameters<typeof buildFeedbackDigest>[0], issues: T[]): Promise<T[]> {
+  const raised = issues.some((i) => i.kind === "entry_backing_up") ? (await buildFeedbackDigest(event, "venue", null)).raised : []
+  return alertsForVenue(issues, raised)
+}
+
+/**
  * The event's front door.
  *
  * This page used to render the staged editor, so opening an event to see how it
@@ -61,15 +71,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * moved here from the Room page, where they shared a column with the feed
  * (step 15), and the QR & link tab is new.
  */
-/**
- * Logged issues as a venue is sent them (`alertsForVenue`). Its copy of the entry alert asks the night's complaint
- * names it is given (`raised`, SCRUM-1494), read only when there is one to decide.
- */
-async function issuesForVenue<T extends { kind: string; body: string }>(event: Parameters<typeof buildFeedbackDigest>[0], issues: T[]): Promise<T[]> {
-  const raised = issues.some((i) => i.kind === "entry_backing_up") ? (await buildFeedbackDigest(event, "venue", null)).raised : []
-  return alertsForVenue(issues, raised)
-}
-
 export default async function EventDetailPage({
   params,
   searchParams,

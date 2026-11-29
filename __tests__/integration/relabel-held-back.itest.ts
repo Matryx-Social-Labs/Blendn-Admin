@@ -11,7 +11,7 @@ let session: { user: { id: string; role: "organizer" } } | null = null
 jest.mock("@/lib/auth", () => ({ getAuth: async () => (session ? { ...session, user: { signedInAt: Date.now(), ...session.user } } : null) }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 
-import type { feedback_sentiment, issue_category } from "@prisma/client"
+import { Prisma, type feedback_sentiment, type issue_category } from "@prisma/client"
 
 import { correctFeedbackLabel } from "@/app/dashboard/events/[id]/feedback/actions"
 import { buildFeedbackDigest } from "@/lib/feedback-digest"
@@ -72,7 +72,7 @@ async function night({ old = false } = {}) {
   const praise: string[] = []
   for (const who of people.slice(8, 14)) praise.push(await says(who, "positive", "other"))
   session = { user: { id: host, role: "organizer" } }
-  return { eventId, host, crowding, other, praise }
+  return { eventId, host, crowding, other, praise, people, says }
 }
 
 const eventRow = (id: string) => db.events.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, end_time: true, timezone: true } })
@@ -159,5 +159,62 @@ describe("the Live tab's 30 minutes", () => {
     await expect(tries(fresh.id, "negative", "other")).rejects.toThrow("Could not correct the label")
     await tries(crowding[0], "negative", "other")
     expect(await label(crowding[0])).toEqual({ sentiment: "negative", category: "other", source: "human" })
+  })
+})
+
+describe("two corrections at once", () => {
+  it("are judged one after the other: each allowed alone, only one goes through together", async () => {
+    const { other, people, says } = await night()
+    // `other` at six people, one each: one moved out leaves five (shown), two leave four (held).
+    await says(people[8], "negative", "other")
+    const settled = await Promise.allSettled([tries(other[0], "negative", "crowding"), tries(other[1], "negative", "crowding")])
+    expect(settled.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"])
+    expect(settled.find((r) => r.status === "rejected")).toMatchObject({ reason: expect.objectContaining({ message: "Could not correct the label" }) })
+    const actions = (await Promise.all([audited(other[0]), audited(other[1])])).flat().map((a) => a.action).sort()
+    expect(actions).toEqual(["feedback.label_corrected", "feedback.label_correction_refused"])
+  })
+})
+
+describe("after the purge has frozen the people", () => {
+  it("judges a move on the frozen contributors, as the Feedback tab reads them", async () => {
+    const { eventId, other, praise } = await night()
+    // Crowding has five people on the rows but four frozen: held, on the page and to the check. A tally frozen before
+    // the largest share was recorded (`top_messages` null) reads without it.
+    await db.event_feedback_tallies.create({ data: { event_id: eventId, population: 14, contributors: { entry_queue: 3, crowding: 4, other: 5 }, top_messages: Prisma.DbNull } })
+    expect((await hostSees(eventId)).feedback.categories.find((c) => c.category === "crowding")).toEqual({ category: "crowding", count: null, suppressed: true })
+    await expect(tries(other[0], "negative", "crowding")).rejects.toThrow("Could not correct the label")
+    await tries(praise[0], "neutral", "other")
+    expect(await label(praise[0])).toEqual({ sentiment: "neutral", category: "other", source: "human" })
+  })
+})
+
+describe("a safety report in a calm mood", () => {
+  it("counts in its category whatever the mood, so a move into it while held is refused", async () => {
+    const { eventId, praise, people, says } = await night()
+    await says(people[8], "neutral", "safety_conduct")
+    await says(people[9], "neutral", "safety_conduct")
+    expect((await hostSees(eventId)).feedback.categories.find((c) => c.category === "safety_conduct")).toEqual({ category: "safety_conduct", count: null, suppressed: true })
+    await expect(tries(praise[2], "neutral", "safety_conduct")).rejects.toThrow("Could not correct the label")
+    expect(await label(praise[2])).toEqual({ sentiment: "positive", category: "other", source: "lexicon" })
+  })
+})
+
+describe("the action's own doors", () => {
+  it("refuses a label outside the taxonomy in the same words, and writes nothing", async () => {
+    const { praise } = await night()
+    await expect(tries(praise[0], "furious" as never, "other")).rejects.toThrow("Could not correct the label")
+    await expect(tries(praise[0], "negative", "parking" as never)).rejects.toThrow("Could not correct the label")
+    expect(await label(praise[0])).toEqual({ sentiment: "positive", category: "other", source: "lexicon" })
+    expect(await audited(praise[0])).toEqual([])
+  })
+
+  it("refuses an organizer of another organisation before anything is judged or audited", async () => {
+    const { praise } = await night()
+    const stranger = await makeUser(testId("rl-stranger"), "organizer")
+    users.push(stranger)
+    session = { user: { id: stranger, role: "organizer" } }
+    await expect(tries(praise[0], "neutral", "other")).rejects.toThrow("Not authorised to correct this label")
+    expect(await label(praise[0])).toEqual({ sentiment: "positive", category: "other", source: "lexicon" })
+    expect(await audited(praise[0])).toEqual([])
   })
 })
