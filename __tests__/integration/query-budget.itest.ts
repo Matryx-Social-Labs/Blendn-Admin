@@ -11,7 +11,7 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { venueDayFor } from "@/lib/venue-day"
 
-import { db, closeDb, makeUser, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, testId } from "./helpers"
 
 /**
  * The repeatable benchmark — E15's deliverable.
@@ -198,6 +198,9 @@ async function room(members: number, speakers = members) {
     },
   })
   events.push(event.id)
+  await db.event_occurrences.create({
+    data: { event_id: event.id, occurs_on: new Date(event.start_time.toISOString().slice(0, 10)), start_time: event.start_time, end_time: event.end_time },
+  })
   const group = await db.chat_groups.create({
     data: { event_id: event.id, name: "room", status: "active" },
   })
@@ -217,6 +220,8 @@ async function room(members: number, speakers = members) {
     }
     people.push({ id, token: signAccessToken(id, u.email) })
   }
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(event.id, ...people.map((p) => p.id))
   return { groupId: group.id, people }
 }
 

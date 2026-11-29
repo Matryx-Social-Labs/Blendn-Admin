@@ -7,7 +7,7 @@ import { NextRequest } from "next/server"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const messages = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -42,6 +42,8 @@ beforeAll(async () => {
   events.push(eventId)
   groupId = (await db.chat_groups.create({ data: { event_id: eventId, name: ROOM_NAME, status: "active" }, select: { id: true } })).id
   await db.chat_group_members.create({ data: { chat_group_id: groupId, user_id: member, status: "active", anonymous_name: testId("Heron") } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(eventId, member)
   for (const [who, id] of [["member", member], ["stranger", stranger]] as const) {
     const { email } = await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })
     tokens[who] = await signAccessToken(id, email)

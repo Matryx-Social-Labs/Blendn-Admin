@@ -20,7 +20,7 @@ import { sweepExpiredChats } from "@/lib/chat-lifecycle"
 import { CREW } from "@/lib/constants"
 import { conversationPair } from "@/lib/conversations"
 import { purgeLapsedCrewLikes } from "@/lib/crews/sweep"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { roomHandle } from "@/lib/room-handle"
 import { db, testId } from "./helpers"
 import { api, arrive, befriend, cleanupCrewWorld, crewOf, liveEvent, person, socketHarness, until, type Person } from "./crew-world"
@@ -141,7 +141,7 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     expect(roster.body.data.participants.map((p: { name: string }) => p.name).sort()).toEqual(
       [a1, a2, b1, b2].map((p) => w.pseudonyms.get(p.id)).sort()
     )
-    expect(await canJoinChat(a3.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(a3.id, roomId)).not.toBeNull()
     expect((await api.read(b3, roomId)).status).toBe(403)
     // "It's a Blend" to everyone let in but the person whose like made it; naming nobody.
     const told = await db.notifications.findMany({ where: { kind: "blend", user_id: { in: [a1, a2, a3, b1, b2, b3].map((p) => p.id) } }, select: { user_id: true, body: true } })
@@ -152,7 +152,7 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     // in later and has no row — not let in, not on the roster.
     await arrive(w.eventId, w.occurrenceId, a3)
     expect(await db.chat_group_members.count({ where: { chat_group_id: roomId, user_id: a3.id } })).toBe(0)
-    expect(await canJoinChat(a3.id, roomId)).toBe(false)
+    expect(await chatJoinDenial(a3.id, roomId)).not.toBeNull()
     expect((await api.read(a3, roomId)).status).toBe(403)
     expect((await api.roster(a1, roomId)).body.data.participants).toHaveLength(4)
   })
@@ -454,7 +454,7 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     expect((await db.chat_groups.findUniqueOrThrow({ where: { id: w.roomId }, select: { status: true } })).status).toBe("active")
     expect(await until(async () => !(await sockets.inRoom(w.roomId, b2.id)))).toBe(true)
     for (const p of [a2, b2]) {
-      expect(await canJoinChat(p.id, w.roomId)).toBe(false)
+      expect(await chatJoinDenial(p.id, w.roomId)).not.toBeNull()
       expect((await api.send(p, w.roomId)).status).toBe(403)
     }
     // Everyone else keeps the room: a1 writes, b1 hears it live, b2 does not.
@@ -462,7 +462,7 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     expect((await api.send(a1, w.roomId, "still here")).status).toBe(201)
     expect(await until(() => listener.heard.message.some((m) => m.message.content === "still here"))).toBe(true)
     expect(blockedOne.heard.message.some((m) => m.message.content === "still here")).toBe(false)
-    for (const p of [a1, b1]) expect(await canJoinChat(p.id, w.roomId)).toBe(true)
+    for (const p of [a1, b1]) expect(await chatJoinDenial(p.id, w.roomId)).toBeNull()
     // Neither of the pair lists it; everyone else's roster goes on without them.
     expect((await api.blends(a2)).body.data.blends.map((b: { blendId: string }) => b.blendId)).not.toContain(w.blendId)
     expect((await api.roster(a1, w.roomId)).body.data.participants).toHaveLength(2)
@@ -519,7 +519,7 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     const w = await blended("clock")
     await db.blends.update({ where: { id: w.blendId }, data: { closes_at: new Date(Date.now() - 60_000) } })
     // The door is the clock, before any sweep.
-    expect(await canJoinChat(w.a[0].id, w.roomId)).toBe(false)
+    expect(await chatJoinDenial(w.a[0].id, w.roomId)).not.toBeNull()
     await sweepExpiredChats()
     expect((await db.chat_groups.findUniqueOrThrow({ where: { id: w.roomId }, select: { status: true } })).status).toBe("archived")
     // Closed on its clock, so the open-only index no longer holds it.
@@ -535,7 +535,7 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
   it("a suspended member drops out of the Blend", async () => {
     const w = await blended("susp")
     await db.user.update({ where: { id: w.b[1].id }, data: { suspended_at: new Date() } })
-    expect(await canJoinChat(w.b[1].id, w.roomId)).toBe(false)
+    expect(await chatJoinDenial(w.b[1].id, w.roomId)).not.toBeNull()
     expect((await api.roster(w.a[0], w.roomId)).body.data.participants).toHaveLength(3)
   })
 })
@@ -636,7 +636,7 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
     expect((await db.blends.findUniqueOrThrow({ where: { id: w.blendId }, select: { closed_at: true } })).closed_at).toBeInstanceOf(Date)
     expect((await db.chat_groups.findUniqueOrThrow({ where: { id: w.roomId }, select: { status: true } })).status).toBe("archived")
     expect(await until(async () => !(await sockets.inRoom(w.roomId, w.a[0].id)))).toBe(true)
-    expect(await canJoinChat(w.a[0].id, w.roomId)).toBe(false)
+    expect(await chatJoinDenial(w.a[0].id, w.roomId)).not.toBeNull()
   })
 
   it("a moderator hiding a side closes its Blend at once, and the hidden crew can be liked by nobody", async () => {
@@ -664,7 +664,7 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
   it("a side hidden without its close landing still ends the Blend for everyone (the door reads hidden_at)", async () => {
     const w = await blendedPair("hid2")
     await db.crews.update({ where: { id: w.B.crewId }, data: { hidden_at: new Date() } })
-    for (const p of [w.a[0], w.b[0]]) expect(await canJoinChat(p.id, w.roomId)).toBe(false)
+    for (const p of [w.a[0], w.b[0]]) expect(await chatJoinDenial(p.id, w.roomId)).not.toBeNull()
     expect((await api.send(w.a[0], w.roomId)).status).toBe(403)
   })
 
@@ -674,8 +674,8 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
     expect(await sockets.joins(leaver, w.roomId)).toBe(true)
     expect((await api.remove(w.a[2], w.A.crewId, w.a[2].id)).body.data).toEqual({ dissolved: false })
     expect(await until(async () => !(await sockets.inRoom(w.roomId, w.a[2].id)))).toBe(true)
-    expect(await canJoinChat(w.a[2].id, w.roomId)).toBe(false)
-    expect(await canJoinChat(w.a[0].id, w.roomId)).toBe(true)
+    expect(await chatJoinDenial(w.a[2].id, w.roomId)).not.toBeNull()
+    expect(await chatJoinDenial(w.a[0].id, w.roomId)).toBeNull()
   })
 
   it("an erased member is out of the Blend; it goes on for the rest", async () => {
@@ -688,7 +688,7 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
     expect(await db.blend_reveals.count({ where: { user_id: w.a[2].id } })).toBe(0)
     expect((await db.blends.findUniqueOrThrow({ where: { id: w.blendId }, select: { closed_at: true } })).closed_at).toBeNull()
     expect((await api.send(w.b[0], w.roomId, "after the erasure")).status).toBe(201)
-    expect(await canJoinChat(w.a[0].id, w.roomId)).toBe(true)
+    expect(await chatJoinDenial(w.a[0].id, w.roomId)).toBeNull()
   })
 })
 

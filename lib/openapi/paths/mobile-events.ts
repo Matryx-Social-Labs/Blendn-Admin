@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { ErrorResponseSchema, MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, PARTICIPATION_GATE, RoomPersonFactsFields, standardErrors, wrap, bearerAuth, ROOM_BAN_GATE } from "@/lib/openapi/schemas/common"
+import { CHECK_IN_REQUIRED_NOTE, checkInRequiredError, ErrorResponseSchema, MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, PARTICIPATION_GATE, RoomCheckInRequiredSchema, RoomPersonFactsFields, standardErrors, wrap, bearerAuth, ROOM_BAN_GATE } from "@/lib/openapi/schemas/common"
 import {
   EventQuerySchema,
   EventCheckinRequestSchema,
@@ -886,15 +886,16 @@ const RoomNotOpenYetSchema = z
   .openapi("RoomNotOpenYet")
 
 const NOT_OPEN_YET_NOTE =
-  " Somebody entitled (RSVP going, or saved) who asks before the room opens gets 403 `CHAT_CLOSED` with `reasonCode` `NOT_OPEN_YET` and `opensAt` (ISO 8601), " +
-  "plus `chatGroupId` when the room already exists; nothing is written, no membership. Somebody not entitled gets the generic 403 without `opensAt`."
+  " Somebody the room admits who asks before it opens (a host before doors) gets 403 `CHAT_CLOSED` with `reasonCode` `NOT_OPEN_YET` and `opensAt` (ISO 8601), " +
+  "plus `chatGroupId` when the room already exists; nothing is written, no membership. Anybody else gets `CHECK_IN_REQUIRED`, without `opensAt`. " +
+  CHECK_IN_REQUIRED_NOTE
 
 registry.registerPath({
   method: "get",
   path: "/api/mobile/events/{eventId}/chat",
   tags: ["Mobile Events"],
   summary: "Get event chat messages (must be checked in)",
-  description: "Returns paginated messages. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. A non-member is joined if entitled (checked in, or RSVP going or saved while the room is open: from doors to a day after the end); a `banned` member is refused 403 `USER_BANNED` instead of being served the room; a draft event answers 404. Somebody who left the room themselves is NOT rejoined: 403 `LEFT_ROOM` with `chatGroupId` in the body (rejoin with `DELETE /chat/groups/{chatGroupId}/leave`, or by checking in). `mute` is your own mute of the room's pushes. A day after the event ends the room is closed to everyone, members included: 403 `CHAT_CLOSED` with `reasonCode` `ROOM_CLOSED` (SCRUM-1026; it is kept server-side only, then purged). Lines from anybody in a block with you either way, anybody you closed a conversation with or reported are left out, and `pagination.totalCount` counts the lines you can read (SCRUM-1476)." + NOT_OPEN_YET_NOTE,
+  description: "Returns paginated messages. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. A non-member is joined if the room admits them (checked in at the event, or running it); nobody else is joined, no room is made for them, and no member row is written; a `banned` member is refused 403 `USER_BANNED` instead of being served the room; a draft event answers 404. Somebody who left the room themselves is NOT rejoined: 403 `LEFT_ROOM` with `chatGroupId` in the body (rejoin with `DELETE /chat/groups/{chatGroupId}/leave`, or by checking in). `mute` is your own mute of the room's pushes. A day after the event ends the room is closed to everyone, members included: 403 `CHAT_CLOSED` with `reasonCode` `ROOM_CLOSED` (SCRUM-1026; it is kept server-side only, then purged). Lines from anybody in a block with you either way, anybody you closed a conversation with or reported are left out, and `pagination.totalCount` counts the lines you can read (SCRUM-1476)." + NOT_OPEN_YET_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -908,7 +909,10 @@ registry.registerPath({
   responses: {
     200: { description: "Chat messages", content: { "application/json": { schema: wrap(EventChatResponseSchema) } } },
     ...standardErrors,
-    403: { description: "Forbidden; or, with `reasonCode` `NOT_OPEN_YET`, the room has not opened yet", content: { "application/json": { schema: RoomNotOpenYetSchema } } },
+    403: {
+      description: "Forbidden; with `reasonCode` `CHECK_IN_REQUIRED`, not admitted (no check-in at the event); with `reasonCode` `NOT_OPEN_YET`, the room has not opened yet",
+      content: { "application/json": { schema: z.union([RoomCheckInRequiredSchema, RoomNotOpenYetSchema]) } },
+    },
   },
 })
 
@@ -926,7 +930,7 @@ registry.registerPath({
     "",
     "If caught before the send returns, response has `moderation_hidden: true`, `content: null`. Message is never broadcast.",
     "",
-    "**Error codes:** `USER_MUTED` (403), `USER_BANNED` (403), `NOT_CHECKED_IN` (403), `SPAM_BLOCKED` (429), `MODERATION_UNAVAILABLE` (503)",
+    "**Error codes:** `USER_MUTED` (403), `USER_BANNED` (403), `FORBIDDEN` with `reasonCode` `CHECK_IN_REQUIRED` (403), `SPAM_BLOCKED` (429), `MODERATION_UNAVAILABLE` (503)",
     "",
     MODERATION_UNAVAILABLE_NOTE,
     "",
@@ -941,6 +945,7 @@ registry.registerPath({
     201: { description: "Message sent (check `moderation_hidden` — if true, content was blocked)", content: { "application/json": { schema: wrap(z.object({ message: ChatMessageSchema })) } } },
     503: moderationUnavailableError,
     ...standardErrors,
+    403: checkInRequiredError,
   },
 })
 

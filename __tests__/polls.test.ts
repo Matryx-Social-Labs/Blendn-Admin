@@ -69,7 +69,7 @@ function pollWith(counts: number[], over: Record<string, unknown> = {}) {
     options: optionRows(counts.length),
     message: {
       deleted_at: null,
-      chat_group: { event_id: EVENT, event: { status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) }, members: [{ status: "active", banned_by: null }] },
+      chat_group: { event_id: EVENT, event: { id: EVENT, kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) }, members: [{ status: "active", banned_by: null }] },
     },
     ...over,
   })
@@ -303,7 +303,7 @@ describe("voting", () => {
           id: GROUP,
           event_id: EVENT,
           status: "active",
-          event: { start_time: new Date(NOW - HOUR), end_time: new Date(NOW + 3 * HOUR), deleted_at: null },
+          event: { id: EVENT, kind: "event", _count: { check_ins: 1 }, start_time: new Date(NOW - HOUR), end_time: new Date(NOW + 3 * HOUR), deleted_at: null },
         },
       },
       ...over,

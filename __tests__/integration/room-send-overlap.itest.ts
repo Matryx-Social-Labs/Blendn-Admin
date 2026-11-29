@@ -44,7 +44,7 @@ jest.mock("expo-server-sdk", () => ({
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { signAccessToken } from "@/lib/mobile-auth"
-import { db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const groupRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
@@ -130,6 +130,8 @@ async function room() {
     await onboard(id)
     await db.push_tokens.create({ data: { user_id: id, token: `ExponentPushToken[${testId(label)}]`, platform: "ios" } })
     await db.chat_group_members.create({ data: { chat_group_id: group.id, user_id: id, anonymous_name: `Pseudo ${testId(label)}` } })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(event.id, id)
     const { email } = await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })
     return { id, auth: signAccessToken(id, email) }
   }

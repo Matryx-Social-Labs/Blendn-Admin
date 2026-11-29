@@ -903,6 +903,13 @@
       "date": "2026-08-25",
       "source": "run-at-integration-merge"
     },
+    "room-needs-a-check-in.test.ts": {
+      "guards": "D-064 / SCRUM-1545: an event's room (not a venue day) admits a check-in at the event or somebody who runs it (`eventRoomAdmits`), and a member row alone is refused on read (`roomReadDenial` → check_in_required) and write (`mayWriteToRoom`), after a ban and before the window; the rsvp/interested tiers are gone; the refusal's code and sentence",
+      "mutation": "(a) delete `if (!membership.admitted && event.kind !== \"venue_day\") return \"check_in_required\"` from roomReadDenial in lib/chat-window.ts; (b) delete the same guard's `{ reason: \"check_in_required\" }` line from mayWriteToRoom. One at a time, run this file, revert",
+      "observed": "(a) 1 failing, 10 passing ('refuses an un-admitted row on read'). (b) 1 failing, 10 passing ('refuses an un-admitted row on write'). Green after each revert (cp of the saved file). The whole file was RED on dev (CI run on 935a5233: the exports did not exist)",
+      "reverted": true,
+      "date": "2026-11-29"
+    },
     "chat-write-path.test.ts": {
       "guards": "see the test's own docblock; the mutation below proves it is not vacuous",
       "mutation": "Replace app/api/mobile/events/[eventId]/chat/route.ts with an empty stub (`export {}`), run this suite, revert",
@@ -911,10 +918,10 @@
       "source": "run-at-integration-merge"
     },
     "count-people-boundary.test.ts": {
-      "guards": "see the test's own docblock; the mutation below proves it is not vacuous",
-      "mutation": "Replace app/dashboard/users/actions.ts with an empty stub (`export {}`), run this suite, revert",
-      "observed": "1 failing",
-      "date": "2026-08-25",
+      "guards": "see the test's own docblock; the mutation below proves it is not vacuous. Since SCRUM-1545 a `_count` of check-ins scoped to one `user_id` (the room door's `checkInCount`, an existence test read as `> 0` / `=== 0`) is not a headcount and is allowed",
+      "mutation": "Replace app/dashboard/users/actions.ts with an empty stub (`export {}`), run this suite, revert. SCRUM-1545: append `export const headcountMutation = { _count: { select: { check_ins: true } } }` to lib/chat-window.ts (an unscoped headcount beside the allowed per-person one), run, revert",
+      "observed": "1 failing. SCRUM-1545: 1 failing, 3 passing ('has no `_count` on check-ins', naming lib/chat-window.ts); green after revert (cp of the saved file)",
+      "date": "2026-11-29",
       "source": "run-at-integration-merge"
     },
     "counting-people-not-rows.test.ts": {
@@ -1330,6 +1337,13 @@
       "reverted": true,
       "date": "2026-09-12",
       "note": "The defect this guards was found by joining a room from a socket.io client, posting through the REST route, and receiving nothing — in dev and against the production build."
+    },
+    "integration/room-needs-a-check-in.itest.ts": {
+      "guards": "D-064 / SCRUM-1545 against real Postgres, real routes, the real check-in and check-out and a real Socket.io server: Going or saved with no check-in is refused the room's read, send and socket join with no member row written; checked in, checked out and point-forgotten are admitted; an RSVP-only member row from before is refused at every door (history, send, participants, reactions, poll read and vote, rejoin), is not listed, gets no socket delivery or reply push and is not in the announcement's reach; hosts and staff with no check-in are admitted with a guest-shaped row and are never here or a wave target; the review bypass cannot widen; a Lobby post's room is unchanged; a checked-in send reads the check-in inside the events statement",
+      "mutation": "(a) lib/room-kind.ts admittedTo's first line made `if (room.kind !== \"event\" || room) return true` (a member row is enough again); (b) the `OR: [venueDaysWhere, { check_ins: … }]` line deleted from eventRoomWhere in lib/chat-group-rows.ts. One at a time, run this file on a db:migrate database, revert",
+      "observed": "(a) 10 failing, 13 passing. (b) 1 failing, 22 passing (the RSVP-only row is listed). Green after each revert (cp of the saved file): 23 passed",
+      "reverted": true,
+      "date": "2026-11-29"
     },
     "integration/banned-cannot-read-the-room.itest.ts": {
       "guards": "messages GET, participants GET and the event-chat GET all refuse a banned member with the true sentence, still serve active, muted and left members, 404 a draft event's room, and never create a room row for a draft event (SCRUM-205)",
@@ -3440,6 +3454,12 @@
       "guards": "SCRUM-1546 (D-066 item 4) against Postgres: a host's activity beside the mood counts votes only on polls whose results are out (closed, or open with results shown; an open hidden poll's votes are not counted) and the room's writers; a venue's digest carries no activity.",
       "mutation": "(M2421) lib/feedback-digest.ts revealedPollVotes: the reveal filter replaced by one that matches every poll.",
       "observed": "M2421: 1 of 1 failing (9 poll votes, the hidden poll's 3 counted). Restored from a copy; 1 of 1 green.",
+      "date": "2026-11-29"
+    },
+    "free-window-plus-sixty.itest.ts": {
+      "guards": "SCRUM-1269 (register D-015) against Postgres, the migration file as Prisma applies it, in an America/Toronto session, on fixed dates that cross the 2026-11-01 DST change: a 30-day window, a window whose event end moved later (span -19 days) and one whose end moved earlier (span 130) each move by exactly 60 days; a 90-day window, a 90-day window over an end with microseconds, an organisation with no window, a window with no event id and a window whose first event is gone are untouched; a second run moves only the row still off 90 days.",
+      "mutation": "(M2422) both intervals in days; (M2423) the guard alone in days; (M2424) the <> 90-day guard deleted; (M2425) the window re-derived as end + 2160 hours; (M2426) <> weakened to <; (M2427) date_trunc('milliseconds') dropped from the guard.",
+      "observed": "M2422: fails on the 30-day row (an hour off across DST). M2423 and M2424: fail on the 90-day row (moved). M2425: fails on the moved-later row (end + 90, not + 41). M2426: fails on the span-130 row (not moved). M2427: fails on the microsecond row (moved; also the RED before the guard truncated). Each restored from a copy; 1 of 1 green.",
       "date": "2026-11-29"
     }
   },

@@ -30,7 +30,7 @@ import { signAccessToken } from "@/lib/mobile-auth"
 import { AUTO_MUTE_HIDDEN_COUNT } from "@/lib/moderation/config"
 import { MODERATION_TIMEOUT_MS } from "@/lib/moderation/openai-moderation"
 import { runStaffAlertSweep } from "@/lib/staff-alert"
-import { db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const groupRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as
@@ -86,6 +86,8 @@ async function liveRoom() {
   })
   const group = await db.chat_groups.create({ data: { event_id: event.id, name: "room", status: "active" } })
   await db.chat_group_members.create({ data: { chat_group_id: group.id, user_id: memberId, anonymous_name: `Pseudo ${testId("x")}` } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(event.id, memberId)
   const { email } = await db.user.findUniqueOrThrow({ where: { id: memberId }, select: { email: true } })
   return { groupId: group.id, memberId, token: signAccessToken(memberId, email) }
 }

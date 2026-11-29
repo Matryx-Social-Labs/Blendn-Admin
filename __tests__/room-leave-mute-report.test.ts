@@ -57,6 +57,9 @@ async function call(handler: Handler, method: string, opts: { body?: unknown; ro
 }
 
 const openEvent = () => ({
+  id: EVENT,
+  kind: "event" as const,
+  _count: { check_ins: 1 },
   start_time: new Date(Date.now() - 2 * HOUR),
   end_time: new Date(Date.now() + 2 * HOUR),
   status: "published",

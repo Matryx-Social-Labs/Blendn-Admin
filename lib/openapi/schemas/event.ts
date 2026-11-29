@@ -511,6 +511,10 @@ export const EventDetailSchema = z
         name: z.string(),
         status: z.enum(["active", "archived", "locked"]),
         member_count: z.number().int().openapi({ description: "`stats.hereCount`: in the room now. Not the column of that name, which only ever went up." }),
+        checkInRequired: z.boolean().openapi({
+          description:
+            "True when the room would refuse you `CHECK_IN_REQUIRED` (D-064): no check-in at this event and you do not run it. Show the Lobby and \"Check in at the venue to open the room.\", not a Room tab. False once you check in (and after you check out), for the event's hosts, and on a venue day.",
+        }),
       })
       .nullable(),
     stats: EventStatsSchema,

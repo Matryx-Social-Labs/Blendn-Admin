@@ -4,7 +4,7 @@ import { isUuid } from "./api-input"
 import {
   buildChatRows,
   eventMemberArgs,
-  EVENT_ROOM_WHERE,
+  eventRoomWhere,
   eventRowsWithEvent,
   LISTED_MEMBER_STATUSES,
   liveRoomsOnly,
@@ -94,7 +94,7 @@ async function listedAmong(userId: string, now: Date, ids: string[]): Promise<Se
   const where = { user_id: userId, status: { in: [...LISTED_MEMBER_STATUSES] }, chat_group_id: { in: ids } }
   const [events, others] = await Promise.all([
     db.chat_group_members.findMany({
-      where: { ...where, chat_group: EVENT_ROOM_WHERE, ...liveRoomsOnly(now) },
+      where: { ...where, chat_group: eventRoomWhere(userId), ...liveRoomsOnly(now) },
       select: { chat_group_id: true },
     }),
     ownedRooms(userId, { chat_group_id: { in: ids } }, now),
@@ -156,7 +156,7 @@ export async function mutedRoomPage(userId: string, limit: number, after: Candid
   const [blockedIds, hiddenLineIds, eventRows, others] = await Promise.all([
     keptApartIn(userId),
     hiddenWaveLineIds(userId),
-    db.chat_group_members.findMany({ where: { ...where, chat_group: EVENT_ROOM_WHERE, ...liveRoomsOnly(now) }, ...eventMemberArgs }),
+    db.chat_group_members.findMany({ where: { ...where, chat_group: eventRoomWhere(userId), ...liveRoomsOnly(now) }, ...eventMemberArgs }),
     ownedRooms(userId, ids, now),
   ])
   const notUnread = [...blockedIds, userId]

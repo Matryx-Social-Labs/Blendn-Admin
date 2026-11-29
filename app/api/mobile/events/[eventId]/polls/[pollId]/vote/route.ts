@@ -9,11 +9,13 @@ import {
   successResponse,
   unauthorizedResponse,
   validationErrorResponse,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 import { logger } from "@/lib/logger"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { castVote, getPollResults, pollVoteReason } from "@/lib/polls"
 import { Refusal } from "@/lib/refusal"
+import { CHECK_IN_REQUIRED_MESSAGE } from "@/lib/chat-window"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { readJson, isUuid } from "@/lib/api-input"
 
@@ -58,6 +60,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * `reasonCode` to branch on, rather than as a 500. `errorCode` stays
      * `CONFLICT`. Anything else is a fault and says nothing.
      */
+    // An event room's one refusal for somebody it does not admit (D-064), as every other door answers it.
+    if (err instanceof Refusal && message === CHECK_IN_REQUIRED_MESSAGE) return checkInRequiredResponse()
     const reason = pollVoteReason(message)
     if (reason) return errorResponse(message, 409, undefined, reason)
     // The room's own refusal (a banned member reading the results back), as the GET says it.

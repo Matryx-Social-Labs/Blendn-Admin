@@ -31,7 +31,7 @@ jest.mock("expo-server-sdk", () => ({
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
-import { db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const dmRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as
@@ -183,12 +183,17 @@ describe("a room", () => {
       },
     })
     events.push(event.id)
+    await db.event_occurrences.create({
+      data: { event_id: event.id, occurs_on: new Date(event.start_time.toISOString().slice(0, 10)), start_time: event.start_time, end_time: event.end_time },
+    })
     const group = await db.chat_groups.create({ data: { event_id: event.id, name: "Friday at Toit", status: "active" } })
     const member = async (label: string) => {
       const p = await person(label)
       await db.chat_group_members.create({
         data: { chat_group_id: group.id, user_id: p.id, anonymous_name: `Pseudo ${testId(label)}` },
       })
+      // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+      await attended(event.id, p.id)
       return p
     }
     const say = async (who: { auth: string }, content: string, parentId?: string) => {

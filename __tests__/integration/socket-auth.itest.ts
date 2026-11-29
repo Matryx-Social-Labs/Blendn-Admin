@@ -1,5 +1,5 @@
-import { canJoinChat, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
-import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
+import { chatJoinDenial, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
+import { attended, db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
 /**
  * The unit version of these tests mocks `@/lib/db` and asserts on the mock's
@@ -34,9 +34,11 @@ describe("canJoinChat against a real database", () => {
     await db.chat_group_members.create({
       data: { chat_group_id: group.id, user_id: member, status: "active" },
     })
+    // Somebody who was there (D-064): a member row alone does not open an event's room.
+    await attended(eventId, member)
 
-    await expect(canJoinChat(member, group.id)).resolves.toBe(true)
-    await expect(canJoinChat(stranger, group.id)).resolves.toBe(false)
+    await expect(chatJoinDenial(member, group.id)).resolves.toBeNull()
+    await expect(chatJoinDenial(stranger, group.id)).resolves.not.toBeNull()
   })
 
   it("denies a banned member but allows a muted one", async () => {
@@ -56,16 +58,17 @@ describe("canJoinChat against a real database", () => {
         { chat_group_id: group.id, user_id: muted, status: "muted" },
       ],
     })
+    await attended(eventId, banned, muted)
 
-    await expect(canJoinChat(banned, group.id)).resolves.toBe(false)
-    await expect(canJoinChat(muted, group.id)).resolves.toBe(true)
+    await expect(chatJoinDenial(banned, group.id)).resolves.not.toBeNull()
+    await expect(chatJoinDenial(muted, group.id)).resolves.toBeNull()
   })
 
   it("rejects a malformed room id instead of returning a result", async () => {
     // chat_group_id is @db.Uuid. This must REJECT, never resolve true: guardJoin
     // refuses a non-uuid before asking, but any other caller relies on the
     // rejection to keep a malformed id out.
-    await expect(canJoinChat("someone", "not-a-uuid")).rejects.toThrow()
+    await expect(chatJoinDenial("someone", "not-a-uuid")).rejects.toThrow()
   })
 })
 
@@ -163,7 +166,7 @@ describe("schema assumptions the app depends on", () => {
       data: { chat_group_id: group.id, user_id: member, status: "active" },
     })
 
-    // canJoinChat uses findUnique on the compound key, which requires this.
+    // chatJoinDenial uses findUnique on the compound key, which requires this.
     await expect(
       db.chat_group_members.create({
         data: { chat_group_id: group.id, user_id: member, status: "active" },

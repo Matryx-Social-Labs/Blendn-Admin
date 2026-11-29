@@ -16,7 +16,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 jest.mock("@/lib/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pollRoute = require("@/app/api/mobile/events/[eventId]/polls/[pollId]/route") as typeof import("@/app/api/mobile/events/[eventId]/polls/[pollId]/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -82,6 +82,9 @@ async function person(label: string, room?: { groupId: string; status: "active" 
         ...(room.status === "banned" ? { banned_at: new Date(), banned_by: room.bannedBy ?? null } : {}),
       },
     })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    const { event_id } = await db.chat_groups.findUniqueOrThrow({ where: { id: room.groupId }, select: { event_id: true } })
+    await attended(event_id!, id)
   }
   return id
 }

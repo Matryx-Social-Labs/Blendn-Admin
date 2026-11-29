@@ -2703,25 +2703,58 @@ follows the same word:
 not from `write.reason`: that is the caller's own answer, and names their
 mute or ban before a lock.
 
-**Before the room opens.** An event's room opens 24 hours before it starts. A
-person entitled to it (RSVP `going`, or the event saved) who asks earlier — `GET`
-or `POST /events/:eventId/chat` — gets a refusal that says when, so the app can
-count down; it writes nothing (no membership):
+**Who the room is for (D-064, SCRUM-1545).** An event's room admits somebody
+who **checked in at that event** (open or checked out, its point kept or
+forgotten, any night of a run, by GPS or the host's door code) and the people
+**running it** (`eventPermissions().canOperate`: the organizing org's owners,
+admins and staff, any member of the claimed venue's org, an `app_admin`; the
+role is read from the database). Nobody else. Going or saved opens the Lobby
+only; it used to open this room from anywhere, which is how a guest wrote in it
+at the pilot three hours before reaching the venue. A venue day's room is
+unchanged (Go Live is its door), and so is every room that is not an event's.
+
+A member row is **not enough**: the rows an RSVP wrote before are kept, and
+refused by every door until their person checks in. Every door answers the
+same refusal: the room's read and send here, `GET`/`POST
+/chat/groups/:id/messages`, `GET …/participants`, reactions, poll results and
+votes, the rejoin (`DELETE …/leave`), and the socket's `join:chat`
+(`error { message, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED" }`):
 
 ```json
-403 { "success": false, "error": "This chat opens 24 hours before the event starts.",
+403 { "success": false, "error": "Check in at the venue to open the room.",
+      "errorCode": "FORBIDDEN", "reasonCode": "CHECK_IN_REQUIRED" }
+```
+
+`errorCode` stays `FORBIDDEN` on purpose: installed builds show it as "not in
+this room", and an unknown `errorCode` would read as a failed load. Branch on
+`reasonCode`. Nothing is written on a refusal: no room for an event that has
+none, no member row. Checking in (`POST /events/:eventId/checkin`) writes the
+row and opens every door at once; checking out keeps it. Such a row is not in
+`GET /chat/groups`, so it has no unread count, and it gets no room push. A host
+with no check-in reaches the room from the event, not from that list.
+`GET /events/:eventId` says it ahead of time: `chatGroup.checkInRequired` is
+true when the room would refuse you, so the page shows the Lobby and "Check in
+at the venue to open the room." rather than a Room tab.
+
+**Before the room opens.** The room opens at doors (`start_time` − 90 minutes).
+Somebody it admits who asks earlier (a host; a check-in cannot happen before
+doors) — `GET` or `POST /events/:eventId/chat` — gets a refusal that says when,
+so the app can count down; it writes nothing (no membership):
+
+```json
+403 { "success": false, "error": "The room opens when the doors open.",
       "errorCode": "CHAT_CLOSED", "reasonCode": "NOT_OPEN_YET",
       "opensAt": "2026-08-15T18:00:00.000Z", "chatGroupId": "…" }
 ```
 
-`opensAt` is the event's start minus 24 hours. `chatGroupId` is present only if the
-room row already exists. Somebody **not** entitled gets the generic 403
-(`FORBIDDEN`, no `opensAt`, no `chatGroupId`), so the start of an event they have
-no stake in is not readable from here. Read `reasonCode ?? errorCode`.
+`chatGroupId` is present only if the room row already exists. Anybody else
+gets `CHECK_IN_REQUIRED` (no `opensAt`, no `chatGroupId`), so the start of an
+event they have no stake in is not readable from here. Read
+`reasonCode ?? errorCode`.
 
-**Write access is attendance, not presence.** A `chat_group_members` row means
-you were physically at the event; checking out does not revoke it. See
-`mayWriteToRoom` in `lib/chat-window.ts`.
+**Write access is attendance, not presence.** A check-in at the event (or
+running it) is the test, not the member row; checking out does not revoke it.
+See `eventRoomAdmits` and `mayWriteToRoom` in `lib/chat-window.ts`.
 
 **Except in a venue's room.** A venue day's room is for the people live in it:
 read, write and the socket join answer `403 NOT_LIVE` once your Go Live has
@@ -4069,41 +4102,23 @@ checked `z.string()` would repeat it exactly.
 only "before". What follows is the history of the floor; the numbers are now
 doors, not 24 hours.
 
-The room used to have **one** way in: `event_check_ins.status === "checked_in"`,
-a tap *at the venue with GPS agreeing*. It now has three, ranked:
+**Since D-064 (SCRUM-1545) there is one way in again: a check-in at the event**,
+plus the people running it. The `rsvp` and `interested` tiers (an RSVP or a
+saved event admitted inside the window) are gone: on a public event that was
+anyone, anywhere, and the room's promise is that everyone in it is there. See
+*Who the room is for* under `GET /events/:eventId/chat`.
 
-| entitlement | how | good when |
-|---|---|---|
-| `checked_in` | at the venue, GPS validated | **always** |
-| `rsvp` | `event_rsvps.status === "going"` | inside the window |
-| `interested` | the event is favourited | inside the window |
+**The window has a floor**: the room opens at doors (`chatOpensAt` = `doorsAt`)
+and closes a day after the end. A check-in cannot happen before doors, so the
+floor only ever refuses a host who asks early (`NOT_OPEN_YET`).
 
-**The window gained a floor.** `chatWindowState` was open from the moment the
-group existed until `end_time + 24h`. That had no lower bound because it did not
-need one — you cannot check in to an event that has not started, so the floor was
-implicit in the only way in. Pre-event chat removed that, so the room opened
-24 hours before `start_time`; since SCRUM-1026 it opens at doors (`chatOpensAt`
-= `doorsAt`).
+**Being checked in ignores the clock**, deliberately: it is proof you were
+there, and somebody standing inside an event that started early must not be
+refused their own room.
 
-Without a floor, favouriting a festival three months out would be a licence to
-sit in its chatroom for three months — and a room with no event around it is a
-public channel that happens to be named after a date.
-
-**The bound is also the mitigation for a weaker filter.** An RSVP is a tap from
-anywhere; a check-in is a tap at the venue. An RSVP or a save admits only while
-the room is open (doors to a day after the end).
-
-**Being checked in ignores the clock**, deliberately: it is proof you are there,
-and somebody standing inside an event that started early must not be refused
-their own room.
-
-**`waitlisted` and `maybe` do not count.** Neither is a commitment, and
-`waitlisted` specifically means the event is full — putting somebody in the room
-for a thing they may never get into is worse than telling them no.
-
-**Two refusals, not one.** *"RSVP to this event to join the chat"* and *"The
-room opens when the doors open."* have different remedies, and a
-single message would tell somebody who already RSVP'd that they are not welcome.
+**Two refusals, not one.** *"Check in at the venue to open the room."* and
+*"The room opens when the doors open."* have different remedies: turn up, or
+wait.
 
 **A missing `start_time` means no floor.** Several callers select only
 `end_time`; treating an absent start as "closed" would silently shut rooms that
@@ -4200,6 +4215,12 @@ not always the person posting. Attendee media is not built at all. An
 announcement is a host addressing that same room, so it inherits the rule.
 Media in a room is a campaign's creative alone (`broadcastMayCarryMedia`):
 artwork that depicts nobody in the room, reviewed before it runs.
+
+**Who it reaches.** The push goes to the room's `active` members who checked in
+at the event (D-064), and the reach the dashboard shows before sending
+(`roomAudience`) counts the same people. A member row an RSVP wrote is not in
+it, and nor is a host with no check-in: they run the night and read the
+announcement in the room.
 
 **One refusal message for both kinds.** Which rule refused is not the caller's
 to probe: `403 You cannot broadcast to this event`.

@@ -237,6 +237,28 @@ export const standardErrors = {
   500: errorBody("Internal server error"),
 } as const
 
+/**
+ * An event's room refusing somebody it does not admit (D-064): every door of the
+ * room answers this one body.
+ */
+export const RoomCheckInRequiredSchema = z
+  .object({
+    success: z.literal(false),
+    error: z.literal("Check in at the venue to open the room."),
+    errorCode: z.literal("FORBIDDEN"),
+    reasonCode: z.literal("CHECK_IN_REQUIRED"),
+  })
+  .openapi("RoomCheckInRequired")
+
+export const CHECK_IN_REQUIRED_NOTE =
+  "**An event's room needs a check-in at that event (D-064).** It admits somebody who checked in there (open or checked out, any night of a run, " +
+  "by GPS or the host's door code) and the people running it (`canOperate`: the organizing org, the claimed venue's org, an admin); nobody else. " +
+  "Going or saved opens the Lobby only. A member row alone is not enough: the rows an RSVP wrote before are refused until their person checks in. " +
+  "The refusal is 403 `FORBIDDEN` with `reasonCode` `CHECK_IN_REQUIRED` and \"Check in at the venue to open the room.\" (`RoomCheckInRequired`). " +
+  "A venue day's room (Go Live) and every room that is not an event's (a Lobby post's, a crew's, a Mix's) are unchanged."
+
+export const checkInRequiredError = errorBody("Forbidden; with `reasonCode` `CHECK_IN_REQUIRED`, the event's room needs a check-in at the event", RoomCheckInRequiredSchema)
+
 /** The 503 a big room's send can answer while the moderation vendor is down (both send routes). */
 export const moderationUnavailableError = errorBody("Moderation unavailable in a busy room; nothing was written")
 

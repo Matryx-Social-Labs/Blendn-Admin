@@ -229,6 +229,29 @@ export async function leaveOtherRooms(userId: string, occurrenceId: string, at: 
 }
 
 /**
+ * Somebody who was at the event: a check-in that happened and has ended
+ * (`checked_out`, `check_in_time` set). An event's room admits a check-in, not
+ * a member row (D-064, SCRUM-1545), so a fixture that seats a member writes
+ * this too. Checked out on purpose: nobody it writes is "here now", so the
+ * headcounts a suite asserts are unchanged.
+ */
+export async function attended(eventId: string, ...userIds: string[]) {
+  const occurrenceId = await occurrenceOf(eventId)
+  const at = new Date(Date.now() - 30 * 60_000)
+  await db.event_check_ins.createMany({
+    data: userIds.map((user_id) => ({
+      event_id: eventId,
+      occurrence_id: occurrenceId,
+      user_id,
+      status: "checked_out" as const,
+      check_in_time: at,
+      check_out_time: at,
+    })),
+    skipDuplicates: true,
+  })
+}
+
+/**
  * Put somebody in the room, through both writers.
  *
  * Production writes both while `event_check_ins` and `presence_sessions`

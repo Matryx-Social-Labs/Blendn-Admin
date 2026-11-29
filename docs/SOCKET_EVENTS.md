@@ -38,7 +38,7 @@ the database before the socket is added to the room (`lib/socket-auth.ts`):
 
 | Room | Who may join |
 |------|--------------|
-| `chat:{chatGroupId}` | Members of the chat group, excluding `banned` and anyone who left by choice — **and** whoever the room's owner admits (`lib/room-kind.ts`, step 7). An event's room: as before. A Lobby post's: its author, or an asker the author accepted and not in a block with the author either way; a member row alone is not enough. Closed with its post, its event, and a day after the event ends, with the event's room. A crew's: its members now — not suspended, the crew not dissolved; a member who leaves or is removed is taken out at once. A Blend's: the people checked in on either side when it matched (its member rows, a snapshot — a late arrival has none) still on their side, or the matched person — never somebody kept apart (a block or a closed conversation) from anyone on the other side: that pair is taken out at once and the room goes on for the rest; closed 12 h after the occurrence ends, or early when a side's crew dissolves or is hidden, which empties its sockets. Names: first names in a crew's room, tonight's event-room pseudonyms in a Blend's (`namesInRoom`). An unknown kind or a missing owner: nobody |
+| `chat:{chatGroupId}` | Members of the chat group, excluding `banned` and anyone who left by choice — **and** whoever the room's owner admits (`lib/room-kind.ts`, step 7). An event's room: a member who checked in at the event (open or checked out, any night of a run) or runs it (`canOperate`); a member row an RSVP wrote is not enough (D-064, `admittedTo`). A Lobby post's: its author, or an asker the author accepted and not in a block with the author either way; a member row alone is not enough. Closed with its post, its event, and a day after the event ends, with the event's room. A crew's: its members now — not suspended, the crew not dissolved; a member who leaves or is removed is taken out at once. A Blend's: the people checked in on either side when it matched (its member rows, a snapshot — a late arrival has none) still on their side, or the matched person — never somebody kept apart (a block or a closed conversation) from anyone on the other side: that pair is taken out at once and the room goes on for the rest; closed 12 h after the occurrence ends, or early when a side's crew dissolves or is hidden, which empties its sockets. Names: first names in a crew's room, tonight's event-room pseudonyms in a Blend's (`namesInRoom`). An unknown kind or a missing owner: nobody |
 | `conversation:{conversationId}` | The two participants only |
 | `event:{eventId}` | Anyone, for `public`/`unlisted` events. For `private`: the organizer, staff who may operate the event, or a user whose RSVP is `going` or `maybe`. Never a draft, and never a dashboard session |
 | `event:room:{eventId}` | Somebody checked in at the event (not a draft); for a venue day, only while their Go Live is open |
@@ -69,6 +69,22 @@ socket.on("error", ({ message, code }) => { /* code === "FORBIDDEN"; "OPS_FORBID
 Refusals are deliberately indistinguishable: a room that does not exist, a
 malformed ID, and a room you simply lack access to all return the same
 `FORBIDDEN`, so the events cannot be used to enumerate valid IDs.
+
+**One refusal says why: an event's room that needs a check-in** (D-064,
+SCRUM-1545). A member row with no check-in at the event behind it (the rows an
+RSVP wrote before) is refused with the REST routes' reason beside the code:
+
+```js
+socket.on("error", ({ message, code, reasonCode }) => {
+  // message === "Check in at the venue to open the room.", code === "FORBIDDEN", reasonCode === "CHECK_IN_REQUIRED"
+})
+```
+
+Only somebody with a member row in that room hears it, so it enumerates
+nothing. Installed builds log an `error` and stay out, which is the right
+outcome. Typing and every delivery to `chat:{id}` follow the join: a socket the
+join refused hears nothing from the room, and the deploy that brought this rule
+dropped every socket that had joined under the old one.
 
 **A join the server could not check is not a refusal** (SCRUM-1402). When the
 access read itself fails (the database pool is saturated: a connection wait past

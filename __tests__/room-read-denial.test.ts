@@ -17,13 +17,13 @@ it.each([
   ["left", null], // every member of an archived room; the transcript is theirs
   ["banned", "banned"],
 ] as const)("a %s member → %s", (status, expected) => {
-  expect(roomReadDenial({ status, left_at: null, last_allowed_at: null }, published)).toBe(expected)
+  expect(roomReadDenial({ status, left_at: null, last_allowed_at: null, admitted: true }, published)).toBe(expected)
 })
 
 it("refuses somebody who left the room themselves, as a non-member", () => {
   // `left_at` is written only by POST /chat/groups/:id/leave. The socket join,
   // the history, the roster and polls all read this one rule.
-  expect(roomReadDenial({ status: "left", left_at: new Date(), last_allowed_at: null }, published)).toBe("not_member")
+  expect(roomReadDenial({ status: "left", left_at: new Date(), last_allowed_at: null, admitted: true }, published)).toBe("not_member")
 })
 
 it("refuses somebody with no membership row", () => {
@@ -32,17 +32,17 @@ it("refuses somebody with no membership row", () => {
 })
 
 it("hides a draft event's room even from an active member", () => {
-  expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: null }, { ...published, status: "draft" })).toBe("hidden")
+  expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: null, admitted: true }, { ...published, status: "draft" })).toBe("hidden")
 })
 
 it("hides a deleted event's room even from an active member (SCRUM-303)", () => {
-  expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: null }, { ...published, deleted_at: new Date() })).toBe("hidden")
+  expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: null, admitted: true }, { ...published, deleted_at: new Date() })).toBe("hidden")
 })
 
 describe("a closed room is gone (SCRUM-1026)", () => {
   const ENDS = new Date("2026-08-16T22:00:00Z")
   const ended = { status: "published", deleted_at: null, kind: "event" as const, end_time: ENDS }
-  const member = { status: "left", left_at: null, last_allowed_at: null }
+  const member = { status: "left", left_at: null, last_allowed_at: null, admitted: true }
   const hoursAfter = (h: number) => new Date(ENDS.getTime() + h * 3_600_000)
 
   it("is read by its members until a day after the end", () => {
@@ -56,7 +56,7 @@ describe("a closed room is gone (SCRUM-1026)", () => {
 
   it("leaves a venue day to its own clock (the reset, answered as not_live)", () => {
     const day = { ...ended, kind: "venue_day" as const }
-    expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: hoursAfter(-1) }, day, hoursAfter(25))).toBe("not_live")
+    expect(roomReadDenial({ status: "active", left_at: null, last_allowed_at: hoursAfter(-1), admitted: true }, day, hoursAfter(25))).toBe("not_live")
   })
 })
 

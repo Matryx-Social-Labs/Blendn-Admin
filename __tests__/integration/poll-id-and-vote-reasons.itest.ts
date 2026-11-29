@@ -16,7 +16,7 @@ jest.mock("@/lib/socket-server", () => ({
   emitChatMessage: (...a: unknown[]) => mockEmit(...a),
 }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { createPoll } = require("@/lib/poll-actions") as typeof import("@/lib/poll-actions")
 const groupHistory = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
@@ -53,6 +53,8 @@ beforeAll(async () => {
   await db.events.update({ where: { id: eventId }, data: { organizer_org_id: org.id } })
   groupId = (await db.chat_groups.create({ data: { event_id: eventId, name: "room", status: "active" }, select: { id: true } })).id
   await db.chat_group_members.create({ data: { chat_group_id: groupId, user_id: guest, status: "active", anonymous_name: testId("Heron") } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(eventId, guest)
   await db.chat_messages.create({ data: { chat_group_id: groupId, user_id: guest, content: "who else is here?" } })
   const emailOf = async (id: string) => (await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })).email
   token = signAccessToken(guest, await emailOf(guest))
