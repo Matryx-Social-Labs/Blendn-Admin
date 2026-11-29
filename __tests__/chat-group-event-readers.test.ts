@@ -60,7 +60,7 @@ const READERS: Record<string, string> = {
   "lib/event-door.ts#checkInDoorFor": "the refusal path only (SCRUM-1560): an event room's own event, asked of the event page's gate; any other kind, or no event, names nothing",
   "app/api/mobile/chat/groups/[chatGroupId]/messages/[messageId]/reactions/route.ts#POST": "the CHECK_IN_REQUIRED refusal names the room's event, which only an event room with its event gives; no event names none",
   "app/api/mobile/chat/groups/[chatGroupId]/leave/route.ts#DELETE": "the CHECK_IN_REQUIRED refusal names the room's event, which only an event room with its event gives; no event names none",
-  "lib/socket-auth.ts#chatJoinRefusal": "the socket join's refusal names the room's event for CHECK_IN_REQUIRED (SCRUM-1560); a room with no event names none, and the read rule above already refused it as hidden",
+  "lib/socket-auth.ts#chatJoinDenial": "the socket join's refusal names the room's event for CHECK_IN_REQUIRED (SCRUM-1560); a room with no event names none, and the read rule above already refused it as hidden",
   "lib/polls.ts#getPollResults": "polls are an event room's: the URL's event must be the room's, else not found",
   "lib/polls.ts#castVote": "polls are an event room's: the URL's event must be the room's, else not found",
   "lib/chat-group-rows.ts#buildChatRows": "a Blend room's last speaker, by the event its occurrence names (the room itself has none): a Blend without one is 'Attendee', and the pair is skipped from the read",

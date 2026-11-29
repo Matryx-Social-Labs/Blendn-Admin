@@ -27,17 +27,12 @@ import { eventPermissionSelect, eventPermissions } from "./rbac"
  * event's asks for a check-in at it or a host (`admittedTo`, D-064), any other
  * its owner.
  */
-// Why `join:chat` is refused (the reason the socket's refusal names), or null: let in.
-export async function chatJoinDenial(userId: string, chatGroupId: string): Promise<ReadDenial | null> {
-  return (await chatJoinRefusal(userId, chatGroupId))?.denial ?? null
-}
-
 /**
- * `chatJoinDenial` with the room's event, which a `check_in_required` refusal names (SCRUM-1560): read with the
- * row, so that refusal costs no second statement. A caller with no row (`hasRow` false) is `not_member`: the
- * join asks `checkInDoorOf` for them.
+ * Why `join:chat` is refused, or null: let in. With the room's event, which a `check_in_required` refusal names
+ * (SCRUM-1560): read with the row, so that refusal costs no second statement. A caller with no row (`hasRow`
+ * false) is `not_member`: the join asks `checkInDoorOf` for them.
  */
-export async function chatJoinRefusal(
+export async function chatJoinDenial(
   userId: string,
   chatGroupId: string
 ): Promise<{ denial: ReadDenial; eventId: string | null; hasRow: boolean } | null> {

@@ -9,7 +9,7 @@ import { displayNameInConversation, firstName, isPseudonymous } from "./conversa
 import { viewersHiddenFromMany } from "./room-people"
 import { idInConversation } from "./conversation-handle"
 import { keptApartFrom } from "./conversations"
-import { chatJoinRefusal, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
+import { chatJoinDenial, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
 import { CHECK_IN_REQUIRED, CHECK_IN_REQUIRED_MESSAGE, liveInVenueDay } from "./chat-window"
 import { authenticateDashboardSocket, eventOpsView, opsRoom, type OpsView } from "./socket-ops-auth"
 import { readLiveSnapshot, type Held } from "./live-snapshot"
@@ -1232,7 +1232,7 @@ export function initSocketServer(httpServer: HttpServer): Server {
         `chat:${chatGroupId}`,
         "Not authorized to join this chat",
         async () => {
-          const refusal = await chatJoinRefusal(authSocket.data.userId, chatGroupId)
+          const refusal = await chatJoinDenial(authSocket.data.userId, chatGroupId)
           if (refusal === null) return true
           /*
            * Told how to get in, with the event, as the REST doors say it: a member row an RSVP wrote with no check-in
