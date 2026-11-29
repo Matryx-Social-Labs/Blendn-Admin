@@ -526,8 +526,11 @@ const count = (n: number) => n.toLocaleString("en-US")
 export function resultsEmail(r: NightResults) {
   const lines = [
     r.checkedIn === null ? "Fewer than 5 people checked in on Blend’n." : `${count(r.checkedIn)} people checked in on Blend’n.`,
-    // The funnel row's label and figure; at nobody met, the panel's own sentence for that case.
-    ...(r.met ? [`Met someone: ${count(r.met.count)} · ${r.met.pct}%.${r.met.count === 0 ? " No connections: a pair counts once both say yes." : ""}`] : []),
+    // The funnel row's count and share as a sentence, like its neighbours; at nobody met, the panel's own sentence.
+    // `count` is never 1: a connection puts two people in it.
+    ...(r.met
+      ? [r.met.count === 0 ? "No connections: a pair counts once both say yes." : `${count(r.met.count)} people met someone, ${r.met.pct}% of those who came.`]
+      : []),
     r.averageRating === null
       ? "Guests are asked to rate the night today. The average shows on the results page once 5 people have rated."
       : `${r.averageRating.toFixed(1)} average rating from ${count(r.ratingCount)} people.`,

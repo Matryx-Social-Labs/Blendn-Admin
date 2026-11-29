@@ -383,6 +383,8 @@ it("never throws: it runs on a timer in the server process", async () => {
  */
 describe("met someone (SCRUM-1526)", () => {
   const met = (count: number, pct: number): Funnel => ({ held: false, met: { count, pct } })
+  /** The HTML as read: its stylesheet and attributes carry pixel sizes, hex colours and "100%", not figures. */
+  const visible = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, " ")
   const mailed = async () => {
     expect(await sendResultsMails(TEN_IST)).toBe(2)
     return sent[0]
@@ -393,23 +395,25 @@ describe("met someone (SCRUM-1526)", () => {
     expect(mockInsights).toHaveBeenCalledWith(EVENT.id)
   })
 
-  it("above the floor: the Overview's label and figure, in the text and the HTML", async () => {
+  it("above the floor: the Overview's figure as a sentence, in the text and the HTML", async () => {
     world({ attendees: 42, funnel: met(12, 29) })
     const mail = await mailed()
-    expect(mail.text).toContain("\nMet someone: 12 · 29%.\n")
-    expect(mail.html).toContain("Met someone: 12 · 29%.")
+    expect(mail.text).toContain("\n12 people met someone, 29% of those who came.\n")
+    expect(mail.html).toContain("12 people met someone, 29% of those who came.")
     // In the funnel's order: after who came, before the rating.
-    expect(mail.text.indexOf("checked in on Blend’n.")).toBeLessThan(mail.text.indexOf("Met someone"))
-    expect(mail.text.indexOf("Met someone")).toBeLessThan(mail.text.indexOf("rate the night"))
-    expect(mail.html.indexOf("checked in on Blend’n.")).toBeLessThan(mail.html.indexOf("Met someone"))
-    expect(mail.html.indexOf("Met someone")).toBeLessThan(mail.html.indexOf("rate the night"))
+    expect(mail.text.indexOf("checked in on Blend’n.")).toBeLessThan(mail.text.indexOf("met someone"))
+    expect(mail.text.indexOf("met someone")).toBeLessThan(mail.text.indexOf("rate the night"))
+    expect(mail.html.indexOf("checked in on Blend’n.")).toBeLessThan(mail.html.indexOf("met someone"))
+    expect(mail.html.indexOf("met someone")).toBeLessThan(mail.html.indexOf("rate the night"))
+    // No dashboard row dropped between sentences.
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/Met someone:|·/)
   })
 
   it("a large night prints the count as the Overview does (en-US grouping)", async () => {
     world({ attendees: 12480, funnel: met(6240, 50) })
     const mail = await mailed()
-    expect(mail.text).toContain("Met someone: 6,240 · 50%.")
-    expect(mail.html).toContain("Met someone: 6,240 · 50%.")
+    expect(mail.text).toContain("6,240 people met someone, 50% of those who came.")
+    expect(mail.html).toContain("6,240 people met someone, 50% of those who came.")
   })
 
   it("below the floor: no met line at all, no zero, no held figure", async () => {
@@ -421,12 +425,13 @@ describe("met someone (SCRUM-1526)", () => {
     }
   })
 
-  it("above the floor with nobody met: the panel's 0 · 0% and its own sentence for that case", async () => {
+  it("above the floor with nobody met: only the panel's own sentence for that case, no zero in front of it", async () => {
     world({ attendees: 9, funnel: met(0, 0) })
     const mail = await mailed()
-    const line = "Met someone: 0 · 0%. No connections: a pair counts once both say yes."
+    const line = "No connections: a pair counts once both say yes."
     expect(mail.text).toContain(`\n${line}\n`)
-    expect(mail.html).toContain(line)
+    expect(mail.html).toContain(`>${line}<`)
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/met someone|\b0 people|0%|·/i)
   })
 
   it("counts only: nothing of the funnel but the met stage reaches the mail", async () => {
@@ -436,10 +441,8 @@ describe("met someone (SCRUM-1526)", () => {
       lobby: { posts: 333 },
     })
     const mail = await mailed()
-    // The HTML as read: its stylesheet and attributes carry pixel sizes and hex colours, not figures.
-    const visible = mail.html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, " ")
-    expect(visible).toContain("Met someone: 12 · 29%.")
-    for (const part of [mail.text, visible]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
+    expect(visible(mail.html)).toContain("12 people met someone, 29% of those who came.")
+    for (const part of [mail.text, visible(mail.html)]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
   })
 
   it("an insights read that throws costs the met line, not the mail, and says so in the log", async () => {

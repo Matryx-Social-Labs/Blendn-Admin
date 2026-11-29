@@ -225,7 +225,7 @@ describe("met someone (SCRUM-1526)", () => {
 
     await sendResultsMails(NOW)
     const [mail] = mailFor(owner)
-    expect(mail.text).toContain("\nMet someone: 6 · 60%.\n")
+    expect(mail.text).toContain("\n6 people met someone, 60% of those who came.\n")
   })
 
   it("below the floor (7 came): no met line, though three of them met", async () => {
@@ -241,12 +241,14 @@ describe("met someone (SCRUM-1526)", () => {
     expect(mail.text).not.toMatch(/met someone|connection/i)
   })
 
-  it("at the floor with nobody met: the panel's zero and its sentence", async () => {
+  it("at the floor with nobody met: only the panel's sentence", async () => {
     const owner = await person("met-zero-owner")
     const id = await night(await org([[owner, "owner"]]), { came: 8 })
     expect((await eventInsights(id)).funnel).toMatchObject({ held: false, met: { count: 0, pct: 0 }, connections: 0 })
     await sendResultsMails(NOW)
-    expect(mailFor(owner)[0].text).toContain("\nMet someone: 0 · 0%. No connections: a pair counts once both say yes.\n")
+    const { text } = mailFor(owner)[0]
+    expect(text).toContain("\nNo connections: a pair counts once both say yes.\n")
+    expect(text).not.toMatch(/met someone|0%/i)
   })
 
   it("a night with a frozen tally reads the tally, as the Overview does", async () => {
@@ -265,7 +267,7 @@ describe("met someone (SCRUM-1526)", () => {
     })
     expect((await eventInsights(id)).funnel).toMatchObject({ held: false, met: { count: 9, pct: 45 } })
     await sendResultsMails(NOW)
-    expect(mailFor(owner)[0].text).toContain("\nMet someone: 9 · 45%.\n")
+    expect(mailFor(owner)[0].text).toContain("\n9 people met someone, 45% of those who came.\n")
   })
 })
 
