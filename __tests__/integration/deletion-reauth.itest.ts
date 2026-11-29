@@ -4,8 +4,7 @@ import bcrypt from "bcryptjs"
 /*
  * Account deletion asks who is deleting (SCRUM-944 (3), owner ruling A-18, 2026-11-01): a password account sends its
  * password, an SSO account a Google or Apple identity token issued in the last 15 minutes and linked to it. A bearer
- * token alone no longer deletes, once MOBILE_MIN_APP_VERSION passes the build that sends the proof; until then a
- * request with no proof is today's (older builds must still be able to delete: App Review 5.1.1(v)).
+ * token alone never deletes, whatever MOBILE_MIN_APP_VERSION says (SCRUM-1242: every shipped build sends the proof).
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 jest.mock("@/lib/tigris", () => ({ deletePrefix: jest.fn().mockResolvedValue(0), withdrawFromPublic: jest.fn() }))
@@ -55,6 +54,12 @@ async function del(userId: string, body?: unknown) {
   )
 }
 const gone = async (id: string) => (await db.user.findUniqueOrThrow({ where: { id }, select: { deletedAt: true } })).deletedAt !== null
+/** The audit write is fire-and-forget: wait for `count` rows (up to 3 s) rather than a fixed sleep. */
+async function noProofRows(id: string, count: number) {
+  const where = { resource_id: id, action: "account.delete_reauth_failed" }
+  for (let waited = 0; waited < 3000 && (await db.audit_logs.count({ where })) < count; waited += 50) await new Promise((r) => setTimeout(r, 50))
+  return (await db.audit_logs.findMany({ where, select: { details: true } })).map((r) => r.details)
+}
 const codeOf = async (res: Response) => ((await res.json()) as { errorCode?: string }).errorCode
 const apple = (sub: string, issuedSecondsAgo: number) =>
   (jwtVerify as jest.Mock).mockResolvedValue({ payload: { sub, iat: Math.floor(Date.now() / 1000) - issuedSecondsAgo, exp: Math.floor(Date.now() / 1000) + 600 } })
@@ -139,17 +144,17 @@ describe("deleting an account asks who is deleting", () => {
     if (minimum === undefined) delete process.env.MOBILE_MIN_APP_VERSION
     else process.env.MOBILE_MIN_APP_VERSION = minimum
     const id = await person()
-    for (const body of [undefined, {}]) {
+    const fetchSpy = jest.spyOn(global, "fetch")
+    // The revoke code alone is not a proof: an Apple build sends it beside one, never instead.
+    const bodies = [undefined, {}, { appleAuthorizationCode: "apple-code" }]
+    for (const body of bodies) {
       const res = await del(id, body)
       expect(res.status).toBe(403)
       expect(await codeOf(res)).toBe("REAUTH_REQUIRED")
     }
     expect(await gone(id)).toBe(false)
-    await new Promise((r) => setTimeout(r, 200))
-    const rows = await db.audit_logs.findMany({ where: { resource_id: id, action: "account.delete_reauth_failed" }, select: { details: true } })
-    expect(rows.map((r) => r.details)).toEqual([
-      { method: "none", why: "no_proof" },
-      { method: "none", why: "no_proof" },
-    ])
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+    expect(await noProofRows(id, bodies.length)).toEqual(bodies.map(() => ({ method: "none", why: "no_proof" })))
   })
 })
