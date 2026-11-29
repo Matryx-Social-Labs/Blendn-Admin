@@ -40,6 +40,35 @@ it("adds late fields only to a race that ended, timed from its end", () => {
   expect(info.mock.calls).toEqual([[LINE, { inlineMs: 1000, outcome: "timeout", route: "event", lateMs: 600, lateOutcome: "error" }]])
 })
 
+it("defers a lost race's line until the pending check settles, and writes it once", async () => {
+  const info = jest.spyOn(logger, "info").mockImplementation(() => undefined)
+  const timing = raceTiming("group")
+  let settle: (c: { checked: true; result: null }) => void = () => undefined
+  const pending = new Promise<{ checked: true; result: null }>((r) => (settle = r))
+  now = 1000
+  timing.raced({ checked: false, reason: "timeout" })
+  timing.log(pending)
+  timing.log(pending)
+  timing.log()
+  expect(info).not.toHaveBeenCalled()
+  now = 1700
+  settle({ checked: true, result: null })
+  await pending
+  await new Promise((r) => setImmediate(r))
+  expect(info.mock.calls).toEqual([[LINE, { inlineMs: 1000, outcome: "timeout", route: "group", lateMs: 700, lateOutcome: "verdict" }]])
+})
+
+it("writes a won race, an error and no_key at once, whatever it is handed", () => {
+  const info = jest.spyOn(logger, "info").mockImplementation(() => undefined)
+  const never = new Promise<never>(() => undefined)
+  for (const check of [{ checked: true, result: null }, { checked: false, reason: "error" }, { checked: false, reason: "no_key" }] as const) {
+    const timing = raceTiming("event")
+    timing.raced(check)
+    timing.log(never)
+  }
+  expect(info.mock.calls.map((c) => (c[1] as { outcome: string }).outcome)).toEqual(["verdict", "error", "no_key"])
+})
+
 it("never throws, whatever the logger or the clock does", () => {
   jest.spyOn(logger, "info").mockImplementation(() => {
     throw new Error("log transport down")

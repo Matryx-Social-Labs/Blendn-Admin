@@ -182,14 +182,28 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     expect(raceLines()).toEqual([{ inlineMs: 50, outcome: "verdict", route }])
   })
 
-  it("logs a 1,500 ms verdict as `timeout` at the 1 s mark, and the line is still emitted", async () => {
+  it("logs a 1,500 ms verdict in a small room once it lands: `timeout` at 1 s, then lateMs 500, after the response and the emit", async () => {
     const r = await liveRoom()
     mockCheckText.mockImplementation(after(1500, CLEAN))
     const res = send(r, `slow ${route}`)
     await advanceWhen(raceArmed, 1000)
     expect((await res).status).toBe(201)
-    expect(raceLines()).toEqual([{ inlineMs: 1000, outcome: "timeout", route }])
+    // Answered and emitted, and the line not written yet: it waits for the check, the send does not.
     expect(emitted).toContain(`slow ${route}`)
+    expect(raceLines()).toEqual([])
+    await jest.advanceTimersByTimeAsync(500)
+    expect(raceLines()).toEqual([{ inlineMs: 1000, outcome: "timeout", route, lateMs: 500, lateOutcome: "verdict" }])
+  })
+
+  it("says `error` late for a check that rejects after a lost race, still one line", async () => {
+    const r = await liveRoom()
+    mockCheckText.mockImplementation(() => new Promise((_, reject) => setTimeout(() => reject(new Error("vendor exploded late")), 1500)))
+    const res = send(r, `late broken ${route}`)
+    await advanceWhen(raceArmed, 1000)
+    expect((await res).status).toBe(201)
+    expect(raceLines()).toEqual([])
+    await jest.advanceTimersByTimeAsync(500)
+    expect(raceLines()).toEqual([{ inlineMs: 1000, outcome: "timeout", route, lateMs: 500, lateOutcome: "error" }])
   })
 
   it("logs a check that rejects as `error`", async () => {
@@ -214,7 +228,7 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     expect(raceLines()).toEqual([{ inlineMs: 0, outcome: "no_key", route }])
   })
 
-  it("adds the big room's awaited late verdict, and only there", async () => {
+  it("adds the big room's awaited late verdict at once, before the response", async () => {
     const r = await liveRoom()
     mockHere.mockResolvedValue(BIG)
     mockCheckText.mockImplementation(after(1500, CLEAN))
@@ -254,6 +268,19 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     expect(rest).toEqual([])
     expect(Object.keys(line).sort()).toEqual(["inlineMs", "outcome", "route"])
     expect(Number.isInteger(line.inlineMs)).toBe(true)
+  })
+
+  it("carries exactly the allowed keys for a late line in a small room", async () => {
+    const r = await liveRoom()
+    mockCheckText.mockImplementation(after(1500, CLEAN))
+    const res = send(r, `slow keys ${route}`)
+    await advanceWhen(raceArmed, 1000)
+    expect((await res).status).toBe(201)
+    await jest.advanceTimersByTimeAsync(500)
+    const [line, ...rest] = raceLines()
+    expect(rest).toEqual([])
+    expect(Object.keys(line).sort()).toEqual(["inlineMs", "lateMs", "lateOutcome", "outcome", "route"])
+    expect(Number.isInteger(line.lateMs)).toBe(true)
   })
 
   it("answers the same when the logger throws", async () => {
