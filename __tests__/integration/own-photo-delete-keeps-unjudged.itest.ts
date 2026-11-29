@@ -144,6 +144,22 @@ describe("a person's own delete", () => {
     expect(await checkOf(photo)).toEqual({ checked: true, hidden: true })
   })
 
+  it("withdraws, not deletes, when any spelling of the photo was pulled: rows are per spelling, the object is one", async () => {
+    const { id, key, url, remove } = await person()
+    const photo = url("two-spellings.jpg")
+    await db.photo_checks.createMany({
+      data: [
+        { url: `${photo}?x=1`, user_id: id, checked: true },
+        { url: photo, user_id: id, checked: true, hidden: true },
+      ],
+    })
+
+    expect((await remove(`${photo}?x=1`)).status).toBe(200)
+
+    expect(withdrawFromPublic).toHaveBeenCalledWith(key("two-spellings.jpg"))
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
   it("deletes a photo moderation passed (control)", async () => {
     const { id, key, url, remove } = await person()
     const photo = url("passed.jpg")
