@@ -451,7 +451,7 @@ describe("met someone (SCRUM-1526)", () => {
     expect(sent[0].text).toContain("42 people checked in on Blend’n.")
     expect(sent[0].text).not.toMatch(/met someone/i)
     expect(mailedAt).toEqual(TEN_IST)
-    expect(error.mock.calls.flat().join(" ")).toMatch(/Results mail: met line left out.*e0000000-0000-4000-8000-000000000001.*statement timeout/s)
+    expect(error.mock.calls.flat().join(" ")).toMatch(/Results mail: met line left out[\s\S]*e0000000-0000-4000-8000-000000000001[\s\S]*statement timeout/)
     error.mockRestore()
   })
 
