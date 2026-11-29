@@ -20,11 +20,14 @@ Someone in danger now: emergency services first (112 in India, 911 in Canada).
 ## What arrives
 
 Staff alerts go to `STAFF_ALERT_SLACK_WEBHOOK_URL` and/or `STAFF_ALERT_EMAIL`.
+Pages (urgent reports and pulled sexual images) go to `STAFF_PAGE_WEBHOOK_URL`
+and/or `STAFF_PAGE_EMAIL`, or to the staff alert's channels when neither is set.
 Open the queues on the schedule in the on-call sheet as well.
 
 | Message | Do |
 |---|---|
 | `2 new reports, 1 severe flag; oldest pending 14 min.` and a dashboard link | Work the queues (**Act**) |
+| Page: `2 urgent reports (intimate image 1, under 18 1).` and a dashboard link | Open the queue now and take those reports first (**Act**) |
 | `3 hidden lines the model could not judge.` (at most every 15 minutes) | Open the queue and read those lines; check `OPENAI_API_KEY` on the service and the provider's status |
 | `Moderation degraded: …` | Check `OPENAI_API_KEY` on the service and the provider's status, or tell the engineer on call |
 | `Sexual image pulled (profile). A person must check it for a minor or a non-consensual image. key profile/… user …` | Go to **Suspected image** below. The pull is listed at `/dashboard/audit?action=moderation.sexual_image_hold`, not in the queues |

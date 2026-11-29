@@ -3,7 +3,7 @@ import { auditInTx } from "../audit-log"
 import { db } from "../db"
 import { dashboardUrl } from "../email"
 import { logger } from "../logger"
-import { notifyStaff, type StaffNotice } from "../staff-alert"
+import { pageStaff, type StaffNotice } from "../staff-alert"
 import type { ModerationCheck } from "./openai-moderation"
 
 /** Where the pulled image was. */
@@ -55,7 +55,7 @@ export async function holdSexualImage(check: ModerationCheck, path: ImagePath, o
     lastPaged.set(userId, now)
     let result: StaffNotice | undefined
     try {
-      result = await notifyStaff(
+      result = await pageStaff(
         `Sexual image pulled (${path}). A person must check it for a minor or a non-consensual image. key ${objectKey} user ${userId}\n` +
           `More from this user in the next 10 minutes go to the audit log only.\n${dashboardUrl()}/dashboard/moderation`
       )
