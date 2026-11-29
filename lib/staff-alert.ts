@@ -76,7 +76,12 @@ export async function notifyStaff(text: string): Promise<StaffNotice> {
  * the staff alert's when no page channel is set. Never throws.
  */
 export async function pageStaff(text: string): Promise<StaffNotice> {
-  return tell(channelsFrom("STAFF_PAGE_WEBHOOK_URL", "STAFF_PAGE_EMAIL") ?? staffChannels(), "page", "Blendn: urgent, a person must look now", text)
+  const page = channelsFrom("STAFF_PAGE_WEBHOOK_URL", "STAFF_PAGE_EMAIL")
+  // Set but unable to deliver (an address without Resend): said every time, so a page channel nobody reads is not assumed.
+  if (!page && process.env.STAFF_PAGE_EMAIL) {
+    logger.error("Staff page channel set but cannot deliver; paged the staff alert's channels", { hint: "STAFF_PAGE_EMAIL needs RESEND_API_KEY and EMAIL_FROM" })
+  }
+  return tell(page ?? staffChannels(), "page", "Blendn: urgent, a person must look now", text)
 }
 
 async function tell(channels: Channels | null, alert: "staff" | "page", subject: string, text: string): Promise<StaffNotice> {
@@ -202,14 +207,15 @@ export async function runStaffAlertSweep(now: Date = new Date()): Promise<void> 
     ])
     const reports = users + messages + events
     const degraded = unchecked > DEGRADED_UNCHECKED_PER_HOUR
-    const urgent = reports > 0 ? await urgentReports(since, until) : []
-    // Both started before either is awaited: one channel's failure never stops the other being tried.
+    // Its own failure is its own: the ordinary message still goes out, and the mark stays so the page is asked again.
+    const urgent =
+      reports > 0
+        ? await urgentReports(since, until).catch((error) => {
+            logger.error("Staff alert: urgent report count failed", { error: error instanceof Error ? error.message : String(error) })
+            return null
+          })
+        : []
     const sends: Promise<StaffNotice>[] = []
-    if (urgent.length > 0) {
-      const total = urgent.reduce((sum, r) => sum + r.n, 0)
-      const byReason = urgent.map((r) => `${r.reason.replace(/_/g, " ")} ${r.n}`).join(", ")
-      sends.push(pageStaff(`${plural(total, "urgent report")} (${byReason}).\n${dashboardUrl()}/dashboard/moderation`))
-    }
 
     if (reports > 0 || severe > 0 || unjudged > 0 || (degraded && !saidDegraded)) {
       const lines: string[] = []
@@ -225,7 +231,13 @@ export async function runStaffAlertSweep(now: Date = new Date()): Promise<void> 
       lines.push(`${dashboardUrl()}/dashboard/moderation`)
       sends.push(notifyStaff(lines.join("\n")))
     }
-    if ((await Promise.all(sends)).includes("failed")) return
+    if (urgent && urgent.length > 0) {
+      const total = urgent.reduce((sum, r) => sum + r.n, 0)
+      const byReason = urgent.map((r) => `${r.reason.replace(/_/g, " ")} ${r.n}`).join(", ")
+      sends.push(pageStaff(`${plural(total, "urgent report")} (${byReason}).\n${dashboardUrl()}/dashboard/moderation`))
+    }
+    // Both under way before either is awaited: one channel's failure never stops the other being tried.
+    if ((await Promise.all(sends)).includes("failed") || !urgent) return
 
     saidDegraded = degraded
     if (unjudged > 0) unjudgedSaidUntil = settled

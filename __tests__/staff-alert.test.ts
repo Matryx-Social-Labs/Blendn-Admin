@@ -21,6 +21,7 @@ const mockDb = {
 const mockReadMark = jest.fn()
 const mockWriteMark = jest.fn()
 const mockSendEmail = jest.fn()
+let mockEmailOn = true
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
@@ -31,7 +32,7 @@ jest.mock("@/lib/rate-limit-store", () => ({
 }))
 jest.mock("@/lib/email", () => ({
   sendEmail: (...a: unknown[]) => mockSendEmail(...a),
-  emailConfigured: () => true,
+  emailConfigured: () => mockEmailOn,
   dashboardUrl: () => "https://dashboard.blendn.app",
 }))
 
@@ -71,6 +72,7 @@ beforeEach(async () => {
   jest.resetModules()
   reports.length = 0
   severe = 0
+  mockEmailOn = true
   process.env = { ...ENV }
   process.env.STAFF_ALERT_SLACK_WEBHOOK_URL = WEBHOOK
   delete process.env.STAFF_ALERT_EMAIL
@@ -340,9 +342,37 @@ describe("urgent reports page a phone (D-032)", () => {
     })
     await sweep(at(60))
     expect(bodies(PAGE)).toEqual([{ text: `1 urgent report (under 18 1).\n${LINK}` }])
+    // Neither run settled both sends: the mark has not moved.
+    expect(mockWriteMark).not.toHaveBeenCalled()
     // Neither URL is ever logged, though both errors quoted one.
     const logged = JSON.stringify(Object.values(mockLogger).map((f) => f.mock.calls))
     expect(logged).not.toContain("secret-part")
+  })
+
+  it("an urgent count that fails still sends the ordinary message, holds the mark, and pages next minute", async () => {
+    reports.push({ id: "r1", created_at: at(-30), reason: "under_18" })
+    const answer = mockDb.$queryRaw.getMockImplementation()!
+    mockDb.$queryRaw.mockImplementation((strings: TemplateStringsArray, ...values: unknown[]) =>
+      sql(strings).includes("UNION ALL") ? Promise.reject(new Error("statement timeout")) : answer(strings, ...values)
+    )
+    await sweep(at(0))
+    expect(bodies(WEBHOOK)).toHaveLength(1)
+    expect(bodies(PAGE)).toEqual([])
+    expect(mockWriteMark).not.toHaveBeenCalled()
+    expect(mockLogger.error).toHaveBeenCalledWith("Staff alert: urgent report count failed", { error: "statement timeout" })
+    mockDb.$queryRaw.mockImplementation(answer)
+    await sweep(at(60))
+    expect(bodies(PAGE)).toEqual([{ text: `1 urgent report (under 18 1).\n${LINK}` }])
+  })
+
+  it("a page channel that is set but cannot deliver says so, and the page goes to staff", async () => {
+    delete process.env.STAFF_PAGE_WEBHOOK_URL
+    process.env.STAFF_PAGE_EMAIL = "page@pager.example"
+    mockEmailOn = false
+    const { pageStaff } = await import("@/lib/staff-alert")
+    await expect(pageStaff("x")).resolves.toBe("sent")
+    expect(bodies(WEBHOOK)).toEqual([{ text: "x" }])
+    expect(mockLogger.error).toHaveBeenCalledWith("Staff page channel set but cannot deliver; paged the staff alert's channels", expect.objectContaining({ hint: expect.any(String) }))
   })
 
   it("the page and the ordinary message carry counts and a link only, whole bodies", async () => {
