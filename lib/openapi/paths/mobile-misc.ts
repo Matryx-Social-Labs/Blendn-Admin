@@ -759,7 +759,8 @@ registry.registerPath({
   path: "/api/mobile/uploads/delete",
   tags: ["Mobile Uploads"],
   summary: "Delete uploaded file",
-  description: "Only your own `profile` or `chat` upload (`<folder>/<yourId>/…` on our bucket); any other URL is 403.",
+  description:
+    "Only your own profile photo (`profile/<yourId>/…` on our bucket); any other URL, a chat upload included, is 403. Always `deleted: true`: a photo moderation has not judged yet is kept until its verdict (deleted then if clean), and one it pulled is held, not deleted.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: DeleteUploadRequestSchema } } },

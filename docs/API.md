@@ -4590,7 +4590,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/uploads/presigned-url` | Get S3 presigned upload URL |
-| DELETE | `/uploads/delete` | Delete your own `profile` or `chat` upload; any other URL is `403` |
+| DELETE | `/uploads/delete` | Delete your own profile photo; any other URL (a chat upload included) is `403`. A photo moderation has not judged is kept until its verdict, one it pulled is held; the answer is `deleted: true` either way |
 
 ### POST /uploads/presigned-url
 ```json
