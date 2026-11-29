@@ -19,7 +19,7 @@ import { statePathFor } from "./global-setup"
  * pinned row by row in `org-staff-no-org-level-writes.itest.ts`.
  *
  * The staff members and the placement are created here and removed by id; the
- * venue's capacity is put back.
+ * brand's website and the venue's capacity are put back.
  */
 
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
@@ -28,6 +28,8 @@ const VENUE_SENTENCE = "Only the venue organisation’s owners and admins can ch
 const made: string[] = []
 let placementId: string | null = null
 let venueRestore: { id: string; capacity: number | null } | null = null
+let brandRestore: { id: string; website: string | null } | null = null
+const OWNER_WEBSITE = "https://example.com/e2e-org-staff"
 let touched: string[] = []
 const started = new Date()
 
@@ -35,6 +37,7 @@ test.afterAll(async () => {
   // The owners' audit rows for this drive, then the rows it made.
   await db.audit_logs.deleteMany({ where: { resource_id: { in: touched }, created_at: { gte: started } } })
   if (placementId) await db.event_sponsors.delete({ where: { id: placementId } })
+  if (brandRestore) await db.sponsors.update({ where: { id: brandRestore.id }, data: { website: brandRestore.website } })
   if (venueRestore) await db.venues.update({ where: { id: venueRestore.id }, data: { capacity: venueRestore.capacity } })
   await db.organisation_members.deleteMany({ where: { user_id: { in: made } } })
   await db.audit_logs.deleteMany({ where: { user_id: { in: made } } })
@@ -138,11 +141,14 @@ test("an org's staff member is refused its brand, its placements and its venue; 
   page = await context.newPage()
   await page.goto("/dashboard/brand", { waitUntil: "domcontentloaded" })
   await expect(main(page).getByLabel("Name")).toHaveValue(brandBefore.name)
+  // Save is offered only for a change: the owner changes the website, put back after.
+  brandRestore = { id: brand.id, website: brandBefore.website }
+  await main(page).getByLabel("Website").fill(OWNER_WEBSITE)
   await main(page).getByRole("button", { name: "Save changes" }).click()
   await expect(page.getByText("Brand updated")).toBeVisible({ timeout: 30_000 })
   const brandAfter = await brandRow()
   expect(brandAfter.name).toBe(brandBefore.name)
-  expect(brandAfter.updated_at.getTime(), "the owner's save wrote the row").toBeGreaterThan(brandBefore.updated_at.getTime())
+  expect(brandAfter.website, "the owner's save wrote the row").toBe(OWNER_WEBSITE)
 
   await page.goto("/dashboard/placements", { waitUntil: "domcontentloaded" })
   await placementRow(page, event.title).getByRole("button", { name: "Accept" }).click()
