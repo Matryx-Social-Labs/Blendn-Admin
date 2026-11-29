@@ -15,7 +15,7 @@ import type { AddressInfo } from "net"
 import { NextRequest } from "next/server"
 import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 
-import { recentlyBlocked } from "@/lib/account-blocklist"
+import { recentlyBlocked, startBlocklistRefresh, stopBlocklistRefresh } from "@/lib/account-blocklist"
 import { signAccessToken, signRefreshToken, storeRefreshToken } from "@/lib/mobile-auth"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { initSocketServer } from "@/lib/socket-server"
@@ -117,6 +117,28 @@ async function refresh(id: string, email: string) {
     })
   )
 }
+
+it("closes an open socket on the refresh's own timer with no request arriving, and leaves everyone else connected", async () => {
+  const minor = await person("u18lock-timer-minor", 16)
+  const adult = await person("u18lock-timer-adult", 30)
+  await blocklistRead()
+  const before = await handshake(minor.id, minor.email)
+  const bystander = await handshake(adult.id, adult.email)
+  if (!("connected" in before) || !("connected" in bystander)) throw new Error("both should connect before the stamp")
+
+  // The server's loop at a test's pace; nothing else reads the set from here on.
+  startBlocklistRefresh(200)
+  try {
+    await stamp(minor.id)
+    await until(() => before.closed.length > 0)
+    expect(before.closed).toHaveLength(1)
+    expect(before.socket.connected).toBe(false)
+    expect(bystander.socket.connected).toBe(true)
+    expect(bystander.closed).toEqual([])
+  } finally {
+    stopBlocklistRefresh()
+  }
+})
 
 it("closes a socket opened before the stamp at the next blocklist read, refuses its reconnect, and leaves everyone else connected", async () => {
   const minor = await person("u18lock-minor", 16)

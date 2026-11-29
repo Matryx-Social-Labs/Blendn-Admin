@@ -64,9 +64,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // Get the message request
-    // Accepting opens a conversation: from somebody who cannot be reached (`REACHABLE`), there is no request to accept.
+    // From somebody who cannot be reached (`REACHABLE`) there is no request to accept or decline; a block stays open to everyone.
     const messageRequest = await db.message_requests.findFirst({
-      where: { id: requestId, ...(action === "accept" && { sender: REACHABLE }) },
+      where: { id: requestId, ...(action !== "block" && { sender: REACHABLE }) },
       include: {
         sender: {
           select: {

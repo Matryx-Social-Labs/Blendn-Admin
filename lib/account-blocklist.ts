@@ -43,6 +43,9 @@ interface BlocklistState {
   phonesEndedNow: Map<string, number>
   fetchedAt: number
   refresh: Promise<void> | null
+  /** The timed refresh (`startBlocklistRefresh`): this pass's token, and its pending timer. */
+  loop?: object | null
+  timer?: ReturnType<typeof setTimeout> | null
 }
 const shared = globalThis as typeof globalThis & { __blendnBlocklist?: BlocklistState }
 const state: BlocklistState = (shared.__blendnBlocklist ??= {
@@ -124,28 +127,65 @@ export function blockAccountNow(userId: string): void {
  * at or after this token was issued (`issuedAt`, the JWT's `iat`, in seconds —
  * a tie goes to the sign-out, as in lib/session-revocation.ts).
  */
+/**
+ * One refresh at a time, shared by the requests and the timer that ask for it;
+ * a failure keeps the previous set rather than failing every request, and is
+ * retried on the next.
+ */
+function refreshOnce(): Promise<void> {
+  state.refresh ??= refreshBlocklist()
+    .catch((error) => {
+      logger.warn("Could not refresh the blocked-accounts set", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+      // Never loaded (fetchedAt 0): stay unloaded, so the next request awaits a
+      // retry instead of being served an empty set as fresh for 60 s.
+      if (state.fetchedAt !== 0) state.fetchedAt = Date.now()
+    })
+    .finally(() => {
+      state.refresh = null
+    })
+  return state.refresh
+}
+
+/**
+ * Re-reads the set every `BLOCKLIST_REFRESH_MS` in the server process, so the
+ * sockets of an account blocked elsewhere are closed within one period whether
+ * or not a request arrives. Self-scheduling, so a slow read never overlaps the
+ * next, and unref'd. Started once by server.ts; the loop is on `globalThis`
+ * with the set, so a second copy of this module starts nothing.
+ */
+export function startBlocklistRefresh(intervalMs: number = BLOCKLIST_REFRESH_MS): void {
+  if (state.loop) return
+  const loop = {}
+  state.loop = loop
+  const schedule = () => {
+    state.timer = setTimeout(() => void pass(), intervalMs)
+    state.timer.unref?.()
+  }
+  const pass = async () => {
+    await refreshOnce()
+    if (state.loop === loop) schedule()
+  }
+  schedule()
+}
+
+/** Stops the timed refresh; a pass already reading schedules no successor. Called from the shutdown handler. */
+export function stopBlocklistRefresh(): void {
+  if (state.timer) clearTimeout(state.timer)
+  state.timer = null
+  state.loop = null
+}
+
 export async function recentlyBlocked(userId: string, issuedAt: number): Promise<boolean> {
   const age = Date.now() - state.fetchedAt
   if (age > BLOCKLIST_REFRESH_MS) {
-    // One refresh at a time; a failure keeps the previous set rather than
-    // failing every request, and is retried on the next.
-    state.refresh ??= refreshBlocklist()
-      .catch((error) => {
-        logger.warn("Could not refresh the blocked-accounts set", {
-          error: error instanceof Error ? error.message : String(error),
-        })
-        // Never loaded (fetchedAt 0): stay unloaded, so the next request awaits a
-        // retry instead of being served an empty set as fresh for 60 s.
-        if (state.fetchedAt !== 0) state.fetchedAt = Date.now()
-      })
-      .finally(() => {
-        state.refresh = null
-      })
+    const refresh = refreshOnce()
     // Every 30 s one request used to wait here for a full User query. Within
     // the stale limit it is answered from the set it has, which an action in
     // this process has already amended (`blockAccountNow`, `phonesSignedOutNow`
     // are applied below). The first load (fetchedAt 0) is always past the limit.
-    if (age > BLOCKLIST_MAX_STALE_MS) await state.refresh
+    if (age > BLOCKLIST_MAX_STALE_MS) await refresh
   }
   if (state.blocked.has(userId) || state.blockedNow.has(userId)) return true
   const phonesEnded = Math.max(state.phonesEndedAt.get(userId) ?? 0, state.phonesEndedNow.get(userId) ?? 0)
