@@ -6,6 +6,7 @@ import { ALREADY_ASKED, boardRefusal, lobbyState, lobbyStateRefusal } from "@/li
 import { asTheAskerSees, boardWriteDenial, checkBoardText } from "@/lib/board-access"
 import { lockPair, pairIsLinked } from "@/lib/friends"
 import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
+import { keptApartFrom } from "@/lib/conversations"
 import { BOARD } from "@/lib/constants"
 import { hidesTickets } from "@/lib/lobby"
 import { db } from "@/lib/db"
@@ -170,14 +171,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * silenced: to the asker it is pending until it lapses, exactly what a silent
      * decline looks like (`asTheAskerSees`); to the author it does not exist — no
      * push, not in their lists, not answerable. Under the pair's lock, as every
-     * other writer of the pair's standing.
+     * other writer of the pair's standing. So is an ask from somebody the author
+     * reported (`keptApartFrom`, SCRUM-1476): the author's lists hide it, so a
+     * push about it would name what they cannot open, and the asker is told nothing.
      */
+    const authorReportedAsker = (await keptApartFrom(user.userId)).includes(post.author_id)
     let created
     let silenced = false
     try {
       created = await db.$transaction(async (tx) => {
         await lockPair(tx, user.userId, post.author_id)
-        silenced = await pairIsLinked(tx, user.userId, post.author_id)
+        silenced = authorReportedAsker || (await pairIsLinked(tx, user.userId, post.author_id))
         const now = new Date()
         // board-visibility: a write, not a read: this is where an ask is silenced.
         return tx.board_requests.create({

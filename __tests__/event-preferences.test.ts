@@ -51,6 +51,8 @@ jest.mock("@/lib/conversations", () => ({
   closedPairKeys: jest.fn().mockResolvedValue(new Set<string>()),
   // …and blocks, through `hiddenInRooms` (lib/room-people.ts). None here either.
   blockCounterparties: jest.fn().mockResolvedValue([]),
+  // `hiddenInRooms` asks `keptApartIn` (blocks, closed pairs, reports) since SCRUM-1476. None here.
+  keptApartIn: jest.fn().mockResolvedValue([]),
   ConversationClosedError: class ConversationClosedError extends Error {},
 }))
 // Friends are left out of the pool. None here: these fixtures are about

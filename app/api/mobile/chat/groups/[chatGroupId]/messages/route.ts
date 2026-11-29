@@ -129,6 +129,7 @@ export async function GET(
       chatGroup.kind === "crew" ? hiddenWaveLineIds(user.userId, chatGroupId) : [],
     ])
     const hiddenLines = new Set(hiddenLineIds)
+    const keptApart = new Set(blockedIds)
 
     const whereClause: Record<string, unknown> = {
       chat_group_id: chatGroupId,
@@ -308,7 +309,8 @@ export async function GET(
             name: roomSenderName(m, anonMap.get(m.user.id), chatGroup.event),
             image: crewImages.get(m.user.id) ?? null,
           },
-          parent_message: m.parent_message
+          // No quote of somebody this reader's history hides: their handle and words would be back (SCRUM-1476).
+          parent_message: m.parent_message && !keptApart.has(m.parent_message.user.id)
             ? (({ deleted_at, moderation_status, ...parent }) => {
                 /*
                  * A quote of a message that was taken down shows neither its

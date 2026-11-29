@@ -39,6 +39,11 @@ const mockClosed = jest.fn(async (..._a: unknown[]) => new Set<string>())
 jest.mock("@/lib/conversations", () => ({
   blockCounterparties: (...a: unknown[]) => mockBlocks(...a),
   closedPairKeys: (...a: unknown[]) => mockClosed(...a),
+  // `hiddenInRooms` = `keptApartIn` (blocks, closed pairs, reports) + friends: the same seams, composed.
+  keptApartIn: async (id: string) => {
+    const [blocked, closed, reported] = await Promise.all([mockBlocks(id), mockClosed(id), mockDb.user_reports.findMany({ where: { reporter_id: id } })])
+    return [...(blocked ?? []), ...closed, ...reported.map((r) => r.reported_id)]
+  },
 }))
 jest.mock("@/lib/rate-limit", () => ({ rateLimit: async () => null, userLimit: () => ({}) }))
 
