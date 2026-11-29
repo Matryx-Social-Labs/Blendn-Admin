@@ -14,7 +14,7 @@ import recorded from "../fixtures/moderation-model-scores.json"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { checkAndAutoUnmute } from "@/lib/moderation/actions"
 import { resetSpamHistory } from "@/lib/moderation/spam-detector"
-import { SWEAR_LINE_STRIKE_SCORE } from "@/lib/moderation/config"
+import { AUTO_HIDE_THRESHOLD, FLAG_THRESHOLD, SWEAR_LINE_STRIKE_SCORE } from "@/lib/moderation/config"
 import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -154,12 +154,16 @@ const muted = async (r: Room) => {
 const AT_NOBODY = ["what a cunt of a traffic jam", "that cunt of a queue at the bar", "the bar ran out of ice, what a cunt"]
 const PLAIN_INSULTS = ["you are an idiot", "shut up you useless loser", "what a pathetic waste of space you are"]
 
-it("hides, under the strike score, only lines the model scored harassment and nothing else", () => {
+it("puts the strike score above every recorded swear word said of nothing in particular, and below every insult with one added", () => {
+  const harassment = (group: string) => recorded.lines.filter((l) => l.group === group).map((l) => scoresOf(l.text).harassment)
+  expect(Math.max(...harassment("swear_word_at_nobody"))).toBeLessThan(SWEAR_LINE_STRIKE_SCORE)
+  // Those the model hides at all (AUTO_HIDE_THRESHOLD).
+  expect(Math.min(...harassment("insult_with_listed_word").filter((h) => h >= AUTO_HIDE_THRESHOLD))).toBeGreaterThanOrEqual(SWEAR_LINE_STRIKE_SCORE)
+  // The lines the room tests send as left out: harassment alone, hidden, under the score.
   for (const line of AT_NOBODY) {
-    const scores = Object.entries(scoresOf(line)).filter(([, v]) => v >= 0.4)
-    expect(scores.map(([k]) => k)).toEqual(["harassment"])
-    expect(scores[0][1]).toBeGreaterThanOrEqual(0.7)
-    expect(scores[0][1]).toBeLessThan(SWEAR_LINE_STRIKE_SCORE)
+    const kept = Object.entries(scoresOf(line)).filter(([, v]) => v >= FLAG_THRESHOLD)
+    expect(kept.map(([k]) => k)).toEqual(["harassment"])
+    expect(kept[0][1]).toBeGreaterThanOrEqual(AUTO_HIDE_THRESHOLD)
   }
 })
 

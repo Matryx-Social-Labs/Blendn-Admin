@@ -50,9 +50,9 @@ function hideBeforeSave(content: string, keyword: ModerationResult | null): PreS
  * contact detail) is put to the model. Its flag carries `UNJUDGED_KEY` until the
  * model answers (`markJudged`), so a line the model never judged stays named
  * as such in the queue and the staff alert. The model's `hide` is recorded as
- * its own flag and counts as `abuseHiddenCount` says; its `flag` with a severe category is recorded as its
- * own flag and does not count. The line is already hidden; nothing here is
- * emitted. Never throws.
+ * its own flag and counts as `abuseHiddenCount` says; its `flag` with a severe
+ * category is recorded as its own flag and does not count. The line is already
+ * hidden; nothing here is emitted. Never throws.
  */
 export async function recordHide(
   messageId: string,
