@@ -153,7 +153,7 @@ async function open(baseURL: string, venueId: string, width: number) {
   const ctx = await browser.newContext({ baseURL, viewport: { width, height: 900 }, storageState: await sessionFor(baseURL, owner) })
   const page = await ctx.newPage()
   await page.goto(`/dashboard/venues/${venueId}`)
-  await expect(page.getByText("Who comes, and when")).toBeVisible()
+  await expect(page.getByText("Who comes, and when").first()).toBeVisible()
   return { ctx, page }
 }
 
@@ -163,9 +163,9 @@ test("a Toronto venue reads its year and its past, names no plan; the Bengaluru 
 
   for (const width of WIDTHS) {
     const { ctx, page } = await open(baseURL!, toronto, width)
-    await expect(page.getByText(/last 12 months/)).toBeVisible()
-    await expect(page.getByText(MARKET)).toBeVisible()
-    await expect(page.getByText("Before you claimed it")).toBeVisible()
+    await expect(page.getByText(/last 12 months/).first()).toBeVisible()
+    await expect(page.getByText(MARKET).first()).toBeVisible()
+    await expect(page.getByText("Before you claimed it").first()).toBeVisible()
     await expect(page.getByText("Regulars & offers")).toHaveCount(0)
     await expect(page.locator("[data-locked-sample]")).toHaveCount(0)
     expect(await mainText(page)).not.toMatch(SOLD)
@@ -176,7 +176,7 @@ test("a Toronto venue reads its year and its past, names no plan; the Bengaluru 
 
   for (const width of WIDTHS) {
     const { ctx, page } = await open(baseURL!, bengaluru, width)
-    await expect(page.getByText(/last 30 days/)).toBeVisible()
+    await expect(page.getByText(/last 30 days/).first()).toBeVisible()
     await expect(page.getByText(MARKET)).toHaveCount(0)
     await expect(page.getByText("Before you claimed it")).toHaveCount(0)
     await expect(page.getByRole("link", { name: "See Venue Pro" }).first()).toBeVisible()
@@ -188,7 +188,7 @@ test("a Toronto venue reads its year and its past, names no plan; the Bengaluru 
   // Label and pin moved to Bengaluru: the ordinary rule applies at once.
   await db.venues.update({ where: { id: toronto }, data: BENGALURU })
   const moved = await open(baseURL!, toronto, 1280)
-  await expect(moved.page.getByText(/last 30 days/)).toBeVisible()
+  await expect(moved.page.getByText(/last 30 days/).first()).toBeVisible()
   await expect(moved.page.getByText("Before you claimed it")).toHaveCount(0)
   await moved.page.screenshot({ path: `${SCREENS}/04a-venue-moved-1280.png`, fullPage: true })
   await moved.ctx.close()
