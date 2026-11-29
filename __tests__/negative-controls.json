@@ -1479,8 +1479,8 @@
     },
     "private-events-not-on-offer.test.ts": {
       "guards": "Private is not on offer — the form has no Private item, both write schemas refuse it with a sentence, the editor opens a legacy row as unlisted, the door reads visibility; and 'my org' is one deterministic resolver used by every picker (SCRUM-147, SCRUM-148)",
-      "mutation": "Put `<SelectItem value=\"private\">` back in capacity-settings-section.tsx.",
-      "observed": "1 failing: the form offers Private again.",
+      "mutation": "Put `<SelectItem value=\"private\">` back in capacity-settings-section.tsx. (SCRUM-1428) fileSponsorClaim's homeOrgForWrite(user) put back to (await actorFor(user)).orgIds[0], after the picker list gained sponsor-actions.ts and sponsor-claim-actions.ts and the pattern homeOrgForWrite(.",
+      "observed": "1 failing: the form offers Private again. (SCRUM-1428) 1 of 5 failing (every picker goes through it); restored, 5 of 5.",
       "date": "2026-09-18"
     },
     "integration/mobile-organiser-routes.itest.ts": {

@@ -59,9 +59,10 @@ describe("my org is one rule (SCRUM-148)", () => {
   })
 
   it("every picker goes through it — no picker rolls its own findFirst", () => {
-    for (const p of ["lib/venue-actions.ts", "lib/venue-claim-actions.ts", "lib/event-claim-actions.ts"]) {
+    // homeOrgForWrite is the same pick, refused for a staff home membership (SCRUM-1428).
+    for (const p of ["lib/venue-actions.ts", "lib/venue-claim-actions.ts", "lib/event-claim-actions.ts", "lib/sponsor-actions.ts", "lib/sponsor-claim-actions.ts"]) {
       const src = code(p)
-      expect(src).toMatch(/homeOrgIdFor\(|owningOrgFor\(/)
+      expect(src).toMatch(/homeOrgIdFor\(|homeOrgForWrite\(|owningOrgFor\(/)
       // A user-keyed findFirst with no orderBy is the nondeterminism this fixes.
       expect(src).not.toMatch(/organisation_members\.findFirst\(\{\s*where: \{ user_id: user\.id, \.\.\.activeMembership \},\s*select/)
     }
