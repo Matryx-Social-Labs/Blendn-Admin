@@ -326,11 +326,21 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
  */
 async function lockUnder18(userId: string) {
   const now = new Date()
-  await stampUnder18(db, [userId], now)
+  try {
+    await stampUnder18(db, [userId], now)
+  } catch (error) {
+    logger.error("Could not lock an account under 18", { userId, error: error instanceof Error ? error.message : String(error) })
+    throw error
+  }
   blockAccountNow(userId)
-  evictUserSockets(userId)
-  const checkIns = await endStampedCheckIns(db, now, [userId])
-  if (checkIns.failed.length > 0) logger.error("Locked under 18: a check-in did not end", { userId, failed: checkIns.failed })
+  // Locked from here: what follows is logged when it fails, and the answer is still the lock's.
+  try {
+    evictUserSockets(userId)
+    const checkIns = await endStampedCheckIns(db, now, [userId])
+    if (checkIns.failed.length > 0) logger.error("Locked under 18: a check-in did not end", { userId, failed: checkIns.failed })
+  } catch (error) {
+    logger.error("Locked under 18: its sockets or check-ins were not closed", { userId, error: error instanceof Error ? error.message : String(error) })
+  }
   return accountRefusal("under_18")
 }
 
@@ -774,7 +784,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       ? await db.profiles.findUnique({ where: { id: userId }, select: { friends_see_me_in_rooms: true, show_online: true } })
       : null
     await db.profiles.upsert({
-      where: { id: userId },
+      // An age or birth date is never written over a stamp set since `existing` was read: the write fails instead.
+      where: { id: userId, ...((age !== undefined || dateOfBirth !== undefined) && { under_18_since: null }) },
       create: {
         id: userId,
         /*

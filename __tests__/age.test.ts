@@ -407,8 +407,8 @@ describe("entersUnder18 — what the profile PUT locks an account on (D-027)", (
     expect(entersUnder18({ dateOfBirth: "15/06/2012" }, NOW)).toBe(false)
   })
 
-  it("locks on either half: an adult age does not cancel an under-18 birth date", () => {
+  it("reads the birth date over the age when both are sent, as every age rule does", () => {
     expect(entersUnder18({ age: 30, dateOfBirth: "2013-06-15" }, NOW)).toBe(true)
-    expect(entersUnder18({ age: 15, dateOfBirth: "1995-06-15" }, NOW)).toBe(true)
+    expect(entersUnder18({ age: 0, dateOfBirth: "1995-06-15" }, NOW)).toBe(false)
   })
 })

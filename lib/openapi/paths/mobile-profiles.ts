@@ -39,7 +39,7 @@ registry.registerPath({
     "interested in are for 18+ only.\" A new `age` or `dateOfBirth` under 18 locks the account (D-027): 403 " +
     "`FORBIDDEN`, `reasonCode` `AGE_RESTRICTED`, \"Blend’n is for people 18 and over. If your date of birth is wrong, " +
     "write to grievance@blendn.app.\"; nothing else in the request is written, `profiles.under_18_since` is set, " +
-    "no birth date is kept, and from then on the account is refused as every stamped account is. An account already " +
+    "no birth date or stored age is kept, and from then on the account is refused as every stamped account is. An account already " +
     "stamped gets the same 403 for any `age` or `dateOfBirth`. Clearing the age to unknown clears the stored dating intent, the \"dating\" in `looking_for`, " +
     "and the orientation fields. `onboarded: true` on a profile not yet onboarded is 403 \"Blend'n is for " +
     "people 18 and over. Add your date of birth to finish.\" unless the age after the request is 18+. " +

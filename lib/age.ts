@@ -336,13 +336,14 @@ export function dateOfBirthRefusal(input: unknown, now: Date = new Date()): stri
 }
 
 /**
- * Whether a profile write says its person is under `ACCOUNT_MIN_AGE`: an age
- * under it, or a real birth date under it. The profile PUT locks the account
- * on it (`stampUnder18`, lib/under-18-lock.ts; D-027).
+ * Whether a profile write says its person is under `ACCOUNT_MIN_AGE`: a real
+ * birth date under it, or, when no birth date is sent, an age under it. The
+ * date wins over the number, as it does in `ageFrom` and at the write. The
+ * profile PUT locks the account on it (`stampUnder18`, lib/under-18-lock.ts; D-027).
  */
 export function entersUnder18(input: { age?: number | null; dateOfBirth?: string }, now: Date = new Date()): boolean {
-  if (typeof input.age === "number" && input.age < ACCOUNT_MIN_AGE) return true
-  return input.dateOfBirth !== undefined && dateOfBirthRefusal(input.dateOfBirth, now) === ADULTS_ONLY
+  if (input.dateOfBirth !== undefined) return dateOfBirthRefusal(input.dateOfBirth, now) === ADULTS_ONLY
+  return typeof input.age === "number" && input.age < ACCOUNT_MIN_AGE
 }
 
 /** A `YYYY-MM-DD` that is a real calendar day, or `null`. Built with `Date.UTC`, not `new Date(string)`. */

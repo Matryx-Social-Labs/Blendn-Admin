@@ -4398,7 +4398,7 @@ Five consequences worth knowing about:
   `reasonCode` `AGE_RESTRICTED`, “Blend’n is for people 18 and over. If your
   date of birth is wrong, write to grievance@blendn.app.”, and nothing else the
   request carried is written. `profiles.under_18_since` is set (a stamp already
-  set is kept), no birth date is kept, and the orientation, `interested_in`,
+  set is kept), no birth date or stored age is kept, and the orientation, `interested_in`,
   `show_orientation` and the account's push tokens are cleared; the account's
   next request is refused at once, its open sockets close and its open
   check-ins end. From then on it is a stamped account (below): an adult date

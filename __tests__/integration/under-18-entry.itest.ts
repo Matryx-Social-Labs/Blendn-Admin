@@ -16,6 +16,7 @@ import { NextRequest } from "next/server"
 import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 
 import { recentlyBlocked } from "@/lib/account-blocklist"
+import { db as appDb } from "@/lib/db"
 import { DOB_NOT_A_DATE, DOB_TOO_OLD, UNDER_18_ACCOUNT } from "@/lib/age"
 import { signAccessToken, signRefreshToken, storeRefreshToken } from "@/lib/mobile-auth"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
@@ -135,6 +136,18 @@ describe("an under-18 entry", () => {
     const after = await row(adult.id)
     expect(after.under_18_since).not.toBeNull()
     expect(after.date_of_birth).toBeNull()
+    // The stamp says how old; the adult age from before is not kept beside it.
+    expect(after.age).toBeNull()
+  })
+
+  it("locks an account that has no profile row yet", async () => {
+    const id = await makeUser(testId("u18e-norow"))
+    users.push(id)
+    const { email } = await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })
+
+    expect((await put(id, signAccessToken(id, email), { age: 16 })).status).toBe(403)
+
+    expect((await db.profiles.findUniqueOrThrow({ where: { id } })).under_18_since).not.toBeNull()
   })
 
   it("stamps an age under 18 as it does a birth date", async () => {
@@ -191,6 +204,7 @@ describe("an under-18 entry", () => {
     expect((await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(16) })).status).toBe(403)
 
     await until(() => open.closed.length > 0, 1000)
+    expect(open.closed).toEqual(["io server disconnect"])
     expect(open.socket.connected).toBe(false)
     expect(bystander.socket.connected).toBe(true)
   })
@@ -205,23 +219,80 @@ describe("an under-18 entry", () => {
       data: { user_id: minor.id, event_id: eventId, occurrence_id: await occurrenceOf(eventId), check_in_time: new Date(), status: "checked_in" },
     })
     await db.push_tokens.create({ data: { user_id: minor.id, token: `ExponentPushToken[${minor.id}]`, platform: "ios" } })
+    const other = await person("u18e-other-stamped")
+    await db.profiles.update({ where: { id: other.id }, data: { under_18_since: new Date() } })
+    const otherCheckIn = await db.event_check_ins.create({
+      data: { user_id: other.id, event_id: eventId, occurrence_id: await occurrenceOf(eventId), check_in_time: new Date(), status: "checked_in" },
+    })
 
     expect((await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(16) })).status).toBe(403)
 
     expect((await db.event_check_ins.findUniqueOrThrow({ where: { id: checkIn.id } })).status).toBe("checked_out")
     expect(await db.push_tokens.count({ where: { user_id: minor.id } })).toBe(0)
+    // Only this account's: another stamped account's open check-in is the script's to end.
+    expect((await db.event_check_ins.findUniqueOrThrow({ where: { id: otherCheckIn.id } })).status).toBe("checked_in")
+  })
+
+  it("answers the lock when its check-ins cannot be read, and the account stays stamped", async () => {
+    const minor = await person("u18e-checkout-fails")
+    const host = await makeUser(testId("u18e-host2"))
+    users.push(host)
+    const eventId = await makeEvent(host)
+    events.push(eventId)
+    await db.event_check_ins.create({
+      data: { user_id: minor.id, event_id: eventId, occurrence_id: await occurrenceOf(eventId), check_in_time: new Date(), status: "checked_in" },
+    })
+    const spy = jest.spyOn(appDb.event_check_ins, "findMany").mockRejectedValueOnce(new Error("database went away"))
+    try {
+      const res = await put(minor.id, minor.token, { age: 16 })
+      expect(res.status).toBe(403)
+      expect(((await res.json()) as { error: string }).error).toBe(UNDER_18_ACCOUNT)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await row(minor.id)).under_18_since).not.toBeNull()
   })
 
   it("refuses a stamped account the route reaches before this process knows, whatever the date, and stores nothing", async () => {
     // Stamped elsewhere (the script, another process): the blocklist here has not read it yet.
-    const minor = await person("u18e-elsewhere")
+    const minor = await person("u18e-elsewhere", { date_of_birth: new Date(Date.UTC(1995, 5, 15)) })
     await db.profiles.update({ where: { id: minor.id }, data: { under_18_since: new Date() } })
 
     const res = await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(25) })
 
     expect(res.status).toBe(403)
     expect(((await res.json()) as { error: string }).error).toBe(UNDER_18_ACCOUNT)
+    // Locked as a first entry is: the birth date it had is not kept, and this process refuses its token now.
     expect((await row(minor.id)).date_of_birth).toBeNull()
+    expect((await session(minor.token)).status).toBe(401)
+  })
+
+  it("refuses an age sent to an account stamped elsewhere, as it does a birth date", async () => {
+    const minor = await person("u18e-elsewhere-age")
+    await db.profiles.update({ where: { id: minor.id }, data: { under_18_since: new Date() } })
+
+    expect((await put(minor.id, minor.token, { age: 30 })).status).toBe(403)
+    expect((await row(minor.id)).age).toBeNull()
+  })
+
+  it("never writes a birth date over a stamp set after the route read the profile", async () => {
+    // The stamp lands between this request's read and its write (another request's lock).
+    const minor = await person("u18e-race")
+    await db.profiles.update({ where: { id: minor.id }, data: { under_18_since: new Date() } })
+    const read = appDb.profiles.findUnique.bind(appDb.profiles)
+    const spy = jest.spyOn(appDb.profiles, "findUnique").mockImplementation(((args: Parameters<typeof read>[0]) =>
+      read(args).then((r) => (r && "under_18_since" in r ? { ...r, under_18_since: null } : r))) as never)
+    let status: number
+    try {
+      status = (await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(25) })).status
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(status).not.toBe(200)
+    const after = await row(minor.id)
+    expect(after.date_of_birth).toBeNull()
+    expect(after.under_18_since).not.toBeNull()
   })
 
   it("never moves a stamp already set: the 14 days run from the first", async () => {

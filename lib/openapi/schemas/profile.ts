@@ -24,7 +24,7 @@ export const UpdateProfileRequestSchema = z
   .object({
     name: z.string().min(1).max(100).optional(),
     phone: z.string().max(20).optional().nullable(),
-    // Under 18 locks the account (D-027; see the PUT's description); an age stored before the ruling is left alone.
+    // Under 18 locks the account (D-027; see the PUT's description).
     age: z.number().int().min(0).max(ACCOUNT_MAX_AGE).optional().nullable(),
 
     // Write-only, and it supersedes `age` above wherever both exist. A stored

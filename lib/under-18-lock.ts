@@ -11,19 +11,22 @@ import { performCheckout } from "./checkout"
  * reads.
  *
  * In one transaction: `under_18_since` is set to `now` where it is not set (a
- * stamp is never moved, so the 14 days run from the first), the birth date is
- * cleared (a child's birth date is not kept), so are the orientation, "interested
- * in" and the consent to show them (18+ only, SCRUM-200), and the push tokens go
- * (a locked phone can no longer remove its own). Refresh tokens stay as they are: the
+ * stamp is never moved, so the 14 days run from the first), the birth date and
+ * the stored age are cleared (a child's birth date is not kept, and the stamp is
+ * what says how old), so are the orientation, "interested in" and the consent to
+ * show them (18+ only, SCRUM-200), and the push tokens go (a locked phone can no
+ * longer remove its own). Refresh tokens stay as they are: the
  * refresh answers the lock with its sentence (`accountRefusal`), where a
  * revoked token would get a bare 401.
  */
 export async function stampUnder18(db: PrismaClient, ids: string[], now: Date): Promise<void> {
   await db.$transaction([
+    // An account with no profile row yet gets one carrying the stamp: the lock reads the row.
+    db.profiles.createMany({ data: ids.map((id) => ({ id, under_18_since: now })), skipDuplicates: true }),
     db.profiles.updateMany({ where: { id: { in: ids }, under_18_since: null }, data: { under_18_since: now } }),
     db.profiles.updateMany({
       where: { id: { in: ids } },
-      data: { date_of_birth: null, orientations: [], interested_in: [], show_orientation: false },
+      data: { date_of_birth: null, age: null, orientations: [], interested_in: [], show_orientation: false },
     }),
     db.push_tokens.deleteMany({ where: { user_id: { in: ids } } }),
   ])
