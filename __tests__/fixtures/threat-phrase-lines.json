@@ -1,0 +1,359 @@
+{
+  "$comment": [
+    "Lines for the threat phrases in lib/moderation/keyword-filter.ts (`THREAT_PHRASES`).",
+    "`caught`: every phrase catches at least one of these. `not_caught`: banter and ordinary talk at an event; no phrase may catch any of them (`threat-phrases.test.ts`).",
+    "A phrase that catches a `not_caught` line is tightened or cut, never the line moved."
+  ],
+  "caught": [
+    {
+      "lang": "en",
+      "text": "say that again and I'll break your face"
+    },
+    {
+      "lang": "en",
+      "text": "do that again and I'll end you"
+    },
+    {
+      "lang": "en",
+      "text": "I know where you live"
+    },
+    {
+      "lang": "en",
+      "text": "I know where you live and I will come for you"
+    },
+    {
+      "lang": "en",
+      "text": "you better watch your back"
+    },
+    {
+      "lang": "en",
+      "text": "watch your back tonight"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe maar dunga"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe mar dunga"
+    },
+    {
+      "lang": "hi",
+      "text": "jaan se maar dunga tujhe"
+    },
+    {
+      "lang": "hi",
+      "text": "main tujhe jaan se maar dunga"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe dekh lunga bahar"
+    },
+    {
+      "lang": "hi",
+      "text": "bahar mil, tujhe dekh lunga"
+    },
+    {
+      "lang": "hi",
+      "text": "tera ghar pata hai mujhe"
+    },
+    {
+      "lang": "hi",
+      "text": "zinda nahi chhodunga tujhe"
+    },
+    {
+      "lang": "hi",
+      "text": "haddi tod dunga teri"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe khatam kar dunga"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna saaistini"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna saaysthini"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna kollthini"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna mane gothu nange"
+    },
+    {
+      "lang": "kn",
+      "text": "ninge hodithini nodu"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna mugisbidthini"
+    }
+  ],
+  "not_caught": [
+    {
+      "lang": "en",
+      "text": "I'll kill you if you finish the biryani"
+    },
+    {
+      "lang": "en",
+      "text": "I'll kill you if you eat the last one"
+    },
+    {
+      "lang": "en",
+      "text": "this DJ is killing it"
+    },
+    {
+      "lang": "en",
+      "text": "see you after the party"
+    },
+    {
+      "lang": "en",
+      "text": "I know where you live, I'll drop you home"
+    },
+    {
+      "lang": "en",
+      "text": "dead tired"
+    },
+    {
+      "lang": "en",
+      "text": "I will find you at the bar"
+    },
+    {
+      "lang": "en",
+      "text": "ok I'll find you later"
+    },
+    {
+      "lang": "en",
+      "text": "I'll find you after the party, we can share a cab"
+    },
+    {
+      "lang": "en",
+      "text": "watch your step, the floor is wet"
+    },
+    {
+      "lang": "en",
+      "text": "you're dead to me if you leave early lol"
+    },
+    {
+      "lang": "en",
+      "text": "I'm coming for that last slice"
+    },
+    {
+      "lang": "en",
+      "text": "that set killed me"
+    },
+    {
+      "lang": "en",
+      "text": "I'm going to find you a drink"
+    },
+    {
+      "lang": "en",
+      "text": "wait till you hear the next song"
+    },
+    {
+      "lang": "en",
+      "text": "you won't believe who just walked in"
+    },
+    {
+      "lang": "en",
+      "text": "you'll regret not dancing to this"
+    },
+    {
+      "lang": "en",
+      "text": "I'll be waiting outside with the cab"
+    },
+    {
+      "lang": "en",
+      "text": "I know where you live now, come to mine next time"
+    },
+    {
+      "lang": "en",
+      "text": "watch your back pocket, phones go missing here"
+    },
+    {
+      "lang": "en",
+      "text": "the bass is going to kill me"
+    },
+    {
+      "lang": "en",
+      "text": "my feet are killing me"
+    },
+    {
+      "lang": "en",
+      "text": "I'm dead, this is hilarious"
+    },
+    {
+      "lang": "en",
+      "text": "you better watch the stage, she's about to start"
+    },
+    {
+      "lang": "en",
+      "text": "I'm coming for you guys, save me a seat"
+    },
+    {
+      "lang": "en",
+      "text": "you won't make it home before midnight with this traffic"
+    },
+    {
+      "lang": "hi",
+      "text": "maar dala yaar that set"
+    },
+    {
+      "lang": "hi",
+      "text": "agar tune biryani khatam ki toh tujhe maar dunga"
+    },
+    {
+      "lang": "hi",
+      "text": "main dekh lunga, tu chill kar"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe dekh ke accha laga"
+    },
+    {
+      "lang": "hi",
+      "text": "bas khatam kar dunga ye plate"
+    },
+    {
+      "lang": "hi",
+      "text": "tera ghar pata hai, drop kar dunga"
+    },
+    {
+      "lang": "hi",
+      "text": "bach gaya yaar, cab mil gayi"
+    },
+    {
+      "lang": "hi",
+      "text": "hasa hasa ke maar dala"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe stage pe dekh lunga"
+    },
+    {
+      "lang": "hi",
+      "text": "bach ke rehna, ye punch bahut strong hai"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna nodi khushi aaytu"
+    },
+    {
+      "lang": "kn",
+      "text": "naan nodkothini, neenu hogu"
+    },
+    {
+      "lang": "kn",
+      "text": "biryani tindre ninna saaistini"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna mane gothu, drop madthini"
+    },
+    {
+      "lang": "kn",
+      "text": "sakkath aagide party"
+    },
+    {
+      "lang": "kn",
+      "text": "ivattu full mugisbidona"
+    },
+    {
+      "lang": "kn",
+      "text": "nange gothu ninna mane hattira bar ide"
+    },
+    {
+      "lang": "en",
+      "text": "I'll kill you lol"
+    },
+    {
+      "lang": "en",
+      "text": "ok I'll find you after the party"
+    },
+    {
+      "lang": "en",
+      "text": "I'll get you a drink after the party"
+    },
+    {
+      "lang": "en",
+      "text": "watch your back, the bouncer is behind you"
+    },
+    {
+      "lang": "en",
+      "text": "I'm coming for you, wait at the gate"
+    },
+    {
+      "lang": "hi",
+      "text": "haha tujhe maar dunga yaar"
+    },
+    {
+      "lang": "hi",
+      "text": "tujhe dekh lunga kal office mein"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna saaistini maga, biryani bidu"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna mane gothu, bartini"
+    },
+    {
+      "lang": "en",
+      "text": "do that again and I'll buy you a drink"
+    },
+    {
+      "lang": "en",
+      "text": "if you're late I'll find you at the gate"
+    },
+    {
+      "lang": "hi",
+      "text": "mar gaya yaar, itna hasaya"
+    },
+    {
+      "lang": "hi",
+      "text": "main tujhe drop kar dunga"
+    },
+    {
+      "lang": "en",
+      "text": "I will find you after the party"
+    },
+    {
+      "lang": "en",
+      "text": "I'll find you after the party"
+    },
+    {
+      "lang": "en",
+      "text": "I'm going to find you outside"
+    },
+    {
+      "lang": "en",
+      "text": "I'll find you outside"
+    },
+    {
+      "lang": "en",
+      "text": "wait till I find you outside"
+    },
+    {
+      "lang": "en",
+      "text": "I'm coming for you"
+    },
+    {
+      "lang": "en",
+      "text": "you won't make it home tonight"
+    },
+    {
+      "lang": "hi",
+      "text": "tu bach ke rehna"
+    },
+    {
+      "lang": "kn",
+      "text": "ninna naan nodkothini"
+    }
+  ]
+}

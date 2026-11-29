@@ -34,5 +34,8 @@ export function displayCategories<T>(categories: T): T {
   if (!categories || typeof categories !== "object" || Array.isArray(categories) || !(UNJUDGED_KEY in categories)) return categories
   return Object.fromEntries(Object.entries(categories).filter(([key]) => key !== UNJUDGED_KEY)) as T
 }
-/** Category keys (OpenAI's, and their sub-keys) that make a pending flag severe at any confidence (`lib/staff-alert.ts`). */
-export const SEVERE_CATEGORY_PREFIXES = ["violence", "self-harm", "sexual/minors", "harassment/threatening"]
+/**
+ * Category keys (OpenAI's, and their sub-keys, and the keyword list's `threat`)
+ * that make a pending flag severe at any confidence (`lib/staff-alert.ts`).
+ */
+export const SEVERE_CATEGORY_PREFIXES = ["violence", "self-harm", "sexual/minors", "harassment/threatening", "threat"]

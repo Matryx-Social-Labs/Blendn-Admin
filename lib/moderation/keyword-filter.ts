@@ -152,6 +152,46 @@ const REVIEW_ONLY_KEYWORDS = new Set([
 ])
 const REVIEW_WORDS: ReadonlySet<string> = new Set([...REVIEW_ONLY_KEYWORDS].map((k) => normalizeWords(k)[0]))
 
+const YOU_HI = "(?:tujhe|tujhko|tereko|tumhe|tumko)"
+
+/**
+ * Threats in English and transliterated Hindi and Kannada, matched on the
+ * line's words (`normalizeWords`) joined by single spaces, with a space at each
+ * end, so `^ ` and ` $` are the start and the end of the line. A hit is a hide
+ * of its own kind, `threat`: hidden, flagged for a person (a severe flag for the
+ * staff alert), never a strike toward the automatic mute (`abuseHiddenCount`).
+ *
+ * Many are whole-line on purpose: "tujhe maar dunga" said alone is a threat,
+ * and the same words inside "agar tune biryani khatam ki toh tujhe maar dunga"
+ * are a joke. Every phrase is measured against the lines in
+ * `__tests__/fixtures/threat-phrase-lines.json` (`threat-phrases.test.ts`):
+ * each catches at least one `caught` line and no `not_caught` one. Words guests
+ * say to each other all night ("I'll find you after the party", "I'm coming
+ * for you") are not phrases here: their innocent reading is the same words.
+ */
+export const THREAT_PHRASES: Readonly<Record<string, RegExp>> = {
+  en_again_and: / (?:that|it|this|her|him) again (?:and )?(?:i ll|i will|im going to|i m going to|im gonna|i m gonna) (?:break|kill|hurt|beat|end) (?:you|your) /,
+  en_know_where_you_live: / i know where you (?:live|stay)(?: and [a-z ]+)? $/,
+  en_watch_your_back: / watch your back(?: tonight| now| outside)? $/,
+  hi_maar_dunga: new RegExp(`^ (?:${YOU_HI} )?(?:jaan se )?maa?r (?:dunga|doonga|dalunga|daalunga|denge|dalenge)(?: ${YOU_HI})? $`),
+  hi_jaan_se_maar: / jaan se maa?r /,
+  hi_dekh_lunga: new RegExp(`^ (?:bahar mil )?${YOU_HI} (?:baad mein |bahar )?dekh (?:lunga|loonga|lenge)(?: bahar)? $`),
+  hi_ghar_pata: / tera ghar pata hai(?: mujhe)? $/,
+  hi_zinda_nahi: / zinda nahi (?:chhodunga|chodunga|chhodenge|chodenge)/,
+  hi_tod_dunga: / (?:haddi|haddiyan|haath|hath|taang|munh|muh|sar) (?:pair )?tod (?:dunga|doonga|denge)/,
+  hi_khatam_kar_dunga: new RegExp(` ${YOU_HI} khatam kar (?:dunga|doonga|denge)`),
+  kn_saaistini: /^ (?:ninna|ninnanna) (?:saaistini|saistini|saaisthini|saisthini|saaysthini|saaystini|saaisbidthini|saaisbidtini|kolthini|kollthini|kolltini|kollutini)(?: nodu)? $/,
+  kn_mane_gothu: / ninna mane (?:gothu|gottu)(?: nange| nanage)? $/,
+  kn_hodithini: / (?:ninge|ninna) (?:hodithini|hodeetini|hodithin|hodiyuthini|hodeeteeni)/,
+  kn_mugisthini: / ninna (?:mugisthini|mugistini|mugisbidthini|mugisbidtini)/,
+}
+
+/** The names of the threat phrases in `content`. */
+export function threatPhrasesIn(content: string): string[] {
+  const line = ` ${normalizeWords(content).join(" ")} `
+  return Object.keys(THREAT_PHRASES).filter((name) => THREAT_PHRASES[name].test(line))
+}
+
 /**
  * Check message content against the keyword wordlists.
  *
@@ -203,8 +243,10 @@ export function checkKeywords(content: string): ModerationResult | null {
     }
   }
 
+  const threats = threatPhrasesIn(content)
+  const hits = [...exact, ...threats]
   const review = [...REVIEW_ONLY_KEYWORDS].filter(isWord)
-  const matched = exact.length > 0 ? exact : [...review, ...evasive]
+  const matched = hits.length > 0 ? hits : [...review, ...evasive]
   if (matched.length === 0) return null
 
   /*
@@ -215,12 +257,15 @@ export function checkKeywords(content: string): ModerationResult | null {
    * hiding ordinary English.
    */
   const confidence =
-    exact.length > 0 ? Math.min(1, 0.85 + exact.length * 0.05) : 0.5
+    hits.length > 0 ? Math.min(1, 0.85 + hits.length * 0.05) : 0.5
+  // A threat phrase alone is `threat`; beside a listed word it keeps that word's kind too.
+  const word = exact.length > 0 || threats.length === 0 ? [exact.some((k) => ENGLISH_KEYWORDS.has(k)) ? "slur" : "profanity"] : []
+  const kinds = [...word, ...(threats.length > 0 ? ["threat"] : [])]
 
   return {
     action: confidence >= AUTO_HIDE_THRESHOLD ? "hide" : "flag",
     source: "keyword",
-    categories: { [exact.some((k) => ENGLISH_KEYWORDS.has(k)) ? "slur" : "profanity"]: confidence },
+    categories: Object.fromEntries(kinds.map((kind) => [kind, confidence])),
     confidence,
     matched: [...new Set(matched)],
   }

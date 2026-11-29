@@ -109,9 +109,10 @@ export async function markJudged(messageId: string): Promise<void> {
 
 /**
  * Hidden messages in the mute window that count toward a mute: abuse, not
- * contact details (SCRUM-485), and not a swear word the keyword list hid
- * (D-052a): a flag whose only category is `profanity` (`checkKeywords`; a slur
- * is `slur`) is left out the same way, and so is `UNJUDGED_KEY` beside it. The
+ * contact details (SCRUM-485), and not a swear word or a threat phrase the
+ * keyword list hid (D-052a, SCRUM-1559): a flag whose only categories are
+ * `profanity` and `threat` (`checkKeywords`; a slur is `slur`) is left out the
+ * same way, and so is `UNJUDGED_KEY` beside them. The
  * model's own `hide` on such a line is a flag of its own and counts
  * (`recordHide` in `index.ts`), except as the last paragraph says.
  *
@@ -119,7 +120,7 @@ export async function markJudged(messageId: string): Promise<void> {
  * somebody (`autoMute: false`), but the count that decides the NEXT mute read
  * every hidden flag, so three shared numbers and then one abusive message muted
  * a person on their first abusive message. A flag whose categories are all
- * `contact_*` (`checkContactInfo`) or `profanity` is left out; a hide that
+ * `contact_*` (`checkContactInfo`), `profanity` or `threat` is left out; a hide that
  * carries one of those AND anything else counts. Raw SQL because a JSON key-prefix test is
  * not a Prisma filter, and `categories` is NOT NULL so the negation cannot lose
  * a row to NULL.
@@ -127,8 +128,9 @@ export async function markJudged(messageId: string): Promise<void> {
  * A line hidden for a listed swear word (its keyword flag is `profanity` only),
  * which the model scores as `harassment` and nothing else below
  * `SWEAR_LINE_STRIKE_SCORE`, is hidden and flagged and is not a strike: the
- * model's flag on it is left out. A second category, a higher score, a slur, or
- * a line no swear word hid counts as before.
+ * model's flag on it is left out. A second category, a higher score, a slur, a
+ * threat phrase beside the word (its keyword flag is then not `profanity` only),
+ * or a line no swear word hid counts as before.
  */
 async function abuseHiddenCount(userId: string, chatGroupId: string, since: Date): Promise<number> {
   const [row] = await db.$queryRaw<{ n: number }[]>`
@@ -141,7 +143,7 @@ async function abuseHiddenCount(userId: string, chatGroupId: string, since: Date
        AND NOT COALESCE(
          CASE WHEN jsonb_typeof(f.categories) = 'object' AND f.categories <> '{}'::jsonb
            THEN NOT EXISTS (SELECT 1 FROM jsonb_object_keys(f.categories) k
-                             WHERE left(k, 8) <> 'contact_' AND k <> 'profanity' AND k <> ${UNJUDGED_KEY})
+                             WHERE left(k, 8) <> 'contact_' AND k <> 'profanity' AND k <> 'threat' AND k <> ${UNJUDGED_KEY})
          END,
          false
        )

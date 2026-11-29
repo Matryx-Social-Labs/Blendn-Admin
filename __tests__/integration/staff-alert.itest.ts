@@ -141,6 +141,16 @@ describe("profanity-only flags", () => {
     expect(await w.sweep()).toContain("1 severe flag;")
   })
 
+  it("alerts on a threat-phrase hide at any confidence, judged or not, alone or beside a swear word", async () => {
+    const w = nextWindow()
+    await w.flag({ threat: 0.5 }, 0.5)
+    await w.flag({ threat: 0.9, unjudged: 0.9 }, 0.9)
+    await w.flag({ profanity: 0.95, threat: 0.95 }, 0.95)
+    const text = await w.sweep()
+    expect(text).toContain("3 severe flags;")
+    expect(text).not.toContain("could not judge")
+  })
+
   it("alerts on a line the model judged abusive", async () => {
     const w = nextWindow()
     await w.flag({ harassment: 0.95 }, 0.95, "auto_text")
