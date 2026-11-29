@@ -94,6 +94,8 @@ export async function buildFeedbackDigest(
   page: number | null = 1
 ): Promise<FeedbackDigest> {
   const eventId = event.id
+  // A host's only; started now, read where the digest is put together.
+  const pollVotes = view === "host" ? revealedPollVotes(eventId) : null
   const [ratingGroups, raters] = await Promise.all([
     publishedRatingGroups({ id: eventId }),
     db.event_ratings.count({ where: { event_id: eventId } }),
@@ -161,7 +163,7 @@ export async function buildFeedbackDigest(
      * safety_conduct" in a room of six is a sentence with an author.
      */
     moodRead: tally.moodRead,
-    activity: venue ? null : { writers: tally.writers === null ? null : fewCount(tally.writers), pollVotes: await revealedPollVotes(eventId) },
+    activity: venue ? null : { writers: tally.writers === null ? null : fewCount(tally.writers), pollVotes: await pollVotes },
     categories: venue ? [] : categories,
     raised: venue && typeof split.counts.negative !== "object" ? raisedCategories(categories, split.counts.negative) : [],
     topics: venue ? [] : discloseTopics(topicPeople, population),
@@ -232,14 +234,13 @@ export const moodReadable = (messages: number, people: number): boolean => messa
 
 /**
  * Votes on the room's polls whose results are out (closed, or open with results shown: the polls' own reveal rule,
- * lib/polls.ts), a few under five; null when no poll's are. A running total of a hidden poll would show each vote land.
+ * lib/polls.ts), a few under five; null with none. A running total of a hidden poll would show each vote land.
  */
 async function revealedPollVotes(eventId: string): Promise<FewCount | null> {
-  const polls = await db.chat_polls.findMany({
-    where: { message: { chat_group: { event_id: eventId } }, OR: [{ results_visible: true }, { closes_at: { lte: new Date() } }] },
-    select: { _count: { select: { votes: true } } },
+  const votes = await db.chat_poll_votes.count({
+    where: { poll: { message: { chat_group: { event_id: eventId } }, OR: [{ results_visible: true }, { closes_at: { lte: new Date() } }] } },
   })
-  return polls.length === 0 ? null : fewCount(polls.reduce((sum, p) => sum + p._count.votes, 0))
+  return votes === 0 ? null : fewCount(votes)
 }
 
 /** A feedback row as the tally reads it: `userId` is null once the purge has detached its message. */

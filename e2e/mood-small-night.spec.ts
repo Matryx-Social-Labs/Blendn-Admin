@@ -111,8 +111,8 @@ async function labelled(n: { event: string; room: string }) {
 /** Nothing on the page is wider than the viewport. */
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
-/** The Feedback tab's mood panel, found by what it says. */
-const moodPanel = (page: Page, says: string) => page.locator("section").filter({ hasText: says }).filter({ visible: true }).first()
+/** The Feedback tab's mood panel, found by what it says: the innermost section that says it (a filter matches ancestors too). */
+const moodPanel = (page: Page, says: string) => page.locator("section").filter({ hasText: says }).filter({ visible: true }).last()
 
 test.beforeAll(async () => {
   browser = await chromium.launch()
@@ -185,7 +185,7 @@ test("a small night reads too few, a night of 30 from 6 reads a mood, and the sw
     const smallShown = (await tooFew.innerText()).replace(/\s+/g, " ")
 
     await page.goto(`/dashboard/events/${small.event}`)
-    const overview = page.locator("section").filter({ hasText: "Mood — whole night" }).filter({ visible: true }).first()
+    const overview = page.locator("section").filter({ hasText: "Mood — whole night" }).filter({ visible: true }).last()
     await expect(overview).toContainText("Too few messages to read the mood")
     await expect(overview).not.toContainText(/positive|neutral|negative/)
     expect(await overflow(page), `small Overview overflow at ${width}`).toBeLessThanOrEqual(0)
@@ -215,6 +215,11 @@ test("a small night reads too few, a night of 30 from 6 reads a mood, and the sw
     { source: "lexicon", sentiment: "negative", count: 8 },
     { source: "lexicon", sentiment: "neutral", count: 8 },
     { source: "lexicon", sentiment: "positive", count: 14 },
+  ])
+  // A 30-message room too: its chatter escalated (0.3); the praise and the complaints settled on the word list (0.7).
+  expect(b.confidence).toEqual([
+    { confidence: 0.3, count: 8 },
+    { confidence: 0.7, count: 22 },
   ])
   const g = await readBack("big", big.event)
   // A room of 55: the shortcut stands, no call was due.

@@ -3414,8 +3414,14 @@
     },
     "mood-floor.test.tsx": {
       "guards": "SCRUM-1546 (D-066 item 1): 20 labelled messages from 5 people; 10 short neutral lines, 25 from 3 people, 19 from 5 and 20 from 4 are not readable, 30 from 6 is; an authorless (purged) row counts one person; the digest carries moodRead and a host-only activity (writers a few under five, null once an author is gone; poll votes on revealed polls only, null with none); a venue gets none and no poll read; the Overview panel under the floor says so with the counts, draws no bar and names no mood, 'yet' only while the window is open; the mood alert does not fire under the floor, a safety line still alerts, and the venue copy carries moodRead and no mood alert.",
-      "mutation": "N0: today's lib (RED commit b311fea1). (M2417) lib/live-metrics.ts: moodSliding ignores moodRead. (M2418) lib/feedback-digest.ts: moodReadable drops the people half. (M2419) components/dashboard/event-insights-panels.tsx: NightMoodPanel draws the bar whatever moodRead says.",
-      "observed": "N0: 20 of 22 failing (no constants, no moodRead or activity, no too-few line, alert fired at 15 of 18). M2417: 2 of 22 (the host and venue mood alerts under the floor). M2418: 2 of 22 (25 from 3 and 20 from 4 read as a mood). M2419: 2 of 22 (the bar and the moods drawn under the floor). Each restored from a copy; 22 of 22 green.",
+      "mutation": "N0: today's lib (RED commit b311fea1). (M2417) lib/live-metrics.ts: moodSliding ignores moodRead. (M2418) lib/feedback-digest.ts: moodReadable drops the people half. (M2419) components/dashboard/event-insights-panels.tsx: NightMoodPanel draws the bar whatever moodRead says. (M2420) components/dashboard/live-tab.tsx: SentimentBar draws the bar whatever moodRead says (live-tab-range.test.tsx, its D-066 describe).",
+      "observed": "N0: 20 of 22 failing (no constants, no moodRead or activity, no too-few line, alert fired at 15 of 18). M2417: 2 of 22 (the host and venue mood alerts under the floor). M2418: 2 of 22 (25 from 3 and 20 from 4 read as a mood). M2419: 2 of 22 (the bar and the moods drawn under the floor). M2420: live-tab-range.test.tsx 1 of 24 (the host's Live tab draws the bar under the floor). Each restored from a copy; all green.",
+      "date": "2026-11-29"
+    },
+    "mood-activity.itest.ts": {
+      "guards": "SCRUM-1546 (D-066 item 4) against Postgres: a host's activity beside the mood counts votes only on polls whose results are out (closed, or open with results shown; an open hidden poll's votes are not counted) and the room's writers; a venue's digest carries no activity.",
+      "mutation": "(M2421) lib/feedback-digest.ts revealedPollVotes: the reveal filter replaced by one that matches every poll.",
+      "observed": "M2421: 1 of 1 failing (9 poll votes, the hidden poll's 3 counted). Restored from a copy; 1 of 1 green.",
       "date": "2026-11-29"
     }
   },

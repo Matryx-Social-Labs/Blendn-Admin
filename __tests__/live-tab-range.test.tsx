@@ -262,3 +262,31 @@ describe("the organizer Overview's live banner", () => {
     expect(banner(12_480, 2_520)).toContain('<span aria-hidden="true">9.9k–12k</span>')
   })
 })
+
+/** The mood block: from its heading to the complaints' (which keep their own empty state: categories stay under the floor). */
+const moodBlock = (html: string) => {
+  const start = html.indexOf("Mood — last 30 min")
+  return html.slice(start, html.indexOf("Complaints — last 30 min", start))
+}
+
+describe("under the mood floor (moodRead, D-066), the Live tab reads no mood", () => {
+  it("the host's: says too few, draws no bar and names no mood, and lists nothing the room liked", () => {
+    const html = render({ ...host({ moodRead: false, sentiment: { positive: 0, neutral: 9, negative: 0 } }), topics: [{ topic: "music", people: 5 }] })
+    const m = moodBlock(html)
+    expect(m).toContain("Too few messages to read the mood yet.")
+    expect(m).not.toMatch(/bg-success|bg-destructive|bg-border-strong|positive|neutral|negative/)
+    expect(html).not.toMatch(/music/i)
+  })
+
+  it("the host's over the floor: the bar, as before (control)", () => {
+    const m = moodBlock(render(host({ moodRead: true, sentiment: { positive: 14, neutral: 8, negative: 8 } })))
+    expect(m).toMatch(/bg-success/)
+    expect(m).toContain("14 positive")
+  })
+
+  it("the venue's: says too few, no ranges named", () => {
+    const m = moodBlock(render(venue({ moodRead: false, sentiment: { positive: "5-9", neutral: "quiet", negative: "quiet" } })))
+    expect(m).toContain("Too few messages to read the mood yet.")
+    expect(m).not.toMatch(/positive|neutral|negative/)
+  })
+})

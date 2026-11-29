@@ -102,7 +102,7 @@ export function TooFewToRead({ total, writers, windowOpen }: { total: FeedbackDi
   const people = writers === null ? "" : ` from ${writers === "few" ? `fewer than ${MIN_CELL}` : formatNumber(writers)} ${writers === 1 ? "person" : "people"}`
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-[0.8125rem] font-bold">{windowOpen ? "Too few messages to read the mood yet" : "Too few messages to read the mood"}</p>
+      <h3 className="text-[0.8125rem] font-bold">{windowOpen ? "Too few messages to read the mood yet" : "Too few messages to read the mood"}</h3>
       <p className="max-w-[60ch] text-[0.8125rem] text-muted-foreground">
         {`${count(total)} message${total === 1 ? "" : "s"}${people}. A mood needs ${MOOD_MIN_MESSAGES} messages from ${MOOD_MIN_PEOPLE} people.`}
       </p>
@@ -130,6 +130,10 @@ export function ActivityFigures({ activity, mutualWaves }: { activity: NonNullab
     </div>
   )
 }
+
+/** Mutual waves as the Overview's funnel tells them: held under its floor, left out for a night that did not record them. */
+export const mutualWavesShown = (funnel: EventInsights["funnel"]): string | undefined =>
+  funnel.held ? "held back" : funnel.byWay ? count(funnel.byWay.waves) : undefined
 
 /** The night's mood, from the Feedback digest; the quotes stay on Feedback. */
 export function NightMoodPanel({

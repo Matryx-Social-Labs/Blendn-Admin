@@ -6,7 +6,9 @@ jest.mock("@/lib/rating-batches", () => ({ publishedRatingGroups: async () => []
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { NightMoodPanel } from "@/components/dashboard/event-insights-panels"
+import { mutualWavesShown, NightMoodPanel } from "@/components/dashboard/event-insights-panels"
+import { VenueNightsTable } from "@/app/dashboard/venues/[id]/venue-nights-table"
+import type { VenueNightRow } from "@/lib/venue-nights"
 import { discloseCategories, discloseNegatives } from "@/lib/disclosure"
 import { buildFeedbackDigest, MOOD_MIN_MESSAGES, MOOD_MIN_PEOPLE, tallyFeedback, type FeedbackDigest, type TallyRow } from "@/lib/feedback-digest"
 import { deriveAlerts, forVenue, type LiveFigures, type LiveSnapshot } from "@/lib/live-metrics"
@@ -50,13 +52,13 @@ describe("the floor (MOOD_MIN_MESSAGES, MOOD_MIN_PEOPLE)", () => {
 
 describe("the Feedback digest", () => {
   const event = { id: "evt", title: "night", end_time: new Date("2026-05-01T22:00:00Z"), timezone: "UTC" }
-  const digestOf = async (rows: TallyRow[], view: "host" | "venue" = "host", polls: number[] = []) => {
+  const digestOf = async (rows: TallyRow[], view: "host" | "venue" = "host", votes = 0) => {
     Object.assign(mockDb, {
       event_ratings: { count: jest.fn().mockResolvedValue(0) },
       event_feedback: { findMany: jest.fn().mockResolvedValue(rows.map((r) => ({ ...r, message: r.userId ? { user_id: r.userId } : null }))) },
       chat_group_members: { count: jest.fn().mockResolvedValue(40) },
       event_feedback_tallies: { findUnique: jest.fn().mockResolvedValue(null) },
-      chat_polls: { findMany: jest.fn().mockResolvedValue(polls.map((votes) => ({ _count: { votes } }))) },
+      chat_poll_votes: { count: jest.fn().mockResolvedValue(votes) },
     })
     return buildFeedbackDigest(event, view, null)
   }
@@ -81,19 +83,24 @@ describe("the Feedback digest", () => {
     expect((await digestOf(rows)).activity?.writers).toBeNull()
   })
 
-  it("poll votes on revealed polls, a few under five, left out with no revealed poll", async () => {
-    expect((await digestOf(tenShortNeutral, "host", [3, 4])).activity?.pollVotes).toBe(7)
-    expect((await digestOf(tenShortNeutral, "host", [2])).activity?.pollVotes).toBe("few")
-    expect((await digestOf(tenShortNeutral, "host", [0])).activity?.pollVotes).toBe(0)
-    const where = mockDb.chat_polls.findMany.mock.calls[0][0].where
-    expect(where).toEqual({ message: { chat_group: { event_id: "evt" } }, OR: [{ results_visible: true }, { closes_at: { lte: expect.any(Date) } }] })
+  it("poll votes on revealed polls, a few under five, left out with none", async () => {
+    expect((await digestOf(tenShortNeutral, "host", 5)).activity?.pollVotes).toBe(5)
+    expect((await digestOf(tenShortNeutral, "host", 4)).activity?.pollVotes).toBe("few")
+    expect((await digestOf(tenShortNeutral, "host", 0)).activity?.pollVotes).toBeNull()
+    const where = mockDb.chat_poll_votes.count.mock.calls[0][0].where
+    expect(where).toEqual({ poll: { message: { chat_group: { event_id: "evt" } }, OR: [{ results_visible: true }, { closes_at: { lte: expect.any(Date) } }] } })
+  })
+
+  it("people writing at five is the figure, at four a few", async () => {
+    expect((await digestOf(lines(20, 5, "positive"))).activity?.writers).toBe(5)
+    expect((await digestOf(lines(20, 4, "positive"))).activity?.writers).toBe("few")
   })
 
   it("a venue gets no activity: nothing more than it sees today", async () => {
-    const d = await digestOf(tenShortNeutral, "venue", [9])
+    const d = await digestOf(tenShortNeutral, "venue", 9)
     expect(d.moodRead).toBe(false)
     expect(d.activity).toBeNull()
-    expect(mockDb.chat_polls.findMany).not.toHaveBeenCalled()
+    expect(mockDb.chat_poll_votes.count).not.toHaveBeenCalled()
   })
 })
 
@@ -189,5 +196,24 @@ describe("the mood alert", () => {
     const venue = forVenue(snapshot, 15)
     expect(venue.moodRead).toBe(false)
     expect(venue.alerts.map((a) => a.kind)).not.toContain("mood_sliding")
+  })
+})
+
+describe("mutual waves beside the mood, as the Overview's funnel tells them", () => {
+  it("held under the funnel's floor, the count over it, left out when the night did not record them", () => {
+    expect(mutualWavesShown({ held: true, floor: 8 })).toBe("held back")
+    const shown = { held: false as const, reachedOut: null, met: { count: 6, pct: 50 }, keptTalking: null, connections: 3, perAttendee: 0.5 }
+    expect(mutualWavesShown({ ...shown, byWay: { waves: 3, lobby: 0, requests: 0 } })).toBe("3")
+    expect(mutualWavesShown({ ...shown, byWay: { waves: "few", lobby: 0, requests: 0 } })).toBe("a few")
+    expect(mutualWavesShown({ ...shown, byWay: null })).toBeUndefined()
+  })
+})
+
+describe("Nights here under the floor", () => {
+  it("reads too few to read: no bar and no word", () => {
+    const row: VenueNightRow = { id: "n1", startAt: "2026-11-28T14:00:00.000Z", night: "Sat 28 Nov", venueDay: false, host: "Host", status: "published", came: "10–19", met: "hosts", mood: "too_few", rating: null, offers: null }
+    const html = renderToStaticMarkup(createElement(VenueNightsTable, { rows: [row] }))
+    expect(html).toContain("too few to read")
+    expect(html).not.toMatch(/bg-success|bg-destructive|mostly|mixed/)
   })
 })

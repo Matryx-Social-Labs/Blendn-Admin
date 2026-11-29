@@ -14,7 +14,7 @@ import { eventTitleFor } from "@/lib/dashboard-record-titles"
 import { countLabel, splitShares } from "@/lib/dashboard-format"
 
 import { CategoryBars, RaisedList } from "@/components/dashboard/charts"
-import { ActivityFigures, TooFewToRead } from "@/components/dashboard/event-insights-panels"
+import { ActivityFigures, mutualWavesShown, TooFewToRead } from "@/components/dashboard/event-insights-panels"
 import { EmptyState, RatingBars } from "@/components/dashboard/primitives"
 
 import { FeedbackFeed } from "./feedback-feed"
@@ -71,8 +71,7 @@ export default async function FeedbackPage({
   // every count of people held back under the floor.
   const digest = await buildFeedbackDigest(event, permissions.canEdit ? "host" : "venue", quotesPage)
   // Mutual waves beside the mood, as the Overview's funnel tells them (held under its floor); a host's only.
-  const funnel = digest.activity ? (await eventInsights(event.id)).funnel : null
-  const mutualWaves = !funnel ? undefined : funnel.held ? "held back" : funnel.byWay ? countLabel(funnel.byWay.waves) : undefined
+  const mutualWaves = digest.activity ? mutualWavesShown((await eventInsights(event.id)).funnel) : undefined
 
   // A venue's split is the "Nights here" row's (`moodSplit`): a few in words, a held total as its floor.
   const total = digest.total
