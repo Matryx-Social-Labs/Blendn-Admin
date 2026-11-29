@@ -6,7 +6,8 @@ import { db } from "./db"
 import { tallyFeedback } from "./feedback-digest"
 import { FREEZE_BATCH, freezeInsightTallies } from "./insight-tallies"
 import { logger } from "./logger"
-import { deleteFile, isConfigured, sealedChatKey } from "./tigris"
+import { rawChatReferences } from "./photo-orphans"
+import { chatMediaKey, chatMediaRefusal, deleteFile, isConfigured, type ChatMediaRefusal } from "./tigris"
 
 /**
  * What the Lobby, the room and the posts' rooms held, 180 days after they
@@ -57,27 +58,18 @@ import { deleteFile, isConfigured, sealedChatKey } from "./tigris"
  * keeps its post and its room. Account deletion keeps its own path
  * (`DELETE /api/mobile/account`); this only ever takes what is past its time.
  *
- * Dry run unless `LOBBY_PURGE=delete`: a pass then logs what it would delete.
- * `off` does nothing. The privacy policy names these windows once the owner
- * and the lawyer have signed the wording (`.context/plans/privacy-retention-draft.md`).
+ * Every pass deletes; there is no dry run and no switch (SCRUM-1227). The
+ * windows are decided (register D-029); the privacy policy's retention section
+ * states them (SCRUM-1138).
  */
 export const RETENTION_DAYS = 180
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const MESSAGE_BATCH = 5_000
+export const MESSAGE_BATCH = 5_000
 const POST_BATCH = 500
 const MEMBER_BATCH = 5_000
 
-export type PurgeMode = "off" | "log" | "delete"
-
-/** `LOBBY_PURGE`: unset is a dry run that logs; `delete` deletes; `off` does nothing. */
-export function purgeModeFromEnv(raw: string | undefined = process.env.LOBBY_PURGE): PurgeMode {
-  const v = raw?.trim().toLowerCase()
-  return v === "delete" ? "delete" : v === "off" ? "off" : "log"
-}
-
 export interface PurgePass {
-  mode: PurgeMode
   messages: number
   posts: number
   photos: number
@@ -99,12 +91,13 @@ export interface PurgePass {
 /** When a room closes, in SQL: a venue day's at its reset, any other a day after it ends (`chatClosesAt`). */
 const closesAt = Prisma.sql`(CASE WHEN e.kind = 'venue_day' THEN e.end_time ELSE e.end_time + make_interval(hours => ${CHAT_WINDOW_HOURS}) END)`
 
-/** A report that holds what it names: still pending, or upheld within the window. */
-const holdingReport = (since: Date) => Prisma.sql`(r.status = 'pending' OR (r.status = 'resolved' AND r.reviewed_at > ${since}))`
+/** A report that holds what it names: still pending, or upheld within the window (an upheld one with no decision date holds: fail closed). */
+export const holdingReport = (since: Date) =>
+  Prisma.sql`(r.status = 'pending' OR (r.status = 'resolved' AND (r.reviewed_at IS NULL OR r.reviewed_at > ${since})))`
 
 async function messagesPastTheirTime(since: Date) {
-  return db.$queryRaw<{ id: string; media_url: string | null }[]>`
-    SELECT m.id, m.metadata->>'mediaUrl' AS media_url
+  return db.$queryRaw<PastTheirTime[]>`
+    SELECT m.id, m.metadata->>'mediaUrl' AS url, m.user_id AS author_id
       FROM chat_messages m
       JOIN chat_groups g ON g.id = m.chat_group_id
       LEFT JOIN board_posts bp ON bp.id = g.board_post_id
@@ -121,11 +114,9 @@ async function messagesPastTheirTime(since: Date) {
   `
 }
 
-/** `frozenOnly`: in delete mode, only posts whose event's insight counts are frozen (lib/insight-tallies.ts). */
-async function postsPastTheirTime(since: Date, frozenOnly: boolean) {
-  const frozen = frozenOnly ? Prisma.sql`AND EXISTS (SELECT 1 FROM event_insight_tallies t WHERE t.event_id = p.event_id)` : Prisma.empty
-  return db.$queryRaw<{ id: string; photo_url: string | null }[]>`
-    SELECT p.id, p.photo_url
+async function postsPastTheirTime(since: Date) {
+  return db.$queryRaw<PastTheirTime[]>`
+    SELECT p.id, p.photo_url AS url, p.author_id
       FROM board_posts p
       JOIN events e ON e.id = p.event_id
      WHERE ${closesAt} < ${since}
@@ -138,46 +129,99 @@ async function postsPastTheirTime(since: Date, frozenOnly: boolean) {
                          JOIN message_reports r ON r.message_type = 'board_request' AND r.message_id = q.id
                         WHERE q.post_id = p.id AND ${holdingReport(since)})
        AND NOT EXISTS (SELECT 1 FROM chat_groups g JOIN chat_messages m ON m.chat_group_id = g.id WHERE g.board_post_id = p.id)
-       -- Its event's counts are frozen first: an accepted ask is a connection.
-       ${frozen}
+       -- Its event's counts are frozen first (lib/insight-tallies.ts): an accepted ask is a connection.
+       AND EXISTS (SELECT 1 FROM event_insight_tallies t WHERE t.event_id = p.event_id)
      LIMIT ${POST_BATCH}
   `
 }
 
-/** Storage first, then the row: an object whose delete failed keeps its row, so the next pass finds it again. */
-async function deleteObjects<T extends { id: string }>(rows: T[], urlOf: (row: T) => string | null): Promise<{ ids: string[]; photos: number; kept: number }> {
+/** A message or post past its time, with its photo's stored URL and whose row it is. */
+export type PastTheirTime = { id: string; url: string | null; author_id: string }
+
+type Refused = { id: string; why: ChatMediaRefusal | "possibly named by another row" }
+
+/** The shape of a raw upload's key (`generateKey`), the only one `namedRawChatKeys` reads exactly. */
+const READABLE_RAW_KEY = /^chat\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/
+
+/**
+ * Older objects (`chat/<id>/`, before SCRUM-448) that a row this pass does not
+ * take still names: a DM, a room inside its window, a post, an image held for a
+ * report or by moderation. Those stay in storage. A sealed copy is made once per
+ * send, so only these are asked, through the orphan sweep's reader of every
+ * stored reference (any metadata field, any separator spelling). A key it cannot
+ * match exactly counts as named, and so does every key of a person whose id is
+ * in a reference it cannot read (an id is never encoded): storage is left alone.
+ * ponytail: that reader scans the tables once, only on a pass with an older key
+ * due; none was written after 2026-09-30.
+ */
+async function stillNamed(keys: string[], purging: string[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set()
+  const { named, unreadable } = await rawChatReferences()
+  const leaving = new Set(purging)
+  const elsewhere = new Set(named.filter((n) => !leaving.has(n.id)).map((n) => n.key))
+  const opaque = unreadable.filter((u) => !leaving.has(u.id)).map((u) => u.ref)
+  return new Set(keys.filter((k) => !READABLE_RAW_KEY.test(k) || elsewhere.has(k) || opaque.some((ref) => ref.includes(k.split("/")[1]))))
+}
+
+/**
+ * Storage first, then the row: an object whose delete failed keeps its row, so
+ * the next pass finds it again. A URL that names no object of the row's own
+ * (`chatMediaKey`), or an older object another row still names (`stillNamed`),
+ * deletes nothing in storage and its row still goes: kept, it would never
+ * become deletable, and enough of them would fill every batch.
+ */
+export async function deleteObjects(rows: PastTheirTime[], purge = "Lobby purge"): Promise<{ ids: string[]; photos: number; kept: number; refused: Refused[] }> {
   const ids: string[] = []
+  const refused: Refused[] = []
   let photos = 0
   let kept = 0
+  const keys = new Map(rows.map((row) => [row.id, row.url ? chatMediaKey(row.url, row.author_id) : null]))
+  const older = [...new Set([...keys.values()].filter((k): k is string => k !== null && !k.startsWith("chat/sealed/")))]
+  const named = await stillNamed(older, rows.map((r) => r.id))
+  const deleted = new Set<string>()
   for (const row of rows) {
-    const url = urlOf(row)
-    const key = url ? sealedChatKey(url) : null
-    if (!key) {
+    const key = keys.get(row.id)
+    if (key && deleted.has(key)) {
+      ids.push(row.id)
+      continue
+    }
+    if (!key || named.has(key)) {
+      if (row.url) refused.push({ id: row.id, why: key ? "possibly named by another row" : chatMediaRefusal(row.url, row.author_id) })
       ids.push(row.id)
       continue
     }
     try {
       if (!isConfigured()) throw new Error("storage not configured")
       await deleteFile(key)
+      deleted.add(key)
       photos++
       ids.push(row.id)
     } catch (error) {
       kept++
-      logger.error("Lobby purge: object NOT deleted; its row is kept for the next pass", {
+      logger.error(`${purge}: object NOT deleted; its row is kept for the next pass`, {
         rowId: row.id,
         error: error instanceof Error ? error.message : String(error),
       })
     }
   }
-  return { ids, photos, kept }
+  return { ids, photos, kept, refused }
+}
+
+/** One warning per pass for the rows `deleteObjects` deleted without touching storage. */
+export function warnRefused(purge: string, refused: Refused[]): void {
+  if (refused.length === 0) return
+  // Never the URL or its key: one stored before SCRUM-426 is whatever a client sent, and `chat/<id>/` names its sender.
+  const byClass: Record<string, number> = {}
+  for (const r of refused) byClass[r.why] = (byClass[r.why] ?? 0) + 1
+  logger.warn(`${purge}: photos not the row’s alone to delete; rows deleted, storage untouched`, { count: refused.length, byClass, rows: refused.slice(0, 5) })
 }
 
 /**
  * Member rows of a room past its time that still carry a pseudonym, and whose
- * person has no message left in the room once `going` (this pass's purge) is
- * gone. An event's room, or a post's room still held by a message.
+ * person has no message left in the room. An event's room, or a post's room
+ * still held by a message.
  */
-const membersToBlank = (since: Date, going: string[]) => Prisma.sql`
+const membersToBlank = (since: Date) => Prisma.sql`
   SELECT cm.id
     FROM chat_group_members cm
     JOIN chat_groups g ON g.id = cm.chat_group_id
@@ -187,47 +231,21 @@ const membersToBlank = (since: Date, going: string[]) => Prisma.sql`
      AND ${closesAt} < ${since}
      AND cm.anonymous_name IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM chat_messages m
-                      WHERE m.chat_group_id = cm.chat_group_id AND m.user_id = cm.user_id
-                        AND NOT (m.id = ANY(${going}::uuid[])))
+                      WHERE m.chat_group_id = cm.chat_group_id AND m.user_id = cm.user_id)
    LIMIT ${MEMBER_BATCH}`
 
 /** One bounded pass. Idempotent: every delete is of rows the selects just found past their time. */
-export async function purgeClosedLobbies(now: Date = new Date(), mode: PurgeMode = purgeModeFromEnv()): Promise<PurgePass> {
-  const pass: PurgePass = { mode, messages: 0, posts: 0, photos: 0, hostPosts: 0, alertPreferences: 0, seenMarkers: 0, feedback: 0, pseudonyms: 0, excerpts: 0, kept: 0, hasMore: false }
-  if (mode === "off") return pass
+export async function purgeClosedLobbies(now: Date = new Date()): Promise<PurgePass> {
+  const pass: PurgePass = { messages: 0, posts: 0, photos: 0, hostPosts: 0, alertPreferences: 0, seenMarkers: 0, feedback: 0, pseudonyms: 0, excerpts: 0, kept: 0, hasMore: false }
   const since = new Date(now.getTime() - RETENTION_DAYS * DAY_MS)
-  // Before anything goes: in delete mode the posts' select waits for this row. A dry run counts as if
-  // frozen, since delete mode freezes first.
-  if (mode === "delete") await freezeInsightTallies(since, { everyNight: false })
+  // Before anything goes: the posts' select waits for this row.
+  await freezeInsightTallies(since, { everyNight: false })
 
   const messages = await messagesPastTheirTime(since)
-  const posts = await postsPastTheirTime(since, mode === "delete")
+  const posts = await postsPastTheirTime(since)
   pass.hasMore = messages.length === MESSAGE_BATCH || posts.length === POST_BATCH
 
-  if (mode === "log") {
-    const [hostPosts, prefs, seen, feedback, pseudonyms, excerpts] = await Promise.all([
-      db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM board_host_posts h JOIN events e ON e.id = h.event_id WHERE ${closesAt} < ${since}`,
-      db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM board_alert_preferences a JOIN events e ON e.id = a.event_id WHERE ${closesAt} < ${now}`,
-      db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM board_seen s JOIN events e ON e.id = s.event_id WHERE ${closesAt} < ${now}`,
-      db.event_feedback.count({ where: { message_id: { in: messages.map((m) => m.id) } } }),
-      db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM (${membersToBlank(since, messages.map((m) => m.id))}) b`,
-      db.message_reports.count({ where: dismissedPastTheirTime(since) }),
-    ])
-    return {
-      ...pass,
-      messages: messages.length,
-      posts: posts.length,
-      photos: [...messages.map((m) => m.media_url), ...posts.map((p) => p.photo_url)].filter((u) => u && sealedChatKey(u)).length,
-      hostPosts: Number(hostPosts[0]?.n ?? 0),
-      alertPreferences: Number(prefs[0]?.n ?? 0),
-      seenMarkers: Number(seen[0]?.n ?? 0),
-      feedback,
-      pseudonyms: Number(pseudonyms[0]?.n ?? 0),
-      excerpts,
-    }
-  }
-
-  const gone = await deleteObjects(messages, (m) => m.media_url)
+  const gone = await deleteObjects(messages)
   if (gone.ids.length) {
     await freezeFeedbackTallies(gone.ids)
     const [detached, deleted] = await db.$transaction([
@@ -239,10 +257,11 @@ export async function purgeClosedLobbies(now: Date = new Date(), mode: PurgeMode
     pass.messages = deleted.count
   }
   // After the messages, so a person whose messages just went is reached; one whose message is held is not.
-  pass.pseudonyms = await db.$executeRaw`UPDATE chat_group_members SET anonymous_name = NULL, updated_at = now() WHERE id IN (${membersToBlank(since, [])})`
+  pass.pseudonyms = await db.$executeRaw`UPDATE chat_group_members SET anonymous_name = NULL, updated_at = now() WHERE id IN (${membersToBlank(since)})`
   if (pass.pseudonyms === MEMBER_BATCH) pass.hasMore = true
 
-  const postsGone = await deleteObjects(posts, (p) => p.photo_url)
+  const postsGone = await deleteObjects(posts)
+  warnRefused("Lobby purge", [...gone.refused, ...postsGone.refused])
   if (postsGone.ids.length) {
     const [, deleted] = await db.$transaction([
       // The post's room first: `board_post_id` is ON DELETE RESTRICT. Its messages are gone (the select required it); members cascade.
@@ -258,6 +277,7 @@ export async function purgeClosedLobbies(now: Date = new Date(), mode: PurgeMode
   pass.alertPreferences = await db.$executeRaw`DELETE FROM board_alert_preferences a USING events e WHERE e.id = a.event_id AND ${closesAt} < ${now}`
   pass.seenMarkers = await db.$executeRaw`DELETE FROM board_seen s USING events e WHERE e.id = s.event_id AND ${closesAt} < ${now}`
   pass.excerpts = (await db.message_reports.updateMany({ where: dismissedPastTheirTime(since), data: { excerpt: null, description: null } })).count
+  pass.excerpts += (await db.user_reports.updateMany({ where: dismissedPastTheirTime(since), data: { excerpt: null, description: null } })).count
   return pass
 }
 
@@ -299,8 +319,8 @@ async function freezeFeedbackTallies(messageIds: string[]): Promise<void> {
  * the event's last night ends (owner, 2026-11-10). Both are set NULL; the row
  * and the person's other preferences stay.
  *
- * Not behind `LOBBY_PURGE`: that switch exists for content held for safety and
- * legal requests, and an answer is neither. One refused by moderation is never
+ * No hold applies: holds are for content kept for safety and legal requests,
+ * and an answer is neither. One refused by moderation is never
  * stored (`screenUserText` on write), and no report copies an answer: a person
  * report (`user_reports`) carries only the reporter's reason and description.
  * So an open report holds nothing here.
@@ -337,8 +357,8 @@ export async function purgeTonightAnswers(now: Date = new Date()): Promise<{ ans
  * them: the host's connections, whose event is frozen first
  * (`event_insight_tallies`; the delete waits for it, as the Tonight answers'
  * does), and the admin funnel's "matched", which reads the conversations
- * instead (lib/loop-closure.ts). Not behind `LOBBY_PURGE`: no report copies a
- * wave. Crew likes have their own, shorter rule (`purgeLapsedCrewLikes`).
+ * instead (lib/loop-closure.ts). No report copies a wave, so
+ * nothing holds one. Crew likes have their own, shorter rule (`purgeLapsedCrewLikes`).
  */
 export const GESTURE_DAYS = 30
 const GESTURE_BATCH = 5_000

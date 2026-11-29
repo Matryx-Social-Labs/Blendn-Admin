@@ -59,7 +59,8 @@ deletes their account:
 - **Room messages:** `deleted_at` and `moderation_status = 'hidden'`. Records
   are in `moderation_flags`, `message_reports` and `audit_logs`.
 - **DMs:** `moderation_status = 'hidden'`, with `message_reports`. Account
-  deletion closes the conversation and keeps the messages.
+  deletion closes the conversation; its messages, both people's, go 180 days
+  later with the rest of the closed conversation's (below, SCRUM-1237).
 - **Images in those messages:** account deletion erases the person's
   `chat/<id>/` objects, and the `chat/sealed/<uuid>` copies their own messages
   point at (a sealed copy's key names nobody since SCRUM-448, so the messages
@@ -108,7 +109,14 @@ reports and legal requests, and 180 days after the close the chat sweeper
 (`lib/lobby-retention.ts`, every 15 minutes) hard-deletes:
 
 - the room's messages and each post's room's messages (their reactions, flags
-  and polls cascade; a reply's parent is set null), and any image they carry;
+  and polls cascade; a reply's parent is set null), and any image they carry:
+  its sealed copy, or one stored before SCRUM-448 under the sender's own
+  `chat/<id>/` (SCRUM-1471). A URL that names anything else (another host,
+  another person's upload, an avatar or event image), or an older object
+  another row still shows or may show (a DM, a room or post still in its window,
+  an image held for a report, read as the orphan sweep reads them), is not the
+  message's to delete: storage is left alone, the message still goes, and the
+  pass logs one warning with counts by reason and row ids, never the URL;
 - Lobby posts, with their asks (`board_requests` cascades) and their photo in
   storage, and each post's room once it is empty;
 - the host's pinned post.
@@ -140,7 +148,8 @@ members, as before. Every reader of the column already falls back to
 app. "Came back" (`lib/loop-closure.ts`) counts check-ins, not member rows, so
 it reads the same.
 
-**A dismissed report's words** (status `reviewed`): the `excerpt` it quoted and
+**A dismissed report's words** (status `reviewed`): the `excerpt` it quoted (the
+message, post or ask, or a reported person's last lines in a room or a DM) and
 the reporter's own `description` both go 180 days after the dismissal, for every
 kind of report. The report itself stays (who, what, reason, status, dates). An
 upheld or a pending report keeps both.
@@ -152,16 +161,57 @@ report upheld (`resolved`) within 180 days. Anything with a report still
 `pending` is held until it is decided. A held message keeps its post and its
 room. A storage delete that fails keeps its row for the next pass.
 
-**Not yet:** the purge is a dry run that logs counts until `LOBBY_PURGE=delete`
-is set on the service. Turn it on once the privacy policy says these windows
-(draft: `.context/plans/privacy-retention-draft.md`).
+**It deletes, on every pass** (SCRUM-1227). There is no dry run and no switch:
+the sweeper's pass hard-deletes what is past its time and logs the counts
+("Lobby purge"). The windows are decided (register D-029, 2026-11-26): room and
+Lobby content 180 days after the room closes, the holds above unchanged. The
+privacy policy's retention section states them (SCRUM-1138), and production
+takes this purge only once that section is live. Owed, not a gate: a lawyer's read on DPDP Rule 8(3)
+before 13 May 2027, which may ask one year for "personal data, traffic data and
+logs"; if it covers message content, `RETENTION_DAYS` goes up.
+
+## Direct messages (SCRUM-1237)
+
+Register D-029: direct messages go 180 days after the conversation closes or
+the account is deleted. A conversation closes on an unmatch, a block, or either
+person's account deletion (which closes every open conversation of theirs), and
+nothing reopens it; from then on no app read returns it (inbox, thread, unread
+counts and badge all read open conversations only). 180 days after the close the
+chat sweeper (`lib/dm-retention.ts`, every 15 minutes, up to 5,000 messages a
+pass) hard-deletes the conversation's messages, both people's, and the photo each
+carries, by the Lobby purge's rule: the sender's own sealed copy or
+`chat/<id>/` object, never one another row still shows; a URL that names
+anything else deletes nothing in storage and its message still goes, with one
+warning per pass by row id and reason ("DM purge"). The words of the message
+request that opened the conversation (`message_requests.message`) go in the same
+pass; the request row stays. An open conversation is never touched, however old.
+
+**Held:** a message under a report still `pending` (until it is decided), or
+upheld (`resolved`) within 180 days of the decision (an upheld report with no
+decision date holds); and the whole conversation,
+both sides, while one of its two people has such a report on the other (a person
+report, which "unmatch and report" files when no message is named). A sender's
+report of their own message holds nothing. A dismissed report's words
+go 180 days after the dismissal, as above. A direct message is removed by
+moderation only when it is sent (stored hidden), before its conversation
+closed, so its 180 days from removal are always over by then. A storage delete
+that fails keeps its message for the next pass, and a report filed while the
+pass runs keeps its message (the hold is asked again at the delete).
+
+**Kept:** the conversation row, empty: who the two people were, when it opened
+and closed, and why. A closed pair stays apart on every surface, and those rules
+read it. The host's "kept talking" count is frozen with the event's insight
+counts (`event_insight_tallies`), and the purge waits for that row before it
+takes the messages of a conversation opened at the event, for as long as the
+event exists; the admin funnel's "conversed" counts people
+with a message still stored, so a person whose only messages were purged leaves
+that stage.
 
 **Tonight's question answers go at 30 days** (owner, 2026-11-10):
 `event_match_preferences.tonight_answer`, and `work_intent` beside it (why they
 were there, read by the same people), are set NULL 30 days after the event's
 last night ends (`purgeTonightAnswers`, same sweeper). The row and the person's
-other preferences stay. It is not behind `LOBBY_PURGE`: an answer is not held
-content. One refused by moderation is never stored, and no report copies an
+other preferences stay. An answer is not held content. One refused by moderation is never stored, and no report copies an
 answer (a person report keeps only the reporter's reason and description), so
 an open report holds nothing here.
 
@@ -172,10 +222,28 @@ reads them once the room closes; a returned wave already opened its
 conversation, which stays. The host's connection counts come from them, so the
 event's insight counts are frozen first (`event_insight_tallies`) and the delete
 waits for them; the admin funnel's "matched" counts the conversations matches
-opened, never these rows. Not behind `LOBBY_PURGE`: no report copies a wave. Crew likes
+opened, never these rows. No report copies a wave, so nothing holds one. Crew likes
 that made no Blend go 12 hours after their night (`purgeLapsedCrewLikes`), and
 crew invite links once their 7-day week is over, used, revoked or lapsed
 (`purgeLapsedCrewLinks`).
+
+**Where a check-in was goes at three days** (D-029, SCRUM-1230): every
+check-in, at an event's door or a Go Live at a venue, keeps the exact point it
+was made from (`event_check_ins.latitude`, `longitude`) for three days after the
+night (the check-out, else the end of the Go Live window, else the end of that
+night), and then the point is set NULL. In the same pass the phone's details
+(`device_info`) are cut to GPS accuracy, the platform (iOS or Android) and our
+own test-data markers (`source`, `qaScale`, written only by the seed scripts);
+the phone model and the app version are removed. The check-in row stays: who
+came on which night, and when, is the attendance record. The presence sweeper
+does it every five minutes, up to 1,000 check-ins and 1,000 sessions a pass
+(`forgetCheckInPoints`, `KEPT_DEVICE_INFO_KEYS` in `lib/presence-sweeper.ts`).
+Check-ins whose point an earlier sweep had already removed (Go Live) had their
+phone details cut once by a migration.
+A presence session (`presence_sessions`) stores no point at all; nothing read
+one, and the ones written before SCRUM-1230 are nulled by the same pass,
+whatever their age. Nothing reads a point after the night. A fence refusal
+(`check_in_refusals`) never stored one, only how far outside and how accurate.
 
 **Stored media is `no-cache`.** Every profile photo and chat image is the
 server's sealed copy (`sealUpload`), stored with `Cache-Control: no-cache`, so

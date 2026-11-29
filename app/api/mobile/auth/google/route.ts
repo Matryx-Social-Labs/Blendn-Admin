@@ -9,6 +9,7 @@ import {
   signAccessToken,
   signRefreshToken,
   storeRefreshToken,
+  SuspendedIdentityError,
 } from "@/lib/mobile-auth"
 import { profileForSelfResponse } from "@/lib/self-profile"
 import { db } from "@/lib/db"
@@ -20,7 +21,7 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { rateLimit, createAuthRateLimit } from "@/lib/rate-limit"
-import { normalizeLocationToCity } from "@/lib/location"
+import { storedCity } from "@/lib/location"
 import { readJson } from "@/lib/api-input"
 import { deviceInfoSchema } from "@/lib/validations/auth"
 
@@ -75,12 +76,14 @@ export async function POST(request: NextRequest) {
         createdAt: true,
         deletedAt: true,
         suspended_at: true,
+        suspension_reason: true,
         role: true,
         profile: {
           select: {
             phone: true,
             name: true,
             age: true,
+            under_18_since: true,
             location: true,
             interests: true,
             onboarded: true,
@@ -91,7 +94,7 @@ export async function POST(request: NextRequest) {
     })
 
     const blocked = accountBlockReason(user)
-    if (blocked === "suspended" || blocked === "staff") return accountRefusal(blocked)
+    if (blocked && blocked !== "deleted") return accountRefusal(blocked, user)
     // `!user` is already covered by `blocked === "deleted"`; naming it again is
     // what narrows the type for everything below.
     if (blocked || !user) return errorResponse("Account not found", 401, ErrorCode.ACCOUNT_DELETED, ErrorCode.ACCOUNT_DELETED)
@@ -101,7 +104,7 @@ export async function POST(request: NextRequest) {
 
     await storeRefreshToken(userId, refreshToken, deviceInfo)
 
-    const normalizedLocation = await normalizeLocationToCity(user.profile?.location)
+    const normalizedLocation = storedCity(user.profile?.location)
 
     return successResponse(
       {
@@ -125,6 +128,7 @@ export async function POST(request: NextRequest) {
       isNewUser ? 201 : 200
     )
   } catch (error) {
+    if (error instanceof SuspendedIdentityError) return accountRefusal("suspended")
     logger.error("Google auth error", { error: error instanceof Error ? error.message : String(error) })
     return serverErrorResponse("Failed to authenticate with Google")
   }

@@ -1,9 +1,9 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { ErrorResponseSchema, MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, PARTICIPATION_GATE, standardErrors, wrap, bearerAuth, ROOM_BAN_GATE } from "@/lib/openapi/schemas/common"
+import { ErrorResponseSchema, MODERATION_UNAVAILABLE_NOTE, moderationUnavailableError, PARTICIPATION_GATE, RoomPersonFactsFields, standardErrors, wrap, bearerAuth, ROOM_BAN_GATE } from "@/lib/openapi/schemas/common"
 import {
   EventQuerySchema,
-  CheckinRequestSchema,
+  EventCheckinRequestSchema,
   RatingRequestSchema,
   RsvpRequestSchema,
   AnnounceRequestSchema,
@@ -210,7 +210,7 @@ registry.registerPath({
   description:
     "Drafts and private events you are not on the list for answer 404. An 18+ event answers " +
     "403 `AGE_RESTRICTED` for a viewer below the line (see lib/event-access.ts), and `reasonCode` says which refusal it is: " +
-    "`AGE_RESTRICTED` (a known age below the line), `AGE_UNKNOWN`, `PROFILE_INCOMPLETE`, and for an event hidden because its " +
+    "`AGE_RESTRICTED` (a known age below the line, or on taking part an account known to be under 18), `AGE_UNKNOWN`, `PROFILE_INCOMPLETE`, and for an event hidden because its " +
     "organisation was suspended a 404 `NOT_FOUND` with `reasonCode` `ORGANISER_SUSPENDED`, which every route that refuses such an event " +
     "says the same way to the same people (RSVP, save, Lobby, room preview, the door, the guest list, crews, chat). " +
     "Also carries `changedAt`/`changedFields`/`changedFrom` (changed while you are going) and `days`/`dayCount`/`dayNumber` (a multi-day run).",
@@ -312,13 +312,25 @@ registry.registerPath({
     "A refusal the person can fix says so in `reasonCode`, with `errorCode` and the sentence unchanged: " +
     "403 `FORBIDDEN` + `PROFILE_INCOMPLETE` before onboarding is finished, 403 `AGE_RESTRICTED` + " +
     "`AGE_UNKNOWN` when an age-restricted event meets no age on file (a known age below the line has none). " +
+    "An account known to be under 18 is 403 `AGE_RESTRICTED` + `AGE_RESTRICTED` with the participation sentence. " +
     "404 for a venue day's id: a venue's room is entered by going live there (`POST /api/mobile/venues/{venueId}/live`). " +
     "While `TICKETING` is on, a native ticketed event answers 403 `tickets_required` to someone who holds no ticket whose order is paid " +
-    "and is not the event's staff; letting a ticket in at the door does not check its holder in.",
+    "and is not the event's staff; letting a ticket in at the door does not check its holder in.\n\n" +
+    "**The door code (gate 13).** A fix over 150 m accuracy is refused (400 `OUT_OF_RANGE`) and recorded as `weak_fix`. While the host's " +
+    "code is live (`doorCode.available` on the event), that refusal and an `OUT_OF_RANGE` within 1 km of the fence carry " +
+    "`reasonCode: DOOR_CODE_OFFERED`: offer \"Enter door code\". With `doorCode` (an App Review account at a `review_demo` event " +
+    "ignores it), the fence is replaced and the answers are, in this order: 400 `DOOR_CODE_PAUSED` (\"The door code is paused. Ask the host.\"); " +
+    "429 `DOOR_CODE_LOCKED` (5 wrong in 10 minutes: \"Too many tries. Try again at 10:52 PM, or step outside and use GPS.\"; 10 wrong in the " +
+    "night or removed from the room by the host: \"Too many tries tonight. Step outside and use GPS.\"); 400 `DOOR_CODE_FAR` (no accuracy, " +
+    "over 1000 m, mocked, or more than 1 km short: \"You need to be at the venue to use the door code.\"); 400 `DOOR_CODE_CHANGED` (the code " +
+    "from just before the last three steps, not counted: \"That code just changed. Read the new one on the host’s screen.\"); 400 " +
+    "`DOOR_CODE_WRONG` (\"That code didn’t match. Check the host’s screen; it may have just changed.\"); 503 `DOOR_CODE_UNAVAILABLE` when " +
+    "the counters cannot be read (\"The door code isn’t available right now. Try GPS.\"; GPS is unaffected). Every other gate runs first, " +
+    "unchanged. A valid code checks in as on GPS; the row records `method: door_code`.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
-    body: { content: { "application/json": { schema: CheckinRequestSchema } } },
+    body: { content: { "application/json": { schema: EventCheckinRequestSchema } } },
   },
   responses: {
     200: { description: "Checked in", content: { "application/json": { schema: wrap(CheckinResponseSchema) } } },
@@ -332,7 +344,8 @@ const NightPersonSchema = z
     userId: z.string().describe("Their handle in this room (`rh_…`), never an account id. `POST /matches/likes` and message requests take it."),
     displayName: z.string().describe("The room's pseudonym, or their name where they revealed here."),
     photo: z.string().nullable().describe("Only beside a name; null beside a pseudonym."),
-    age: z.number().int().nullable(),
+    age: z.number().int().nullable().describe("Only beside a name; null beside a pseudonym (D-030)."),
+    ...RoomPersonFactsFields,
     insideNow: z.boolean().describe("Still checked in. False reads \"Was here\"."),
     youLiked: z.boolean(),
     overlap: z.string().nullable().describe("One sentence of what you share, or null. Always null on a night under 8 people."),
@@ -347,7 +360,7 @@ registry.registerPath({
   description:
     "The Recap's \"People from tonight\" deck (Flow 4 · 4.5): who checked in, as the room shows them, until the room's " +
     "chat closes 24 hours after the end; after that `open: false` and the count only. Never listed: you, staff, " +
-    "anyone in a block with you either way, anyone you closed a conversation with, your friends (whatever their " +
+    "anyone in a block with you either way, anyone you closed a conversation with, anyone you reported, your friends (whatever their " +
     "room setting — friends never meet as stranger cards), anyone with Show online status off, a member a host " +
     "banned from the room, a suspended or deleted account. `total` counts who may be listed.\n\n" +
     "Paged by `cursor`: send `nextCursor` (the last card's handle) back; it is valid in this room only. Ordered by " +
@@ -614,7 +627,11 @@ registry.registerPath({
   path: "/api/mobile/events/{eventId}/checkins",
   tags: ["Mobile Events"],
   summary: "List event attendees",
-  description: ROOM_BAN_GATE,
+  description:
+    "Who is in the room now, by the name the room gives them. Leaves out who the deck leaves out (one list, " +
+    "`hiddenInRooms`): anyone in a block with you either way, anyone you closed a conversation with, anyone you " +
+    "reported, your friends; and Show online status off. `pagination.totalCount` is the people listed, not `hereCount`.\n\n" +
+    ROOM_BAN_GATE,
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -654,10 +671,10 @@ registry.registerPath({
   summary: "Like someone from this event",
   description: ROOM_BAN_GATE +
     "A mutual like opens a conversation. The response never reveals whether the other person liked you first.\n\n" +
-    "`userId` must be the handle this event's deck or roster gave you (SCRUM-371). A raw user id, another event's handle or a forged one is answered exactly as an unknown person — 404 `User not found` — because a raw-id like would say whether that account is in this room. Your own id is 400." +
+    "`userId` must be the handle this event's deck or roster gave you (SCRUM-371). A raw user id, another event's handle or a forged one is answered exactly as an unknown person — 404 `User not found` — because a raw-id like would say whether that account is in this room. Your own id is 400. A pair that left each other (an unmatch) is liked as a stranger: stored, `{ mutual: false }`, and never a match, a like back included (SCRUM-1476)." +
     "\n\nWith `asCrewId` it is a **crew → person** like, on your crew's behalf (step 8): your crew must be here (two of you checked in; 403 otherwise) with " +
     "\"Room for one more\" on and 6 or fewer active members (403). About the person, nothing is said: if they are not here now, not opted in " +
-    "to crews tonight, kept apart from anybody in the crew (a block or a closed conversation), or — when your crew is out for dating — not " +
+    "to crews tonight, kept apart from anybody in the crew (a block or a closed conversation), a member of your own crew, or — when your crew is out for dating — not " +
     "out for dating too, the answer is `{ liked: true, blend: null }`, exactly as for a like that stood, and nothing is stored. " +
     "Answers `{ liked: true, blend }`: `blend` is the Mix room when they had liked your crew. Nothing is said in your crew chat: a line only for a like that stood would tell the crew what the answer hides.",
   security: bearerAuth,
@@ -678,7 +695,7 @@ registry.registerPath({
   tags: ["Mobile Events"],
   summary: "The room from the door: how many are here, how many share your taste",
   description:
-    "Anyone who can open the event (404 otherwise). `hereCount` is distinct people checked in right now (the socket's `hereCount`, not `checkInCount`). `tasteMatchCount` is a bucket of those inside now and visible to you who share at least one interest, never the count (it could be differenced across a join): `3` for three to nine, `10` for ten or more, `null` for fewer than three (or no interests of your own). An installed client prints it as \"N people here share your taste\".",
+    "Anyone who can open the event (404 otherwise). `hereCount` is distinct people checked in right now (the socket's `hereCount`, not `checkInCount`); `hereConfirmed` is how many of them were seen or checked in within the last 30 minutes. `tasteMatchCount` is a bucket of those inside now and visible to you who share at least one interest, never the count (it could be differenced across a join): `3` for three to nine, `10` for ten or more, `null` for fewer than three (or no interests of your own). An installed client prints it as \"N people here share your taste\".",
   security: bearerAuth,
   request: { params: z.object({ eventId: z.string().uuid() }) },
   responses: {
@@ -697,11 +714,11 @@ registry.registerPath({
     "Recorded (SCRUM-1042): one wave per person per room, never re-sent — a second tap answers `{ sent: true, mutual: false }` and stores and emits nothing. " +
     "A new wave needs both people checked in now. A **wave back** (they waved at you here) may be sent until the room closes, even if either of you has left. " +
     "Two waves, or a wave and an old like (read as a hidden wave, never shown), open the anonymous conversation: `mutual: true` with `conversationId` and `pseudonyms`, `room:match` to both, and the match push to the earlier one only. " +
-    "Otherwise `room:wave` goes to the recipient. No push for a single wave.\n\n" +
+    "Otherwise `room:wave` goes to the recipient, unless their own lists hide you (you left each other, or they reported you): the wave is then stored and answered as any other, and nobody is pinged (SCRUM-1476). No push for a single wave.\n\n" +
     "**Limits, read before anything about the recipient:** 20 per room per hour, 60 a day; 5 per room per hour and 15 a day for an account under 24 h; 5 per room per hour once 20 of your waves in the last 24 h are unanswered. Counted from stored waves, so a refused wave never counts.\n\n" +
     "`toUserId` must be the handle this event's roster gave you (SCRUM-371). A raw user id, another event's handle or a forged one is answered exactly as somebody not in the room (403 `RECIPIENT_NOT_HERE`). Your own id is 400.\n\n" +
-    "**For your crew (`asCrewId`, crews 5-A):** a crew → person wave, stored as the crew like with `is_wave` and shown to that person alone (`crewWaves` on `GET` here, `crewRooms` on `GET /waves`, a `room:crew_wave` ping, `wavedAtYou` on the crew's card); never a line in your crew's chat, never a push. The crew like's rules, limits (the 30 a day) and refusals about your own crew apply (403 not checked in, crew not here, no room for one more). Every refusal about THEM — not here, not open to crews, a block across the crew, a friend, banned, a forged handle — is `{ sent: true, mutual: false }`, storing nothing. Their wave back at the crew opens the Mix (`blend`).\n\n" +
-    "**Error codes:** `VALIDATION_FAILED` (400, waving at yourself), `NOT_CHECKED_IN` (403, you: not in the room, staff, a host, or the room closed), `RECIPIENT_NOT_HERE` (403 — not in the room, hidden, banned, a friend, a host, or a block either way; and also when YOU have Show online off, since a hidden person waves at nobody (SCRUM-1056); deliberately indistinguishable), `RATE_LIMITED` (429, a limit above, with `retryAfter`; says nothing about them), `WAVE_TOO_SOON` (429, a new wave at the same person within 10 minutes in another room, with `retryAfter`)",
+    "**For your crew (`asCrewId`, crews 5-A):** a crew → person wave, stored as the crew like with `is_wave` and shown to that person alone (`crewWaves` on `GET` here, `crewRooms` on `GET /waves`, a `room:crew_wave` ping, `wavedAtYou` on the crew's card); never a line in your crew's chat, never a push. The crew like's rules, limits (the 30 a day) and refusals about your own crew apply (403 not checked in, crew not here, no room for one more). Every refusal about THEM — not here, not open to crews, a block across the crew, a friend, a member of your own crew, banned, a forged handle — is `{ sent: true, mutual: false }`, storing nothing. Their wave back at the crew opens the Mix (`blend`).\n\n" +
+    "**Error codes:** `VALIDATION_FAILED` (400, waving at yourself), `NOT_CHECKED_IN` (403, you: not in the room, staff, a host, or the room closed), `RECIPIENT_NOT_HERE` (403 — not in the room, hidden, banned, a friend, a host, or a block either way; and also when YOU have Show online off, since a hidden person waves at nobody (SCRUM-1056); deliberately indistinguishable), `RATE_LIMITED` (429, a limit above, with `retryAfter`; says nothing about them)",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -842,6 +859,9 @@ registry.registerPath({
   path: "/api/mobile/events/{eventId}/announce",
   tags: ["Mobile Events"],
   summary: "Send announcement (organizer only)",
+  description:
+    "Text only, up to 1000 characters: media is refused with 400. `kind: \"sponsored\"` is refused with 400 " +
+    "`Sponsored content goes out through a campaign` and writes nothing; sponsored content reaches a room only through a campaign.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),

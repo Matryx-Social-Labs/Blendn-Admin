@@ -1,17 +1,10 @@
 import { transformEvents } from "@/lib/services/events.service"
 
-jest.mock("@/lib/location", () => ({
-  resolveEventCity: jest.fn(async (city: string | null) => city),
-  // A whole-module mock has to carry every export the module under test uses,
-  // or the first new one is a runtime error in a test that looks unrelated.
-  geocodeBudget: () => ({ take: () => true, exhausted: false, spent: 0 }),
-}))
-
 // `transformEvent` is private now — the plural owns the attendee query, so a
 // caller cannot build a list without answering "how many people" first.
 jest.mock("@/lib/attendee-counts", () => ({
   distinctAttendeeCounts: jest.fn(async () => new Map([["e1", 4]])),
-  hereCounts: jest.fn(async () => new Map([["e1", 3]])),
+  hereNow: jest.fn(async () => new Map([["e1", { hereCount: 3, hereConfirmed: 2 }]])),
 }))
 
 jest.mock("@/lib/event-tallies", () => ({

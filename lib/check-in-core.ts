@@ -1,10 +1,10 @@
-import type { event_kind, Prisma } from "@prisma/client"
+import type { check_in_method, event_kind, Prisma } from "@prisma/client"
 
 import { outOfRangeMessage } from "@/lib/checkin-messages"
 import { logger } from "@/lib/logger"
-import { blockCounterparties } from "@/lib/conversations"
 import { db } from "@/lib/db"
-import { ADULTS_ONLY, ageFrom, FINISH_ONBOARDING, isAdult, mayParticipate, minAgeRefusal, stripDating } from "@/lib/age"
+import { ADULTS_ONLY, ageFrom, isAdult, minAgeRefusal, participationDenial, participationSelect, stripDating } from "@/lib/age"
+import { eventAccessResponse } from "@/lib/event-access"
 import { closeSession, openSession, type ArrivalInput } from "@/lib/presence-sessions"
 import { emitEventCheckIn } from "@/lib/socket-server"
 import { notifyFriendsHere } from "@/lib/room-friends"
@@ -13,6 +13,7 @@ import { ErrorCode, errorResponse } from "@/lib/api-response"
 import { type CheckinInput } from "@/lib/validations/event"
 import { claimAnonymousName } from "@/lib/anonymous-names"
 import { recordRefusal } from "@/lib/check-in-refusals"
+import { ENTRY_CODE_NEAR_M } from "@/lib/entry-code"
 import { checkInKindFor } from "@/lib/checkin-kind"
 import { checkOutOfOtherEvents, type SwitchResult } from "@/lib/checkout"
 import { trackArrival } from "@/lib/arrivals-in-flight"
@@ -40,19 +41,27 @@ import { violatedConstraint } from "@/lib/prisma-errors"
  * anywhere. Below the ceiling, accuracy is no longer a pass/fail gate: it is
  * folded into the distance test (`fenceRefusal`), which is where it belongs.
  */
-export function vagueFixRefusal(gpsAccuracy: number | undefined, code: string = ErrorCode.OUT_OF_RANGE) {
+export function vagueFixRefusal(
+  gpsAccuracy: number | undefined,
+  code: string = ErrorCode.OUT_OF_RANGE,
+  /** The event door: record the weak fix (`weak_fix`, with its accuracy), and offer the door code when it is live. */
+  door?: { eventId: string; userId: string; occurrenceId: string; offerEntryCode: boolean }
+) {
   if (gpsAccuracy === undefined || gpsAccuracy <= MAX_GPS_ACCURACY_METERS) return null
+  if (door) recordRefusal({ eventId: door.eventId, userId: door.userId, reason: "weak_fix", occurrenceId: door.occurrenceId, accuracyMetres: gpsAccuracy })
   return errorResponse(
     `GPS signal is too weak (accuracy: ${Math.round(gpsAccuracy)}m). Move to an area with better signal and try again.`,
     400,
-    code
+    code,
+    door?.offerEntryCode ? ENTRY_CODE_OFFERED : undefined
   )
 }
 
+/** On a refusal the door code can fix: the server decides, so the app does no distance maths (gate 13). */
+export const ENTRY_CODE_OFFERED = "DOOR_CODE_OFFERED"
+
 const doorProfileSelect = {
-  onboarded: true,
-  age: true,
-  date_of_birth: true,
+  ...participationSelect,
   intent_default: true,
   reveal_by_default: true,
 } as const
@@ -87,15 +96,16 @@ export async function personAtTheDoor(
   // signed up at 17 would otherwise be refused an 18+ event a year later.
   const profileAge = ageFrom(profile)
 
-  // Not onboarded and no adult age on file: held here as at every door (SCRUM-331).
-  if (!mayParticipate(profile)) return { refusal: errorResponse(FINISH_ONBOARDING, 403, ErrorCode.FORBIDDEN, ErrorCode.PROFILE_INCOMPLETE) }
+  // Known to be under 18, or not onboarded with no adult age on file: held here as at every door (SCRUM-331, SCRUM-1169).
+  const denial = participationDenial(profile)
+  if (denial) return { refusal: eventAccessResponse(denial) }
 
   /*
    * A venue's live room is an adult room with no event to carry an age rule,
    * so the account rule is its rule — and an unknown age is refused, not
-   * waved through. `mayParticipate` lets an onboarded account with no age, or
-   * an under-18 one from before the 18+ ruling, keep using what it used; it
-   * must not let either into a room of strangers at a bar (step 4 review).
+   * waved through. `participationDenial` lets an onboarded account with no age
+   * keep using what it used; it must not let one into a room of strangers at a
+   * bar (step 4 review).
    */
   if (!room && !isAdult(profileAge)) {
     // Only an age that is not on file is the person's to fix; a known age under 18 is a no.
@@ -154,6 +164,8 @@ export function fenceRefusal(input: {
    * the fence is the organiser's door, and the number is how a guest finds it.
    */
   outsideMessage?: string
+  /** The event door with its code live: offer it when the shortfall is within `ENTRY_CODE_NEAR_M`. */
+  offerEntryCode?: boolean
 }) {
   const record = input.record
   if (!input.fence) {
@@ -182,7 +194,8 @@ export function fenceRefusal(input: {
       accuracyMetres: input.gpsAccuracy,
     })
   }
-  return errorResponse(input.outsideMessage ?? outOfRangeMessage(verdict.shortfall), 400, ErrorCode.OUT_OF_RANGE)
+  const offer = input.offerEntryCode && verdict.shortfall <= ENTRY_CODE_NEAR_M ? ENTRY_CODE_OFFERED : undefined
+  return errorResponse(input.outsideMessage ?? outOfRangeMessage(verdict.shortfall), 400, ErrorCode.OUT_OF_RANGE, offer)
 }
 
 export interface SeatInput {
@@ -207,6 +220,8 @@ export interface SeatInput {
    * is not told of an arrival that did not happen (step 4 review).
    */
   extending?: boolean
+  /** How they got in (gate 13). `gps` unless the door code or the App Review bypass let them in. */
+  method?: check_in_method
 }
 
 /**
@@ -219,7 +234,6 @@ export async function seatAtTheDoor(input: SeatInput) {
   const eventId = event.id
   const { lat: latitude, lng: longitude } = input.point
   const deviceInfo = input.deviceInfo
-  const gpsAccuracy = deviceInfo?.gpsAccuracy
 
   // You cannot be in two rooms. Goes through the shared checkout path so the
   // socket event and the chat cutoff cannot be forgotten here and remembered
@@ -297,6 +311,7 @@ export async function seatAtTheDoor(input: SeatInput) {
         occurrence_id: occurrenceId,
         user_id: userId,
         kind,
+        method: input.method ?? "gps",
         status: "checked_in",
         check_in_time: now,
         latitude,
@@ -313,6 +328,7 @@ export async function seatAtTheDoor(input: SeatInput) {
         ...(deviceInfo !== undefined && { device_info: deviceInfo }),
       },
       update: {
+        method: input.method ?? "gps",
         status: "checked_in",
         check_in_time: now,
         /*
@@ -357,9 +373,6 @@ export async function seatAtTheDoor(input: SeatInput) {
     userId,
     kind,
     at: now,
-    lat: latitude,
-    lng: longitude,
-    accuracy: gpsAccuracy,
   }).catch((err) =>
     logger.error("Opening presence session failed", {
       error: err instanceof Error ? err.message : String(err),
@@ -541,7 +554,7 @@ export async function openSeatSession(input: ArrivalInput) {
 /** The arrival on the room's live roster: run by `seatAtTheDoor`, not awaited. */
 async function announceArrival(eventId: string, userId: string, chatGroupId: string, kind: "attendee" | "staff"): Promise<void> {
   // Their pseudonym, and who they are for the recipients whose roster would name them.
-  const [membership, arriver, blockedIds] = await Promise.all([
+  const [membership, arriver] = await Promise.all([
     db.chat_group_members.findUnique({
       where: { chat_group_id_user_id: { chat_group_id: chatGroupId, user_id: userId } },
       select: { anonymous_name: true },
@@ -550,12 +563,6 @@ async function announceArrival(eventId: string, userId: string, chatGroupId: str
       where: { id: userId },
       select: { name: true, profile: { select: { photos: true, show_online: true } } },
     }),
-    /*
-     * Whoever is in a block relationship with the arriver hears nothing of the
-     * arrival: not the live roster event, which reached them while the REST
-     * roster did not (SCRUM-338).
-     */
-    blockCounterparties(userId),
   ])
 
   // The pseudonym, except to whoever the roster lets recognise them (the
@@ -567,7 +574,6 @@ async function announceArrival(eventId: string, userId: string, chatGroupId: str
     userId,
     membership?.anonymous_name || "Someone",
     { name: arriver?.name ?? null, image: arriver?.profile?.photos?.[0] ?? null },
-    blockedIds,
     arriver?.profile?.show_online !== false
   )
   // An opted-in friend of the arriver's, here too, gets "your Friends here moved"

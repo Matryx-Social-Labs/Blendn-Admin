@@ -5,7 +5,7 @@
 // paths.
 import { db } from "./db"
 import { logger } from "./logger"
-import { discloseCategories, discloseTopics } from "./disclosure"
+import { discloseCategories, discloseNegatives, discloseTopics } from "./disclosure"
 import { occupancyFrom } from "./occupancy"
 import { headcount } from "./presence-sessions"
 import { tallyFeedback } from "./feedback-digest"
@@ -124,28 +124,22 @@ async function eventAndSlots(eventId: string, now: Date, held?: { current?: Held
 
 
 /**
- * Compute one snapshot.
+ * Compute one snapshot, with the event and day it read (the issue sweep needs both and must not read them twice) and
+ * the window's exact negatives (the venue's copy, `forVenue`; never sent to a host).
  *
  * Read directly rather than kept in memory: a counter held in the process is
  * wrong after any restart, and wrong in a way nobody notices until an alert
  * fails to fire. The queries are all indexed and scoped to one event.
  *
  * `held` is the event and its days a loop keeps between ticks (`HeldEvent`);
- * leave it out for a snapshot that must read them fresh.
- */
-export async function buildLiveSnapshot(eventId: string, held?: Held, { social = true }: { social?: boolean } = {}): Promise<LiveSnapshot | null> {
-  return (await readLiveSnapshot(eventId, held, { social }))?.snapshot ?? null
-}
-
-/**
- * `buildLiveSnapshot`, and the event and day it read: the issue sweep needs both and must not read them twice.
- * `social` only for a screen: the sweep shows nobody "Meeting tonight", so it does not read it.
+ * leave it out for a snapshot that must read them fresh. `social` only for a
+ * screen: the sweep shows nobody "Meeting tonight", so it does not read it.
  */
 export async function readLiveSnapshot(
   eventId: string,
   held?: Held,
   { social: withSocial = false }: { social?: boolean } = {}
-): Promise<{ snapshot: LiveSnapshot; figures: LiveFigures; event: { start_time: Date; end_time: Date }; occurrenceId: string | null } | null> {
+): Promise<{ snapshot: LiveSnapshot; figures: LiveFigures; negatives: number; event: { start_time: Date; end_time: Date }; occurrenceId: string | null } | null> {
   const now = new Date()
   const read = await eventAndSlots(eventId, now, held)
   if (!read) return null
@@ -341,10 +335,13 @@ export async function readLiveSnapshot(
   const {
     counts: sentiment,
     categoryCounts,
+    negatives,
     contributors: categoryContributors,
     topMessages,
     topics,
   } = tallyFeedback(feedback.map((row) => ({ sentiment: row.sentiment, category: row.category, topic: row.topic, userId: row.message?.user_id ?? null })))
+
+  const categories = discloseCategories(categoryCounts, categoryContributors, roomSize, topMessages)
 
   const figures: LiveFigures = {
     eventId,
@@ -363,7 +360,7 @@ export async function readLiveSnapshot(
      * "seen an hour ago" is one an organiser has no way to calibrate, and R31
      * is explicit that a soft number should say it is soft where it is shown.
      */
-    staleInside: live.stale,
+    unconfirmed: live.unconfirmed,
     capacity: occupancy.capacity,
     fillPct: occupancy.fillPct,
     overCapacity: occupancy.overCapacity,
@@ -372,7 +369,8 @@ export async function readLiveSnapshot(
     messagesPerMinute: Math.round((Number(chat.recent) / 10) * 10) / 10,
     activeChatters30m: Number(chat.chatters),
     openFlags,
-    sentiment,
+    // Not the exact negatives beside one held-back category (D-012): the alerts read this too, and they are stored.
+    sentiment: { ...sentiment, negative: discloseNegatives(sentiment.negative, categories, negatives) },
     categories: Array.from(categoryCounts.entries())
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count),
@@ -386,7 +384,7 @@ export async function readLiveSnapshot(
   return {
     snapshot: {
       ...figures,
-      categories: discloseCategories(categoryCounts, categoryContributors, roomSize, topMessages),
+      categories,
       topics: discloseTopics(topics, roomSize),
       view: "host",
       social,
@@ -394,6 +392,12 @@ export async function readLiveSnapshot(
     },
     // The exact counts behind `snapshot.categories`, for the alerts the issue sweep records. Never sent.
     figures,
+    /*
+     * The window's exact negatives, for the venue's copy (`forVenue`). Never sent to a host: beside the band they are
+     * its held count. A venue reads the night's exactly anyway (its split, "Nights here"); anything it is given from
+     * the band instead moves with where the held count sits in it (SCRUM-1500).
+     */
+    negatives: sentiment.negative,
     event: { start_time: event.start_time, end_time: event.end_time },
     occurrenceId: slot.occurrence?.id ?? null,
   }

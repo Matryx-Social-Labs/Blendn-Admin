@@ -6,7 +6,6 @@ import { emailKeysFor, mobileAccountKey, refuseOverEmailLimits } from "./dashboa
 import { SIGNIN_ACCOUNT_LOCKED } from "./rbac"
 import { db } from "./db"
 import { logger } from "./logger"
-import { minimumAtLeast } from "./mobile-gate"
 import { hit } from "./rate-limit-store"
 import { verifyAppleIdToken, verifyGoogleIdToken } from "./mobile-auth"
 
@@ -14,11 +13,8 @@ import { verifyAppleIdToken, verifyGoogleIdToken } from "./mobile-auth"
  * Who is deleting (SCRUM-944 (3), owner ruling A-18, 2026-11-01). A bearer token alone deleted the account, so anyone
  * holding a phone that was signed in could end it. Now the request proves it: a password account its password, an SSO
  * account a Google or Apple identity token issued in the last 15 minutes and linked to it (a fresh sign-in sheet).
- *
- * A request with no proof is today's answer until MOBILE_MIN_APP_VERSION reaches the build that sends one, because
- * every older build must still be able to delete in-app (App Store 5.1.1(v)). Raise the minimum to retire it.
+ * A request with none is refused, whatever its version: every shipped build sends one (SCRUM-1242).
  */
-export const DELETION_REAUTH_FROM_VERSION = "1.0.1"
 const FRESH_SECONDS = 15 * 60
 /** Mobile sign-in's per-account window (app/api/mobile/auth/signin): the same key, so both doors share one budget. */
 const ACCOUNT_TRIES = 10
@@ -98,7 +94,6 @@ export async function deletionReauthRefusal(userId: string, proof: DeletionProof
     }
     return null
   }
-  if (minimumAtLeast(DELETION_REAUTH_FROM_VERSION)) return reauth()
-  logger.info("Account deleted with no re-auth proof (a build older than the one that sends it)", { userId })
-  return null
+  failed(userId, "none", "no_proof", ipAddress)
+  return reauth()
 }

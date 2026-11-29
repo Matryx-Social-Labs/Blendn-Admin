@@ -1,6 +1,7 @@
 // Relative: the live tick reaches this from server.ts, which `build:server`
 // compiles with plain tsc (see __tests__/server-import-boundary.test.ts).
 import { SPONSORSHIP } from "./constants"
+import { ESCALATING_CATEGORIES, ISSUE_CATEGORIES } from "./sentiment/taxonomy"
 
 /**
  * When an aggregate stops being an aggregate.
@@ -331,6 +332,72 @@ export function discloseCategories(
     })
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
 }
+
+/**
+ * The complaint categories a venue is shown for another host's night: their names, no count (SCRUM-1500, register
+ * D-012). Beside the negatives the venue reads exactly from five up (its split, the "Nights here" row), any one
+ * category's count, or bucket, gives a held one back by subtraction; the names alone hold only their sum.
+ *
+ * In one fixed order, the escalating ones first, then the taxonomy's: an order by count would rank the counts and
+ * name the held one (it sorts last). A category the taxonomy does not know goes last, by name.
+ *
+ * A listed category is at least one message, so with `negative` known exactly the names still pin a held count when
+ * the held one is the only one raised (it is all of them), or when the others leave it fewer than five values (each
+ * of k names is 1 to negative − k + 1). Then none is named (advisor pick, 2026-11-27). A held category raised alone is
+ * then not named to the venue, safety included: the venue still has the safety alert, and the room it moderates.
+ * Accepted: an empty list beside negatives tells the venue they sit in categories it is not told, not which or how many.
+ */
+export function raisedCategories(
+  categories: readonly DisclosedCategory[],
+  /** The negatives as the venue can know them: "few" when it reads only "a few", so it has nothing to subtract from. */
+  negative: FewCount
+): string[] {
+  const k = categories.length
+  if (negative !== "few" && categories.some((c) => c.suppressed) && (k === 1 || negative - k + 1 < MIN_CELL)) return []
+  const order: readonly string[] = [...ESCALATING_CATEGORIES, ...ISSUE_CATEGORIES.filter((c) => !ESCALATING_CATEGORIES.includes(c))]
+  const rank = (c: string) => (order.includes(c) ? order.indexOf(c) : order.length)
+  return categories.map((c) => c.category).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+}
+
+/** A count told only as a band of `MIN_CELL` values (D-012): what it hides is never fewer than five possibilities. */
+export type CountRange = { min: number; max: number }
+
+/**
+ * The negative messages as a host may read them beside the complaint categories (SCRUM-1441, register D-012).
+ *
+ * Every negative message is in one category. With exactly one category held back, the exact negative count minus the
+ * shown ones is the held one (negative 27, crowding 7, entry_queue "<5" → 20): a floor that can be subtracted around is
+ * not a floor. So in that state the count is a band of five aligned on the shown negatives: the held count is only known
+ * to be one of five values, and the band moves in fives, never one-for-one with it. The total it is part of is a band
+ * too (`moodSplit`); the bar and the mood alert read its midpoint (`midpoint`), so they give nothing back either.
+ *
+ * Zero held: exact, as before. Two or more: exact too, since only their sum can be worked out. A held category with no
+ * negatives in it (an escalating one raised in another mood) leaves nothing to subtract, so exact too.
+ *
+ * ponytail: per figure as shown, not over time. A host reloading as a band moves learns the held count at that edge;
+ * `liveCountBucket` accepted the same for live buckets (SCRUM-1494 owns the time and relabel paths).
+ */
+export function discloseNegatives(
+  negative: number,
+  categories: readonly DisclosedCategory[],
+  /** Negative messages per category (`tallyFeedback`). */
+  negativesIn: ReadonlyMap<string, number>
+): number | CountRange {
+  const held = categories.filter((c) => c.suppressed)
+  const h = held.length === 1 ? (negativesIn.get(held[0].category) ?? 0) : 0
+  if (h === 0) return negative
+  const min = negative - h + MIN_CELL * Math.floor((h - 1) / MIN_CELL) + 1
+  return { min, max: min + MIN_CELL - 1 }
+}
+
+/** A count as a share bar or an alert threshold reads it: a band at its middle, so nothing drawn is finer than the band. */
+export const midpoint = (c: number | CountRange): number => (typeof c === "number" ? c : (c.min + c.max) / 2)
+
+/** `c` plus `n`: a total from a band and the exact parts beside it is the same band moved up. */
+export const plus = (c: number | CountRange, n: number): number | CountRange => (typeof c === "number" ? c + n : { min: c.min + n, max: c.max + n })
+
+/** A count as plain text (an alert body): a band as "23–27". */
+export const countText = (c: number | CountRange): string => (typeof c === "number" ? String(c) : `${c.min}–${c.max}`)
 
 /** A topic a host may read, and how many people are behind it. */
 export interface DisclosedTopic {

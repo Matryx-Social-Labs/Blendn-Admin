@@ -5,13 +5,13 @@ import { lobbyMetInFor, metInFor, metInRoomSelect, metInSelect } from "@/lib/met
 import { lobbyMeeting } from "@/lib/lobby-meeting"
 import { z } from "zod"
 import { randomUUID } from "crypto"
-import { haveSharedAnEvent, pairIsClosed } from "@/lib/conversations"
+import { haveSharedAnEvent } from "@/lib/conversations"
 import { identityForRef } from "@/lib/identity"
 import { resolveUserRef, userIdFromRef } from "@/lib/room-handle"
-import { knownToEachOther, LISTED_IN_ROSTER } from "@/lib/room-people"
+import { knownToEachOther, LISTED_IN_ROSTER, REACHABLE } from "@/lib/room-people"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { participationRefusal } from "@/lib/event-access"
+import { messagingRefusalResponse, participationRefusal } from "@/lib/event-access"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { countSilentRequest, requestSenderRefusal } from "@/lib/message-request-caps"
 import { sendPushNotification } from "@/lib/push-notifications"
@@ -23,7 +23,6 @@ import {
   notFoundResponse,
   conflictResponse,
   serverErrorResponse,
-  forbiddenResponse,
 } from "@/lib/api-response"
 import { readJson } from "@/lib/api-input"
 import { preSaveCheck } from "@/lib/moderation"
@@ -64,9 +63,9 @@ export async function POST(request: NextRequest) {
       (await rateLimit(request, userLimit("requestDay", "message-request-day", authUser.userId)))
     if (limited) return limited
 
-    // Not onboarded and no adult age on file: may not take part yet (SCRUM-331).
+    // Known to be under 18, or not onboarded with no adult age on file: may not take part (SCRUM-331, SCRUM-1169).
     const unfinished = await participationRefusal(authUser.userId)
-    if (unfinished) return forbiddenResponse(unfinished)
+    if (unfinished) return messagingRefusalResponse(unfinished)
 
     // The sender's own caps (new account, unanswered), before anything about the recipient is read.
     const capped = await requestSenderRefusal(request, authUser.userId)
@@ -113,7 +112,7 @@ export async function POST(request: NextRequest) {
      * id (SCRUM-904, owner row A-2, decided by lean 2026-10-31; the likes route's rule, SCRUM-669).
      */
     const recipient = await db.user.findFirst({
-      where: { id: recipientId, ...LISTED_IN_ROSTER },
+      where: { id: recipientId, ...LISTED_IN_ROSTER, ...REACHABLE },
       select: { id: true, name: true },
     })
 
@@ -134,21 +133,6 @@ export async function POST(request: NextRequest) {
 
     if (blockExists) {
       // Return generic not-found to avoid leaking block status to the sender
-      return notFoundResponse("User not found")
-    }
-
-    /*
-     * Leaving is permanent, and the same words as the likes route.
-     *
-     * A pair whose conversation was closed used to fall through to the
-     * duplicate-request guard, which answered with whatever the old row said:
-     * "This user has already sent you a request. Check your incoming requests"
-     * -- to someone whose inbox is empty, about a request that was accepted,
-     * talked through and ended. That tells the caller the other person once
-     * wanted to talk and then stopped, which is a rejection notice by another
-     * name. Driven 2026-09-13 on two phones after an unmatch.
-     */
-    if (await pairIsClosed(authUser.userId, recipientId)) {
       return notFoundResponse("User not found")
     }
 
@@ -258,7 +242,18 @@ export async function POST(request: NextRequest) {
       // too — never the 409. The 409 would say "a request or a DM already
       // exists" about an id the match's pseudonym is hiding. They are already in
       // your inbox, where the conversation is.
-      if ((await identityForRef(authUser.userId, ref)).identified) return conflictResponse(refusal)
+      if ((await identityForRef(authUser.userId, ref)).identified) {
+        /*
+         * Leaving is permanent. A closed pair is told "not found", never the
+         * 409, which described the old accepted request ("this user has already
+         * sent you a request") to somebody who was unmatched: a rejection notice
+         * by another name (driven 2026-09-13). Only here, to somebody who can
+         * see who this is; to anybody else a closed pair is the silent 201
+         * below, as a stranger already asked (SCRUM-1476: a 404 on one handle
+         * named the person from another room).
+         */
+        return existingConversation?.closed_at ? notFoundResponse("User not found") : conflictResponse(refusal)
+      }
       await countSilentRequest(authUser.userId)
       return successResponse(
         {
@@ -381,7 +376,7 @@ export async function GET(request: NextRequest) {
         met_in_event: { select: metInSelect },
         met_in_room: { select: metInRoomSelect },
       },
-      orderBy: { created_at: "desc" },
+      orderBy: [{ created_at: "desc" }, { id: "desc" }],
       skip: offset,
       take: limit,
     })

@@ -182,20 +182,20 @@ live from day one). Columns: `name, address, lat, lng, maps_url, type, city` —
 `name` and `city` required; `lat`+`lng` or a Google Maps link. Each row meets the
 dashboard's own rules (`lib/venue-rules.ts`): refused within 100 m of a listed
 venue or an earlier row, an area sized for its type, unclaimed. The owner claims
-it later at `/claim/venue/<id>`.
+it later at `/claim/venue/<id>`. Building outlines come from Overture in one
+offline pass, `scripts/backfill-venue-fences.ts`.
 
 ```bash
-DATABASE_URL=<url> npx tsx scripts/import-venues.ts venues.csv                # dry run: rows + duplicates, writes nothing
-DATABASE_URL=<url> npx tsx scripts/import-venues.ts venues.csv --apply        # write
-DATABASE_URL=<url> npx tsx scripts/import-venues.ts venues.csv --apply --osm  # + the building's OSM outline where named
+DATABASE_URL=<url> npx tsx scripts/import-venues.ts venues.csv          # dry run: rows + duplicates, writes nothing
+DATABASE_URL=<url> npx tsx scripts/import-venues.ts venues.csv --apply  # write
 ```
 
 **`npx tsx`, not `npm run`.** npm 11 takes `--apply` given to `npm run` as its
 own option and drops it, which turns a write into a dry run; wrapped in an npm
 script it needs `--` before the file. The first line of output says `APPLY` or
 `DRY RUN`. `--apply` is all-or-nothing: a file with any refused row writes
-nothing, and the rows are written in one transaction after every footprint is
-worked out. Rows are reported by their line in the file, with where each row's
+nothing, and the rows are written in one transaction after every row is
+checked. Rows are reported by their line in the file, with where each row's
 coordinates came from (lat/lng, the place pin, a typed pair, or only the map's
 centre). Re-running is safe: rows already imported come back as duplicates.
 
@@ -432,12 +432,15 @@ so it is never related to session or login state.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `MIGRATE_DATABASE_URL` | No | The owner role's connection string, for `prisma migrate deploy` (pre-deploy) only (`prisma.config.ts`). Set it when `DATABASE_URL` is the app role `blendn_app`, which reads and writes rows and is refused DDL (SCRUM-1358, migration `20261126190000_blendn_app_role`). Keep it the role that ran that migration: its default privileges give `blendn_app` the tables later migrations create only when the same role creates them. Unset: migrations use `DATABASE_URL` |
 | `MOBILE_MIN_APP_VERSION`, `MOBILE_MIN_APP_BUILD_IOS`, `MOBILE_MIN_APP_BUILD_ANDROID` | No | The oldest app version, or store build number per platform, the mobile API serves; older builds get 426 `UPDATE_REQUIRED`. Unset: no minimum. Set only once the fixed build is live (Operating production, step 5; `docs/API.md`) |
 | `DATABASE_POOL_MAX` | No | Connections this process may hold (default 20), shared by every request, Socket.io and every background loop (`lib/background.ts`). A query waiting for one fails after 5 s ("timeout exceeded when trying to connect") instead of queueing for ever (SCRUM-1221); `/api/health` reports `pool.waiting` |
 | `HEALTH_METRICS_TOKEN` | Production: yes, before the ops monitor | 32+ characters (`openssl rand -hex 32`). `/api/health` adds `pool`, `eventLoopDelayMs` and `sockets` only for `Authorization: Bearer <this>`; anyone else gets the plain payload, still 200, so Railway's healthcheck is unaffected. Unset: the numbers are omitted on Railway `production` and shown to anyone elsewhere (staging, local). Set but under 32 characters, `validateEnv` fails. Not set by an agent: the owner sets it (SCRUM-1221) |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | Postgres `statement_timeout` for the server's connections. `server.ts` sets **8000** when unset, so a runaway statement is cancelled (`57014`) rather than holding its connection; `0` turns the cap off. Scripts that import `lib/db` (seeds, backfills, imports) do not set it and have no cap. Not whole milliseconds: the server refuses to boot (SCRUM-1221) |
 | `NEXTAUTH_URL` | Yes | Full URL of admin dashboard |
 | `NEXTAUTH_SECRET` | Yes | Secret for NextAuth (min 32 chars) |
+| `DASHBOARD_GOOGLE_CLIENT_ID`, `DASHBOARD_GOOGLE_CLIENT_SECRET` | No | The dashboard's own Google OAuth **web** client, for platform staff signing in with the company Google account (SCRUM-1241). Not the mobile app's `GOOGLE_*_CLIENT_ID`: another audience. Both or neither (one alone fails `validateEnv`); unset, there is no Google provider and no button on `/login`. The client lives in the company Google Cloud project, consent screen **Internal**, with the redirect URI `<NEXTAUTH_URL>/api/auth/callback/google` for each environment (`https://staging-dashboard.blendn.app/api/auth/callback/google`, and production's dashboard host the same way). Only a live, unsuspended `app_admin` whose address is on `matrixsociallabs.com`, verified by Google and from that Workspace (`hd`), gets in; nobody is created and nothing else is linked. The second factor is **Workspace 2-Step Verification, enforced in the Google Admin console**: Google's token does not say whether it was used, so this code cannot check it |
+| `ADMIN_SSO_REQUIRED` | No (production: `true` after the Google client is in) | `true`: an `app_admin`'s dashboard password is refused (answered as a wrong password) and forgot-password sends an admin nothing; they sign in with Google. Exactly `true` or `false`, or boot fails. Needs both `DASHBOARD_GOOGLE_*`, or boot fails, because it would lock every admin out. **Break-glass:** if Google sign-in is unavailable, unset it on Railway and redeploy; admins' passwords work again. Order on an environment: set the client, sign in once as an admin with Google, then set this |
 | `MOBILE_JWT_SECRET` | Yes | Secret for mobile API JWT (min 32 chars) |
 | `TIGRIS_ENDPOINT` | No | Tigris S3-compatible endpoint. Uploads are disabled if unset |
 | `TIGRIS_ACCESS_KEY` | No | Tigris credentials |
@@ -476,6 +479,7 @@ so it is never related to session or login state.
 | `REVIEW_ACCOUNT_IDS` | No (App Review aid) | Comma-separated **user ids** (not emails) of App Review accounts. OFF when unset. See § 7 "App Review aid" |
 | `SHARE_PROXY_SECRET` | For public share pages | 32+ characters, chosen by us (`openssl rand -hex 32`); the SAME value as the landing site's Vercel env var of that name (Preview and Production). The landing sends it as `x-share-proxy` on its server-to-server calls to `GET /api/public/share/*`; holding it makes the forwarded `x-share-client` address believed, so the 120/min limit counts the visitor. Unset (do not create the variable): the endpoint still works, every caller is limited by its own address, and the landing's shared Vercel egress will hit the limit under traffic. **Set but empty or under 32 characters, `validateEnv` fails and production does not boot.** Not set by an agent: the owner sets it on Railway staging and production |
 | `PUBLIC_SITE_ORIGIN` | No (staging: yes) | The public site every server-built link points at: the dashboard's door QR and event link, friend and crew invite links, the mails' "Visit Blend’n" links. A bare https origin, no path or trailing slash. Unset = `https://www.blendn.app`. **Staging: `https://staging.blendn.app`**, so staging hands out staging links. **Production: leave unset** (or exactly `https://www.blendn.app`); anything else fails `validateEnv` there. Not a secret. Fixed on purpose: the privacy policy link, the mail logo images, CORS (the landing reads the API server to server) |
+| `LOGS_SERVICE_ID`, `RAILWAY_LOGS_PROJECT_TOKEN`, `AXIOM_TOKEN`, `AXIOM_DATASET`, `AXIOM_DOMAIN` | Log archive service only | On **Blendn-Log-Archive**, never on the web service (Operating production, Logs). `LOGS_SERVICE_ID` is the web service's id (`${{Blendn-Admin.RAILWAY_SERVICE_ID}}`). `RAILWAY_LOGS_PROJECT_TOKEN` is a Railway project token for that one environment, made by the owner (sent as `Project-Access-Token`); no other kind of Railway token is read, and without it the run refuses with one line and reads nothing. `AXIOM_TOKEN` is an Axiom ingest token, `AXIOM_DATASET` `blendn-logs`; `AXIOM_DOMAIN` defaults to `us-east-1.aws.edge.axiom.co`. Neither `AXIOM_*` set: the archive runs alone and says so; one without the other fails the run. The service also needs the four `TIGRIS_*` credentials and `TIGRIS_PRIVATE_BUCKET` as the web service has them |
 | `SENTRY_AUTH_TOKEN` | No | Source map upload at build time |
 | `NEXT_PUBLIC_SENTRY_DSN` | No | Error reporting. Sentry is disabled if unset |
 | `PORT` | No | Server port (Railway sets this) |
@@ -495,15 +499,18 @@ Returns:
   "status": "ok",
   "timestamp": "2024-01-01T00:00:00.000Z",
   "service": "blendn-admin",
-  "version": "0.1.0",
+  "version": "abcdef1",
   "database": "connected",
   "pool": { "total": 6, "idle": 5, "waiting": 0 },
   "eventLoopDelayMs": { "p50": 10, "p99": 12, "max": 14 },
-  "sockets": 42
+  "sockets": 42,
+  "loops": { "stale": [] }
 }
 ```
 
-`pool`, `eventLoopDelayMs` and `sockets` are counts about this process (SCRUM-1221), present only with `Authorization: Bearer $HEALTH_METRICS_TOKEN` (or anywhere but Railway production while the token is unset); the monitor that alerts on them must send that header. `pool` is `null` before the first query; `sockets` is `null` where Socket.io is not attached. `eventLoopDelayMs` is the last full minute, rotated inside the process and never reset by a read (the endpoint is public), `null` for the first minute; the 10 ms resolution of `monitorEventLoopDelay` is its floor. A rising `eventLoopDelayMs.p99` is the one process saturating, and `pool.waiting` above 0 is requests queued for a connection; the alert thresholds are kept with the other monitor settings (see Monitoring under [Operating production](#operating-production)).
+`version` is the commit this environment runs: the first 7 characters of `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a deploy from GitHub (SCRUM-1218). To check which commit is live, compare it with the branch head: `curl -s https://staging-api.blendn.app/api/health | jq -r .version` against `git rev-parse --short=7 origin/staging` (production: `api.blendn.app` and `origin/prod`). A deploy that did not come from GitHub (`railway up`, a local run) has no such variable, and `version` is the package version instead.
+
+`pool`, `eventLoopDelayMs` and `sockets` are counts about this process (SCRUM-1221), present only with `Authorization: Bearer $HEALTH_METRICS_TOKEN` (or anywhere but Railway production while the token is unset); the monitor that alerts on them must send that header. `pool` is `null` before the first query; `sockets` is `null` where Socket.io is not attached. `eventLoopDelayMs` is the last full minute, rotated inside the process and never reset by a read (the endpoint is public), `null` for the first minute; the 10 ms resolution of `monitorEventLoopDelay` is its floor. A rising `eventLoopDelayMs.p99` is the one process saturating, and `pool.waiting` above 0 is requests queued for a connection; the alert thresholds are kept with the other monitor settings (see Monitoring under [Operating production](#operating-production)). `loops.stale` (SCRUM-1228) names the background loops that have not finished a pass in three of their intervals ([A background loop stalled](#a-background-loop-stalled)); it never changes `status` or the 200, so the Railway healthcheck never restarts the service for it.
 
 ## Troubleshooting
 
@@ -540,6 +547,17 @@ npm run build
 # Start production server locally
 npm start
 ```
+
+## Retention purges have no switch
+
+The chat sweeper hard-deletes room and Lobby content 180 days after a room
+closes, on every pass from boot (`lib/lobby-retention.ts`, `docs/RETENTION.md`).
+There is no environment variable that makes it a dry run or turns it off, so a
+deploy that carries it deletes. Production takes it only once the privacy
+policy's retention section is live (SCRUM-1138). To stop it in an emergency,
+roll back to a deployment from before it: there the purge is a dry run, unless
+the service has `LOBBY_PURGE=delete` set. A pass that has already started
+finishes its batch.
 
 ## Operating production
 
@@ -613,7 +631,11 @@ both environments on 2026-11-25), then the service stays down until someone acts
 not be two processes either: `.railway/railway.ts` sets `overlapSeconds: 0` (the
 old process stops when the new one is healthy) and `drainingSeconds: 15` (15 s from
 SIGTERM to SIGKILL, over `server.ts`'s own 10 s force-exit, so the shutdown gets to
-flush, close the pool and print "Socket.io closed" and "HTTP server closed"). **Those
+finish the reminder pass in flight (up to 8 s), flush, close the pool and print
+"Socket.io and HTTP server closed", "Database pool closed" and "Exiting (0)";
+"Forced shutdown after timeout" means a drain hung and the process exited 1, "Shutdown
+stopped waiting for the reminder pass" that claimed reminders may be unsent, and
+"Shutdown step failed" names the step). **Those
 two are not applied yet:** the file reaches Railway only through `railway config
 apply` ([The deploy settings are on the Railway service](#the-deploy-settings-are-on-the-railway-service));
 staging after 2026-11-29, production with the production promotion. Until then
@@ -655,5 +677,143 @@ two `curl`s, `railway deployment list` shows the new deployment SUCCESS,
 and the project's Issues for that environment show nothing new since the deploy.
 
 Railway's own graphs (CPU, memory, HTTP) are on the service's Metrics tab;
-`/api/health` reports the pool, event-loop delay and sockets only to a request with
+`/api/health` reports the pool, event-loop delay, sockets and stale loops only to a request with
 the `HEALTH_METRICS_TOKEN` header (see Health Check, above).
+
+#### Logs
+
+The web service writes JSON lines to stdout (`lib/logger.ts`; also Next's,
+Prisma's and the few raw `console` lines). Railway keeps them for its plan's
+window and has no log drain, so a separate cron service per environment,
+**Blendn-Log-Archive** (`scripts/log-archive.ts`, schedule `15 * * * *`), reads
+each whole UTC hour back through Railway's API and writes it twice, archive
+first (register D-041):
+
+| Where | What | Kept | Removed by |
+|---|---|---|---|
+| Railway | `railway logs` and the console's Logs tab: live, and the last hour | 7 days (Hobby), 30 (Pro) | Railway |
+| Axiom, dataset `blendn-logs` | every hour, up to 75 minutes late, both environments (field `env`) | 30 days | Axiom's free plan |
+| Tigris private bucket, `logs/<env>/<YYYY-MM-DD>/<HH>.ndjson.gz` (UTC) | the same lines, gzipped NDJSON | 180 days | the lifecycle rule `logs-180-days`, below |
+
+Each line is `_time`, `env`, `level`, `message`, `deploymentId` and
+`attributes`: the logger's fields as one JSON string (Axiom's free plan takes
+256 fields per dataset). Times are UTC; an IST day is 18:30 UTC the day before
+to 18:30 UTC. Logs hold personal data (user ids, sometimes an IP address):
+quote what a line says, never paste lines into a ticket, a chat or a reply.
+
+**What a line can hold** (SCRUM-1512, advisor picks of 2026-11-27). Never an
+email address, a phone number or a limiter's network: a limiter key is logged
+as its leading words and a 12-character sha256 of the rest
+(`rl:auth:dashboard-signin:acct:3f9a0c…`), the same for the same key so lines
+still match; ids in a key are inside the hash too. That is a pseudonym, not
+anonymity: anyone who has the address can compute it, and a network (an IPv4
+address has 2^32 values) can be found by trying them all. A mail line names the
+recipient's domain only. What a line can still hold:
+
+- user, event, venue and other internal ids;
+- the IP of an `app_admin`'s dashboard sign-in ("Admin dashboard sign-in"),
+  kept: a privileged sign-in's address is the security-log content CERT-In
+  expects, and what an unexpected-network check reads (staff should know the
+  copy sits in Axiom's US region);
+- the moderation list words that matched a sign-in name ("Sign-in name
+  refused" / "flagged for review"), kept: that line has no user id. A user-text
+  line beside a user id says `matchedCount`; the words are in the audit row;
+- a profile photo's object key on a failed check, in place of its URL (the
+  error message beside it is the vendor's, and could quote the URL);
+- residual: a vendor's or Prisma's `error.message` as it comes (Resend's body
+  has addresses replaced with `[address]`, others are not filtered), and the
+  boot-time `console` errors in `server.ts`, which print a whole error and its
+  stack.
+
+**What happened last Tuesday** (the last 30 days): Axiom, Query, in APL:
+
+```
+['blendn-logs']
+| where env == "production" and _time between (datetime(2026-12-01T00:00:00Z) .. datetime(2026-12-02T00:00:00Z))
+| where level == "error" or message contains "Reminder sweep failed"
+| extend a = parse_json(attributes) | where tostring(a.eventId) == "<id>"
+```
+
+**The logs for 14 August** (any of the last 180 days): with the AWS CLI and
+the Railway CLI linked to the environment, into a private folder outside the
+repo (it is public), nothing printed but the files:
+
+```bash
+umask 077; d=$(mktemp -d)
+railway run -s Blendn-Admin -- sh -c 'AWS_ACCESS_KEY_ID="$TIGRIS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$TIGRIS_SECRET_KEY" \
+  aws s3 cp --recursive --endpoint-url "$TIGRIS_ENDPOINT" \
+  "s3://${TIGRIS_PRIVATE_BUCKET:-$TIGRIS_BUCKET-private}/logs/production/2027-08-14/" "$0"' "$d"
+gunzip -c "$d"/*.gz | jq -c 'select(.level == "error")'
+rm -r "$d"
+```
+
+The same download is what CERT-In gets when it asks (direction (iv) of 28
+April 2022; its FAQ Q35 allows logs kept outside India if they are produced in
+reasonable time): the owner decides what is handed over.
+
+**The 180-day rule**, once per environment's private bucket. A put replaces
+every rule on the bucket, so read the bucket's rules first and keep them in the
+list:
+
+```bash
+railway run -s Blendn-Admin -- sh -c 'export AWS_ACCESS_KEY_ID="$TIGRIS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$TIGRIS_SECRET_KEY" B="${TIGRIS_PRIVATE_BUCKET:-$TIGRIS_BUCKET-private}";
+  aws s3api get-bucket-lifecycle-configuration --endpoint-url "$TIGRIS_ENDPOINT" --bucket "$B"'
+# none yet ("NoSuchLifecycleConfiguration"): put the one rule
+railway run -s Blendn-Admin -- sh -c 'export AWS_ACCESS_KEY_ID="$TIGRIS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$TIGRIS_SECRET_KEY" B="${TIGRIS_PRIVATE_BUCKET:-$TIGRIS_BUCKET-private}";
+  aws s3api put-bucket-lifecycle-configuration --endpoint-url "$TIGRIS_ENDPOINT" --bucket "$B" \
+  --lifecycle-configuration "{\"Rules\":[{\"ID\":\"logs-180-days\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"logs/\"},\"Expiration\":{\"Days\":181}}]}"'
+```
+
+181, not 180: Tigris counts from an object's last write and rounds the
+deletion to UTC midnight, so 181 never removes a line younger than 180 days.
+
+**A run failed.** The cron service's logs say `log archive failed: <hour>: <why>`
+and the run exits 1. Every run fills any hour of the last 48 that has no
+archive object, so the archive heals itself; Axiom does not. `archived, not in
+Axiom` means the archive has the hour and Axiom does not, and no later run
+will send it: send it again with
+`railway run -s Blendn-Log-Archive -- npx tsx scripts/log-archive.ts 2026-12-01T09`
+while Railway still keeps that hour's logs (its plan's window). It rewrites
+the hour's object and re-posts it, so Axiom may hold part of the hour twice;
+asked for an hour Railway no longer has, it refuses rather than empty the
+archive. `no deployment … seen live at the start of the hour` means it cannot
+tell which deployment served the hour (a wrong `LOGS_SERVICE_ID`, or five
+deploys inside one hour) and wrote nothing for it. `Axiom not configured …
+archive only` means neither `AXIOM_*` variable is set. A failure older than 48
+hours is the same command per hour, inside Railway's window.
+
+#### A background loop stalled
+
+The sweepers run inside the web process (`lib/background.ts`, and the sponsored
+scheduler in `lib/socket-server.ts`). Each one beats when it starts and after
+every pass that worked (`lib/heartbeat.ts`); once a minute a watchdog logs
+**`Background loop stalled: <loop>`** for a loop whose last beat is older than
+three of its intervals, and **`Background loop recovered`** when it beats again.
+It is a `logger.error`, so it reaches Sentry as one issue per loop (the loop is in
+the message, which is the fingerprint) and the new-issue rule mails the team; it
+carries `loop`, `lastBeatAt` and `intervalMs`. A stalled loop is
+either a dead timer or every pass failing: the loop's own error line
+(`Presence sweep failed`, `Reminder sweep failed`, …) in the same logs says which.
+
+| `loop` | What stops with it | Interval |
+|---|---|---|
+| `presence` | checking people out; occupancy climbs for ever | 5 min |
+| `go-live-expiry` | Go Live windows ending | 30 s |
+| `reminders` | the hour-before reminder, rating requests, push receipts, results mails | 5 min |
+| `chat-lifecycle` | rooms closing; Lobby and gesture retention | 15 min |
+| `notification-retention` | the bell and `product_events` retention | 6 h |
+| `sentiment` | the live screen's mood and categories | 1 min (stalled after 9 min, not 3: a pass with the model timing out runs about 7) |
+| `issues` | host alerts in `event_issues` | 1 min |
+| `staff-alert` | new reports and severe flags told to staff | 1 min |
+| `moderation-recheck` | room lines OpenAI could not check when sent | 1 min |
+| `photo-moderation` | profile photos the vendor missed | 10 min |
+| `photo-orphans` | unreferenced profile photos | 1 h |
+| `sponsored` | sponsored messages into rooms | 1 min |
+| `ticket-holds`, `ticket-reconcile`, `payout-release` | only while `TICKETING` is on; otherwise they never start and never stall | 1 / 5 / 5 min |
+
+What to do: read the loop's own error line and `GET /api/health` with the
+token (`loops.stale`). A failing query or a dropped connection usually clears on
+its own; if it does not within three intervals, or the loop has no error line at
+all (a dead timer), redeploy the running deployment (`railway redeploy`): the
+loops start again with the process. A loop that stalls again after a redeploy is
+a code defect: a Jira ticket, label `incident`.

@@ -53,7 +53,7 @@ function validateConfig(): boolean {
 // Create S3 client configured for Tigris
 let s3Client: S3Client | null = null
 
-function getS3Client(): S3Client {
+export function getS3Client(): S3Client {
   if (!s3Client) {
     if (!validateConfig()) {
       throw new Error("Tigris not configured")
@@ -199,9 +199,9 @@ export async function getPresignedUploadUrl(
    * type differs from a signed one (403, measured on staging). Every caller
    * already sends the type it asked for, so nothing honest changes.
    *
-   * The size is bound only when the client declares it (`opts.size`): the
-   * signature then carries `content-length`. A client that does not declare
-   * one (builds before this) still gets an unbound URL; what is attached is
+   * The size is bound when the caller passes `opts.size`: the signature then
+   * carries `content-length`. Both presign routes always do (SCRUM-1242); the
+   * sponsored grant binds a checksum instead, and what is attached is
    * measured by `sealUpload` either way.
    */
   const uploadUrl = await getSignedUrl(client, command, {
@@ -350,9 +350,10 @@ function isNotFound(error: unknown): boolean {
 /**
  * Delete a file from Tigris
  */
-export async function deleteFile(key: string): Promise<void> {
+export async function deleteFile(key: string, onlyBucket?: string): Promise<void> {
   const client = getS3Client()
-  for (const Bucket of bucketsHolding(key.split("/")[0] as UploadFolder)) {
+  // `onlyBucket`: a caller that judged the object in one bucket deletes it there and nowhere else.
+  for (const Bucket of onlyBucket ? [onlyBucket] : bucketsHolding(key.split("/")[0] as UploadFolder)) {
     // A deadline, like the prefix sweep's: erasure now deletes one sealed chat
     // copy at a time (SCRUM-448), and one hung call must not stall the purge.
     await client.send(new DeleteObjectCommand({ Bucket, Key: key }), {
@@ -408,13 +409,14 @@ export async function deletePrefix(prefix: string, keep: ReadonlySet<string> = n
   return deleted
 }
 
-/** One page of the public bucket under a prefix: keys and when each was last written (SCRUM-730). */
+/** One page of a bucket (the public one unless named) under a prefix: keys and when each was last written (SCRUM-730). */
 export async function listPublicObjects(
   prefix: string,
-  continuationToken?: string
+  continuationToken?: string,
+  bucket: string = TIGRIS_BUCKET
 ): Promise<{ objects: { key: string; lastModified: Date }[]; next: string | undefined }> {
   const page = await getS3Client().send(
-    new ListObjectsV2Command({ Bucket: TIGRIS_BUCKET, Prefix: prefix, ContinuationToken: continuationToken }),
+    new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken }),
     { abortSignal: AbortSignal.timeout(DELETE_CALL_TIMEOUT_MS) }
   )
   const objects = (page.Contents ?? []).flatMap((o) => (o.Key && o.LastModified ? [{ key: o.Key, lastModified: o.LastModified }] : []))
@@ -618,6 +620,32 @@ const SEALED_CHAT_KEY = /^chat\/sealed\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export function sealedChatKey(url: string): string | null {
   const key = ourObjectKey(url)
   return key !== null && SEALED_CHAT_KEY.test(key) ? key : null
+}
+
+/**
+ * The object a chat image URL stored on `ownerId`'s row names, if it is theirs
+ * to have deleted: a sealed copy (SCRUM-448), or anything under their own
+ * `chat/<id>/` (raw uploads and copies sealed before SCRUM-448). Null for any
+ * other URL. The one reader of a stored chat media URL: erasure
+ * (`lib/retained-media.ts`) and the room purge (`lib/lobby-retention.ts`).
+ */
+export function chatMediaKey(url: string, ownerId: string): string | null {
+  return sealedChatKey(url) ?? ownedObjectKey(url, ownerId, "chat")
+}
+
+export type ChatMediaRefusal = "other host" | "our bucket, not as we write it" | "traversal" | "empty" | "not the author’s prefix" | "another prefix"
+
+/** Why `chatMediaKey` named nothing, for a log line that must not carry the URL. A label only: the decision is `chatMediaKey`'s. */
+export function chatMediaRefusal(url: string, ownerId: string): ChatMediaRefusal {
+  const key = ourObjectKey(url)
+  if (key === null) {
+    if (/(^|\/)(\.|%2e){2}(\/|%2f|$)/i.test(url.split(/[?#]/)[0])) return "traversal"
+    // http, a port, credentials, an upper-case host, a bad escape: possibly an object of ours, left in place.
+    return URL.canParse(url) && ALLOWED_PHOTO_HOSTS.has(new URL(url).hostname) ? "our bucket, not as we write it" : "other host"
+  }
+  if (key === `chat/${ownerId}/` || key === `chat/${ownerId}`) return "empty"
+  if (key.startsWith(SEALED_CHAT_PREFIX)) return "our bucket, not as we write it"
+  return key.startsWith("chat/") ? "not the author’s prefix" : "another prefix"
 }
 
 /**

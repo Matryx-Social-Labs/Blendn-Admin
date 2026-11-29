@@ -70,7 +70,7 @@ describe("the gauges are for the monitor: a bearer token, never a refusal", () =
   const TOKEN = "t".repeat(40)
   const withAuth = (value?: string) =>
     new Request("http://localhost/api/health", value ? { headers: { authorization: value } } : undefined)
-  const gauges = ["eventLoopDelayMs", "pool", "sockets"]
+  const gauges = ["eventLoopDelayMs", "pool", "sockets", "loops"]
 
   it("production with no token configured: plain payload, 200, no gauges (fail closed)", async () => {
     process.env.RAILWAY_ENVIRONMENT_NAME = "production"
@@ -93,6 +93,29 @@ describe("the gauges are for the monitor: a bearer token, never a refusal", () =
       for (const key of gauges) expect(body).not.toHaveProperty(key)
     }
   })
+})
+
+/*
+ * SCRUM-1228: a loop quiet for three of its intervals is named in the gauges, and only there. A stale loop never turns
+ * the status: Railway's healthcheck would restart a process whose fix is a redeploy, and the 200 is what it reads.
+ */
+it("names the stale loops in the gauges, and the status and the 200 stay unchanged", async () => {
+  globalThis.__blendnHeartbeats = {
+    loops: new Map([
+      ["presence", { at: Date.now() - 16 * 60_000, intervalMs: 5 * 60_000 }],
+      ["sentiment", { at: Date.now(), intervalMs: 60_000 }],
+    ]),
+    reported: new Map(),
+  }
+  try {
+    const res = await health()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.status).toBe("ok")
+    expect(body.loops).toEqual({ stale: ["presence"] })
+  } finally {
+    globalThis.__blendnHeartbeats = undefined
+  }
 })
 
 it("says null, not zero, for a pool not built yet or a process without Socket.io", async () => {
@@ -136,6 +159,42 @@ it("the event-loop delay is the last full minute, and a read never resets it (th
   } finally {
     jest.useRealTimers()
   }
+})
+
+/*
+ * SCRUM-1218: `version` says which commit is live, so the promotion check can compare it with the branch head. Railway
+ * sets RAILWAY_GIT_COMMIT_SHA on a GitHub-triggered deploy; anywhere else it is the package version, as before.
+ */
+describe("version is the deployed commit", () => {
+  const saved = { sha: process.env.RAILWAY_GIT_COMMIT_SHA, pkg: process.env.npm_package_version }
+  const restore = (key: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  afterEach(() => {
+    restore("RAILWAY_GIT_COMMIT_SHA", saved.sha)
+    restore("npm_package_version", saved.pkg)
+  })
+
+  it("is the first 7 characters of RAILWAY_GIT_COMMIT_SHA", async () => {
+    process.env.RAILWAY_GIT_COMMIT_SHA = "abcdef1234567890abcdef1234567890abcdef12" // Railway sets all 40
+    expect((await (await health()).json()).version).toBe("abcdef1")
+  })
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+  ])("falls back to the package version when RAILWAY_GIT_COMMIT_SHA is %s", async (_case, sha) => {
+    restore("RAILWAY_GIT_COMMIT_SHA", sha)
+    process.env.npm_package_version = "9.8.7"
+    expect((await (await health()).json()).version).toBe("9.8.7")
+  })
+
+  it("is 0.1.0 when neither is set, never missing from the body", async () => {
+    delete process.env.RAILWAY_GIT_COMMIT_SHA
+    delete process.env.npm_package_version
+    expect((await (await health()).json()).version).toBe("0.1.0")
+  })
 })
 
 it.each([

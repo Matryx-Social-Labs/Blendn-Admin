@@ -1,6 +1,5 @@
-import { notStrangersTo } from "@/lib/room-people"
-import { hereCountFor } from "@/lib/attendee-counts"
-import { blockCounterparties } from "@/lib/conversations"
+import { hiddenInRooms } from "@/lib/room-people"
+import { hereNowFor, type HereNow } from "@/lib/attendee-counts"
 import { db } from "@/lib/db"
 import { expandInterests, interestParents } from "@/lib/matches"
 
@@ -50,8 +49,7 @@ export function tasteMatchBucket(count: number): TasteMatchBucket | null {
   return TASTE_MATCH_BUCKET_FLOORS.reduce<TasteMatchBucket | null>((bucket, floor) => (count >= floor ? floor : bucket), null)
 }
 
-export interface RoomPreview {
-  hereCount: number
+export interface RoomPreview extends HereNow {
   /** A bucket's floor or `null`, never the count — see `TASTE_MATCH_BUCKET_FLOORS`. */
   tasteMatchCount: TasteMatchBucket | null
 }
@@ -60,13 +58,14 @@ export interface RoomPreview {
  * What the Room looks like from the door: how many are here, and how many of
  * them share at least one interest with you.
  *
- * `hereCount` is `hereCountFor` — the same number as the socket's
- * `hereCount`, so the preview never disagrees with the Room it opens.
+ * `hereCount` and `hereConfirmed` are `hereNowFor` — the same numbers as the
+ * socket's, so the preview never disagrees with the Room it opens.
  *
  * `tasteMatchCount` is a bucket of the people **inside now** and visible to you, with
  * the roster's exclusions (`GET /events/:id/checkins`), because it is a
- * statement about that roster: not you, nobody in a block relationship with
- * you either way, nobody with "show online status" off (in the room, counted in
+ * statement about that roster: not you, nobody it hides (`hiddenInRooms`: a block
+ * either way, a closed pair, anybody you reported, a friend),
+ * nobody with "show online status" off (in the room, counted in
  * `hereCount`, never singled out), and no suspended account. "Share" is the
  * match deck's rule — parent-expanded, via `expandInterests` — so this number
  * and the deck agree about who has something in common.
@@ -79,13 +78,12 @@ export interface RoomPreview {
  * be fewer.
  */
 export async function roomPreview(eventId: string, viewerId: string): Promise<RoomPreview> {
-  const hereCount = await hereCountFor(eventId)
-  if (hereCount < MIN_ROOM_FOR_TASTE_COUNT) return { hereCount, tasteMatchCount: null }
+  const here = await hereNowFor(eventId)
+  if (here.hereCount < MIN_ROOM_FOR_TASTE_COUNT) return { ...here, tasteMatchCount: null }
 
-  const [hidden, friends, viewerInterests, inside] = await Promise.all([
-    blockCounterparties(viewerId),
-    // Friends are never strangers (lib/room-people.ts): not in the count either.
-    notStrangersTo(viewerId),
+  const [hiddenSet, viewerInterests, inside] = await Promise.all([
+    // The roster's list (`hiddenInRooms`): blocks, closed pairs, the reported, friends.
+    hiddenInRooms(viewerId),
     db.user_interests.findMany({ where: { user_id: viewerId }, select: { category_id: true } }),
     db.event_check_ins.findMany({
       where: {
@@ -105,14 +103,13 @@ export async function roomPreview(eventId: string, viewerId: string): Promise<Ro
   ])
 
   // One person per id: a multi-day event can hold more than one live row.
-  const hiddenSet = new Set([...hidden, ...friends])
   const people = new Map<string, string[]>()
   for (const row of inside) {
     if (hiddenSet.has(row.user_id)) continue
     people.set(row.user_id, row.user.user_interests.map((i) => i.category_id))
   }
   // No interests of your own means nothing can be shared: no sharers, so no figure.
-  if (viewerInterests.length === 0) return { hereCount, tasteMatchCount: null }
+  if (viewerInterests.length === 0) return { ...here, tasteMatchCount: null }
 
   const parentOf = await interestParents()
   const mine = new Set(expandInterests(viewerInterests.map((i) => i.category_id), parentOf))
@@ -120,5 +117,5 @@ export async function roomPreview(eventId: string, viewerId: string): Promise<Ro
   for (const ids of people.values()) {
     if (expandInterests(ids, parentOf).some((id) => mine.has(id))) tasteMatchCount += 1
   }
-  return { hereCount, tasteMatchCount: tasteMatchBucket(tasteMatchCount) }
+  return { ...here, tasteMatchCount: tasteMatchBucket(tasteMatchCount) }
 }

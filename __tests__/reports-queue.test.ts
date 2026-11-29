@@ -19,6 +19,7 @@ const tx = {
 }
 
 const mockDb = {
+  $queryRaw: jest.fn((): Promise<Record<string, unknown>[]> => mockSessionRows(mockDb.user.findUnique())),
   // requireAdmin reads the role from the database (lib/current-user.ts): here, the session's own.
   user: { findUnique: jest.fn(async () => ({ role: (await mockAuth()).user.role, suspended_at: null, deletedAt: null, password_changed_at: null, sessions_revoked_at: null })) },
   user_reports: { findMany: jest.fn(), findUnique: jest.fn(), groupBy: jest.fn() },
@@ -48,6 +49,7 @@ const evictUserSockets = jest.fn()
 jest.mock("@/lib/socket-server", () => ({ emitChatMessageHidden, evictUserSockets }))
 
 import { getReportQueue, resolveReport } from "@/app/dashboard/moderation/reports/actions"
+import { mockSessionRows } from "./support/session-account"
 
 const T0 = new Date("2026-08-10T12:00:00.000Z")
 
@@ -77,7 +79,7 @@ describe("getReportQueue", () => {
     expect(mockDb.user_reports.findMany).not.toHaveBeenCalled()
   })
 
-  it("returns both kinds in one queue, oldest first", async () => {
+  it("returns both kinds in one queue, oldest first inside a severity", async () => {
     mockDb.user_reports.findMany.mockResolvedValue([
       {
         id: "ur1",
@@ -93,7 +95,8 @@ describe("getReportQueue", () => {
       {
         id: "mr1",
         created_at: new Date(T0.getTime() - 10 * 60 * 60 * 1000),
-        reason: "abuse",
+        // The same severity as ur1's harassment: across severities, S1 leads.
+        reason: "hate_speech",
         description: "said something vile",
         message_id: "m1",
         message_type: "group",
@@ -398,12 +401,29 @@ describe("resolveReport", () => {
     expect(mockDb.$transaction).not.toHaveBeenCalled()
   })
 
+  // What the suspended person is told is the report's reason as a fixed category (SCRUM-1174).
+  it.each([
+    ["user", "harassment", "harassment"],
+    ["message", "spam", "spam"],
+    ["user", "he was rude to me at the bar", "guidelines"],
+  ] as const)("a %s report for %j suspends with the category %j", async (kind, reason, category) => {
+    if (kind === "user") mockDb.user_reports.findUnique.mockResolvedValue({ ...pendingUserReport, reason })
+    else {
+      mockDb.message_reports.findUnique.mockResolvedValue({ ...pendingGroupReport, reason })
+      mockDb.chat_messages.findUnique.mockResolvedValue({ user_id: "u9", chat_group_id: "g1" })
+    }
+    await resolveReport(kind, kind === "user" ? "ur1" : "mr1", "suspend")
+    expect(tx.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "u9" }, data: expect.objectContaining({ suspension_reason: category }) })
+    )
+  })
+
   it("reinstating clears the suspension", async () => {
     mockDb.user_reports.findUnique.mockResolvedValue(pendingUserReport)
     await resolveReport("user", "ur1", "reinstate")
     expect(tx.user.update).toHaveBeenCalledWith({
       where: { id: "u9" },
-      data: { suspended_at: null, suspended_by: null },
+      data: { suspended_at: null, suspended_by: null, suspension_reason: null },
     })
   })
 
@@ -419,7 +439,7 @@ describe("resolveReport", () => {
     await resolveReport("user", "ur1", "reinstate")
     expect(tx.user.update).toHaveBeenCalledWith({
       where: { id: "u9" },
-      data: { suspended_at: null, suspended_by: null },
+      data: { suspended_at: null, suspended_by: null, suspension_reason: null },
     })
     // The report's own verdict stands; only the suspension is lifted.
     expect(tx.user_reports.updateMany).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { BadgeSchema, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema } from "./common"
+import { BadgeSchema, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema, RoomPersonFactsFields, StoredLocationSchema } from "./common"
 import { EventTicketingSchema } from "./tickets"
 
 /** Likes and waves name somebody only by this event's handle (SCRUM-371). */
@@ -81,6 +81,10 @@ export const CheckinRequestSchema = z
     longitude: z.number().min(-180).max(180),
     deviceInfo: DeviceInfoSchema.extend({
       gpsAccuracy: z.number().optional(),
+      mocked: z
+        .boolean()
+        .optional()
+        .describe("The OS says the fix is simulated (iOS `isMocked`, Android `isFromMockProvider`). With `doorCode`, refused as `DOOR_CODE_FAR`."),
     }).optional(),
     withCrewId: z
       .string()
@@ -93,6 +97,20 @@ export const CheckinRequestSchema = z
       ),
   })
   .openapi("CheckinRequest")
+
+/** The event door's body: the shared check-in body plus the host's door code (gate 13). Go Live takes no code. */
+export const EventCheckinRequestSchema = CheckinRequestSchema.extend({
+  doorCode: z
+    .string()
+    .min(1)
+    .max(12)
+    .optional()
+    .describe(
+      "The host's door code (gate 13), typed by a guest GPS could not place: six characters, lower case, spaces and dashes accepted, " +
+        "8/B, 5/S and 2/Z read as one. Needs `deviceInfo.gpsAccuracy` (at most 1000 m) and a fix within 1 km of the fence; replaces the fence " +
+        "and its 150 m ceiling. Never returned by any endpoint: only the host's dashboard shows it."
+    ),
+}).openapi("EventCheckinRequest")
 
 export const RatingRequestSchema = z
   .object({
@@ -116,19 +134,13 @@ export const RsvpRequestSchema = z
 export const AnnounceRequestSchema = z
   .object({
     content: z.string().max(1000),
-    /**
-     * Which of the three non-user message kinds this is.
-     *
-     * The route has always read `kind` and gated it through `canBroadcast`
-     * (`announce/route.ts`), and the spec documented only `content` — so a
-     * generated client could send an announcement and nothing else, and had no
-     * way to discover that `sponsored` and `system` existed or that they are
-     * gated differently.
-     *
-     * Defaults to `announcement`, matching the route's own fallback for an
-     * unrecognised value.
-     */
-    kind: z.enum(["announcement", "sponsored", "system"]).default("announcement"),
+    kind: z
+      .enum(["announcement", "system"])
+      .default("announcement")
+      .describe(
+        "`announcement` (the organising org, `canEdit`) or `system` (an app_admin); any other value is a 400. `sponsored` is refused: 400 " +
+          "`Sponsored content goes out through a campaign`, nothing written. Sponsored content reaches a room only through a campaign."
+      ),
   })
   .openapi("AnnounceRequest")
 
@@ -254,6 +266,7 @@ export const RowCategorySchema = z.object({
 const EventStatsSchema = z.object({
   checkInCount: z.number().openapi({ description: "People who checked in, including those who have since left (came, not here now)." }),
   hereCount: z.number().openapi({ description: "People checked in right now: not checked out, guests only, the Room's count. Use this for \"here now\"." }),
+  hereConfirmed: z.number().int().openapi({ description: "Of `hereCount`, how many were seen (a ping) or checked in within the last 30 minutes; never more than `hereCount`, same people (attendees, not suspended). Pings stop when the app is in the background, so the rest are probably still here, not gone (SCRUM-1232)." }),
   favoriteCount: z.number(),
   ratingCount: z.number(),
   rsvpCount: z.number().openapi({ description: "RSVPs with status `going`." }),
@@ -409,6 +422,10 @@ export const EventDetailSchema = z
       description:
         "Radius in metres around latitude/longitude that contains the whole check-in area (outline or circle) plus its buffer. Derived from the event's geofence, which is a copy of its venue's taken when the event was saved. The server judges check-in against the real area; this circle only contains it.",
     }),
+    doorCode: z.object({ available: z.boolean() }).openapi({
+      description:
+        "Whether the host's door code is live now (gate 13): the door is open (doors, start − 90 min, to the end), the event is published and the code is not paused. The app offers \"Enter door code\" on its own weak-fix tray when true. Never the code: only the host's dashboard shows it.",
+    }),
     isFeatured: z.boolean(),
     promoted: z.boolean().openapi({
       description:
@@ -513,7 +530,7 @@ export const EventListResponseSchema = z
     events: z.array(
       z.unknown().openapi({
         description:
-          "Transformed event objects. Each carries `visibility` (`public`, `unlisted` or `private`; discovery lists only public, so a card there is always public) and `venue`: `{ id, name }` of the venue it is at — linked by a confirmed link, or with its own area at the venue (the takeover's test) — or null: a disputed link, an auto-link whose area is elsewhere, an archived or deleted venue, or none; then say the free-text `venueName`. While the event has its venue (from an hour before it starts until it ends), `GET /api/mobile/venues` leaves the venue out, so this card is where the place is named. Counts: `checkInCount` (came: everybody who checked in, left or not; `currentCapacity` is the same number), `hereCount` (here now: checked in and not checked out, guests only — the Room's count; use this for 'here now'), `favoriteCount`, `ratingCount`, and `goingCount` — RSVPs with status `going` only (not `waitlisted`, `maybe` or `not_going`), the same number as the detail's `stats.rsvpCount`. `featured`: `{ kind: \"editorial\" | \"promoted\", rank: number, by: string | null }` or null. `kind` `editorial` is Blendn's own pick (`by: \"blendn\"`, drawn without a label); `promoted` is a paid placement and must be labelled \"Promoted\" (nothing sells one yet, so none is returned; handle it anyway). `rank` is 1-based in the day's rotation among the featured events in this response (for `featured=true`, the whole section); it is not start-time order. `isFeatured` is the same fact as `featured !== null`, kept for older builds. Build a section with `featured=true`, not by filtering a page.",
+          "Transformed event objects. Each carries `visibility` (`public`, `unlisted` or `private`; discovery lists only public, so a card there is always public) and `venue`: `{ id, name }` of the venue it is at — linked by a confirmed link, or with its own area at the venue (the takeover's test) — or null: a disputed link, an auto-link whose area is elsewhere, an archived or deleted venue, or none; then say the free-text `venueName`. While the event has its venue (from an hour before it starts until it ends), `GET /api/mobile/venues` leaves the venue out, so this card is where the place is named. Counts: `checkInCount` (came: everybody who checked in, left or not; `currentCapacity` is the same number), `hereCount` (here now: checked in and not checked out, guests only — the Room's count; use this for 'here now'), `hereConfirmed` (of `hereCount`, seen or checked in within the last 30 minutes), `favoriteCount`, `ratingCount`, and `goingCount` — RSVPs with status `going` only (not `waitlisted`, `maybe` or `not_going`), the same number as the detail's `stats.rsvpCount`. `featured`: `{ kind: \"editorial\" | \"promoted\", rank: number, by: string | null }` or null. `kind` `editorial` is Blendn's own pick (`by: \"blendn\"`, drawn without a label); `promoted` is a paid placement and must be labelled \"Promoted\" (nothing sells one yet, so none is returned; handle it anyway). `rank` is 1-based in the day's rotation among the featured events in this response (for `featured=true`, the whole section); it is not start-time order. `isFeatured` is the same fact as `featured !== null`, kept for older builds. Build a section with `featured=true`, not by filtering a page.",
       })
     ),
     pagination: PaginationMetaSchema,
@@ -712,8 +729,9 @@ export const MatchListResponseSchema = z
           .int()
           .nullable()
           .describe(
-            "Whole years, derived server-side from the birth date. Never a birth date. Already public via `publicProfileFields` on /profiles/{userId}, so this carries no new exposure — and unlike `workField` it is NOT suppressed in a small room, since withholding it would only make the roster disagree with the profile one tap away."
+            "Whole years, derived server-side from the birth date. Never a birth date. Only when `revealed`; null before a reveal (D-030), when `ageBand` and `tenure` say what the row may. The key stays for installed builds."
           ),
+        ...RoomPersonFactsFields,
         insideNow: z
           .boolean()
           .describe("Checked in now. Every `true` card sorts before every `false` one, whatever the score (SCRUM-1055)."),
@@ -784,6 +802,7 @@ export const RoomPreviewResponseSchema = z
   .object({
     /** Distinct people checked in right now — the socket's `hereCount`. */
     hereCount: z.number().int(),
+    hereConfirmed: z.number().int().describe("Of `hereCount`, how many were seen (a ping) or checked in within the last 30 minutes; never more than `hereCount`, same people (attendees, not suspended). Pings stop when the app is in the background, so the rest are probably still here, not gone (SCRUM-1232)."),
     /**
      * A bucket's floor, never the count: 3 (three to nine inside now share an
      * interest with you), 10 (ten or more), or null (fewer than three share, or
@@ -919,8 +938,9 @@ export const AttendeeListResponseSchema = z
          */
         name: z.string(),
         image: z.string().nullable().optional(),
-        age: z.number().nullable(),
-        location: z.string().nullable(),
+        age: z.number().nullable().describe("Only beside their name; null beside a pseudonym (D-030)."),
+        location: StoredLocationSchema.openapi({ description: "Only beside their name; null beside a pseudonym (D-030). Otherwise the city as stored: null while it is still coordinates, and a read never looks it up (SCRUM-1229)." }),
+        ...RoomPersonFactsFields,
         checkInTime: z.string().datetime(),
       })
     ),
@@ -942,6 +962,7 @@ export const InterestedUsersResponseSchema = z
 const schemas = {
   EventQuery: EventQuerySchema,
   CheckinRequest: CheckinRequestSchema,
+  EventCheckinRequest: EventCheckinRequestSchema,
   RatingRequest: RatingRequestSchema,
   RsvpRequest: RsvpRequestSchema,
   AnnounceRequest: AnnounceRequestSchema,

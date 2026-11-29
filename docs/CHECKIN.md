@@ -295,7 +295,7 @@ a mute and a ban a person pressed; a room you left yourself is re-entered.
 |---|---|
 | 429 | 20 a minute per person; also ceilings per address (300) and per venue (240) |
 | 404 | the venue is unknown, archived or deleted — or today's venue day was deleted (closed for the day) |
-| 403 `FORBIDDEN` / `AGE_RESTRICTED` | not onboarded; or no known adult age. A venue's room has no event to carry an age rule, so the account rule is its rule, and an unknown age is refused — an onboarded account with no age on file, or an under-18 from before the ruling, may not Go Live |
+| 403 `FORBIDDEN` / `AGE_RESTRICTED` | not onboarded; or no known adult age. A venue's room has no event to carry an age rule, so the account rule is its rule, and an unknown age is refused — an onboarded account with no age on file may not Go Live. An account known to be under 18 (SCRUM-1169) is `AGE_RESTRICTED` with `reasonCode` `AGE_RESTRICTED` here and on every door |
 | 409 `EVENT_LIVE_HERE` + `eventId` | a real event has the venue (below) — check in to it instead. Before the fence, so somebody at the door is sent to the event rather than told they are outside |
 | 400 `OUT_OF_RANGE` | a fix worse than 150 m, no area at this venue, or outside it: "You're not at ‹venue› yet." — **never the distance** (D-x6): a venue's area is drawn by nobody the caller knows, and the shortfall asked from a few places would draw it for them |
 | 403 `PLUS_REQUIRED` | `stay` where the venue's city is in `PLUS_GATING` and the person holds neither Plus nor a live Night Pass (`lib/plus.ts`, step 11). Last, so the paywall only stands where "stay" would have worked. Unset: launch season, "stay" is everyone's. A stay already running is no longer carried by pings once Plus lapses there, so it ends at most 20 minutes after the last ping that did (D-11) |
@@ -405,9 +405,11 @@ venue days never crowd real events out of the 200-room pass (F5):
 3. **The fence**, the same per-room pass and guard events get
    (`MAX_VENUE_DAYS_PER_SWEEP` = 200): an out-of-fence burst at a venue day
    still trips the guard.
-4. **Coordinates** where somebody went live are kept three days after the
-   window ended, then nulled on the check-in and its session
-   (`forgetGoLiveCoordinates`, 1,000 a pass).
+4. **Coordinates** of every check-in, door or Go Live, are kept three days
+   after the night (check-out, else the window's end, else the occurrence's
+   end), then nulled; `device_info` keeps only `KEPT_DEVICE_INFO_KEYS`
+   (`forgetCheckInPoints`, 1,000 a pass; D-029, `docs/RETENTION.md`). A
+   presence session stores no point.
 
 The presence ping also checks out a window that has ended, so a phone pinging
 past its expiry is told at once.

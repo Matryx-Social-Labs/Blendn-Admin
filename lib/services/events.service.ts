@@ -1,8 +1,8 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { phoneCheckInRadius } from "@/lib/geofence"
-import { distinctAttendeeCounts, hereCounts } from "@/lib/attendee-counts"
-import { resolveEventCity, geocodeBudget, type GeocodeBudget } from "@/lib/location"
+import { distinctAttendeeCounts, hereNow, type HereNow } from "@/lib/attendee-counts"
+import { storedCity } from "@/lib/location"
 import { haversineDistance } from "@/lib/geo"
 import { eventHostSelect, hostPayload } from "@/lib/event-host"
 import { appUrl } from "@/lib/email"
@@ -122,16 +122,6 @@ interface TransformContext {
   /** The day's rotation seed (`featuredSeed`); the rank of a featured event is its place in that order. */
   featuredSeed?: string
   /**
-   * How many reverse-geocodes this request may still make.
-   *
-   * Owned by `transformEvents`, not by the caller: a page of null-city rows used
-   * to fan out one Nominatim request per event, concurrently, on a user-facing
-   * read. City is resolved at write time now, so this only ever covers rows
-   * created before that -- and past the budget a card renders without a city
-   * rather than the page waiting on a public API.
-   */
-  geocodes?: GeocodeBudget
-  /**
    * `listCounts(events)`, already awaited by a caller that started it beside its
    * own reads (the list route's favourites and check-ins), so the counts do not
    * wait for them or they for the counts. Omitted: `transformEvents` asks.
@@ -148,7 +138,7 @@ async function transformEvent(
   event: EventListItem,
   ctx: TransformContext,
   attended: Map<string, number>,
-  here: Map<string, number>,
+  here: Map<string, HereNow>,
   tallies: EventTallies,
   featured: Featured | null,
   price: ListPrice
@@ -178,7 +168,7 @@ async function transformEvent(
      */
     venue: eventVenue(event),
     address: event.address,
-    city: await resolveEventCity(event.city, event.latitude, event.longitude, ctx.geocodes),
+    city: storedCity(event.city),
     state: event.state,
     country: event.country,
     latitude: event.latitude,
@@ -254,11 +244,13 @@ async function transformEvent(
     // Came: everybody who checked in, left or not. Never "here now".
     checkInCount: attended.get(event.id) ?? 0,
     /*
-     * Here now: the Room's number (`hereCountFor`) — checked in, not checked
+     * Here now: the Room's number (`hereNow`) — checked in, not checked
      * out, guests only. A live card's "14 here now" read `currentCapacity`,
      * which is the attended count above, so it kept two people who had left.
+     * `hereConfirmed`: of those, seen or checked in within 30 minutes.
      */
-    hereCount: here.get(event.id) ?? 0,
+    hereCount: here.get(event.id)?.hereCount ?? 0,
+    hereConfirmed: here.get(event.id)?.hereConfirmed ?? 0,
     favoriteCount: tallies.favorites.get(event.id) ?? 0,
     ratingCount: tallies.ratings.get(event.id) ?? 0,
     // The detail's `stats.rsvpCount`, the same number: RSVPs `going` only, never
@@ -305,7 +297,7 @@ export async function rsvpStatusesFor(userId: string, eventIds: readonly string[
 
 export interface ListCounts {
   attended: Map<string, number>
-  here: Map<string, number>
+  here: Map<string, HereNow>
   tallies: EventTallies
 }
 
@@ -326,7 +318,7 @@ export async function listCounts(events: readonly { id: string }[]): Promise<Lis
   const ids = events.map((e) => e.id)
   const [attended, here, tallies] = await Promise.all([
     distinctAttendeeCounts(ids),
-    hereCounts(ids),
+    hereNow(ids),
     eventTallies(ids),
   ])
   return { attended, here, tallies }
@@ -340,13 +332,11 @@ export async function transformEvents(
   ctx: TransformContext
 ) {
   const { attended, here, tallies } = ctx.counts ?? (await listCounts(events))
-  // One budget for the page, made here so it cannot be shared between requests.
-  const withBudget = { ...ctx, geocodes: ctx.geocodes ?? geocodeBudget() }
   const featured = featuredOf(events, ctx.featuredSeed ?? featuredSeed(undefined, new Date()))
   const prices = await listPrices(events)
   return Promise.all(
     events.map((event) =>
-      transformEvent(event, withBudget, attended, here, tallies, featured.get(event.id) ?? null, prices.get(event.id) ?? NO_PRICE)
+      transformEvent(event, ctx, attended, here, tallies, featured.get(event.id) ?? null, prices.get(event.id) ?? NO_PRICE)
     )
   )
 }

@@ -3,8 +3,9 @@
  * tested without rendering.
  */
 
-import type { FewCount, HeldTotal } from "./disclosure"
+import { midpoint, type CountRange, type FewCount, type HeldTotal } from "./disclosure"
 import { eventClock } from "./event-phase"
+import { CONFIRMED_WINDOW_MINUTES } from "./presence"
 
 const numberFormat = new Intl.NumberFormat("en-US")
 const compactFormat = new Intl.NumberFormat("en-US", {
@@ -28,26 +29,75 @@ export function formatNumber(value: number | null) {
   return value === null ? "—" : numberFormat.format(value)
 }
 
-/** A disclosed count as every surface prints it: a few is words, a held total its floor ("12+"), never the figure (`discloseGroup`). */
-export const countLabel = (c: FewCount | HeldTotal) => (c === "few" ? "a few" : typeof c === "number" ? formatNumber(c) : `${formatNumber(c.atLeast)}+`)
+/**
+ * A disclosed count as every surface prints it: a few is words, a held total its floor ("12+", `discloseGroup`), a band
+ * its two ends ("23–27", `discloseNegatives`), never the figure.
+ */
+export const countLabel = (c: FewCount | HeldTotal | CountRange) =>
+  c === "few" ? "a few" : typeof c === "number" ? formatNumber(c) : "atLeast" in c ? `${formatNumber(c.atLeast)}+` : `${formatNumber(c.min)}–${formatNumber(c.max)}`
 
 /** The width a few is drawn at in a split bar: a nominal step, not its count (the count is not sent). */
 const FEW_WIDTH = 2
 
 /**
- * Each part's share of a split bar, in percent, a few at `FEW_WIDTH`. Null
- * when no part is shown exactly: nominal widths side by side would draw a
- * split nobody measured.
+ * Each part's share of a split bar, in percent, a few at `FEW_WIDTH` and a band at its midpoint (D-012). Null when no
+ * part is shown exactly: nominal widths side by side would draw a split nobody measured.
  */
-export function splitShares(parts: readonly FewCount[]): number[] | null {
-  const widths = parts.map((p) => (p === "few" ? FEW_WIDTH : p))
-  if (!parts.some((p) => p !== "few" && p > 0)) return null
+export function splitShares(parts: readonly (FewCount | CountRange)[]): number[] | null {
+  const widths = parts.map((p) => (p === "few" ? FEW_WIDTH : midpoint(p)))
+  if (!widths.some((w, i) => parts[i] !== "few" && w > 0)) return null
   const sum = widths.reduce((a, b) => a + b, 0)
   return widths.map((w) => (w / sum) * 100)
 }
 
 export function formatCompact(value: number | null) {
   return value === null ? "—" : compactFormat.format(value)
+}
+
+/**
+ * A count that can grow, for the eye (owner 2026-11-05): exact to 999, then
+ * "1.2k", "12k", "1.2M", rounded down so it never says more than there is. The
+ * app's `compactCount` (lib/format.ts), the same rule. The caller says the full
+ * number to a screen reader.
+ */
+export function compactCount(n: number): string {
+  if (n < 1000) return String(n)
+  const [unit, size] = n < 1_000_000 ? (["k", 1000] as const) : (["M", 1_000_000] as const)
+  const whole = n / size
+  return `${whole < 10 ? Math.floor(whole * 10) / 10 : Math.floor(whole)}${unit}`
+}
+
+/**
+ * How many are in the room, as a host reads it (SCRUM-1328): who was seen, or
+ * checked in, within `CONFIRMED_WINDOW_MINUTES` to everyone checked in and not
+ * seen leaving. Pings are foreground only, so the high end alone is "arrived
+ * and not seen leaving"; the range says how much of it a phone confirmed. One
+ * number when both ends read alike. Capacity and every alert read the high end.
+ */
+export function hereRange(inside: number, unconfirmed: number): { label: string; spoken: string } {
+  const seen = inside - unconfirmed
+  const label = compactCount(seen) === compactCount(inside) ? compactCount(inside) : `${compactCount(seen)}–${compactCount(inside)}`
+  const people = inside === 1 ? "person" : "people"
+  const spoken = seen === inside ? `${formatNumber(inside)} ${people} here` : `${formatNumber(seen)} to ${formatNumber(inside)} ${people} here`
+  return { label, spoken }
+}
+
+/** The one sentence under the range: what its low end is. Nothing for an empty room. */
+export function hereSentence(inside: number, unconfirmed: number): string {
+  if (inside === 0) return ""
+  const seen = inside - unconfirmed
+  const window = `in the last ${CONFIRMED_WINDOW_MINUTES} minutes`
+  if (unconfirmed === 0) return `Everyone here was seen ${window}.`
+  const quiet = "as phones in pockets do."
+  if (seen === 0)
+    return inside === 1
+      ? `Nobody was seen ${window}; the one person here is still checked in, but their phone has gone quiet, ${quiet}`
+      : `Nobody was seen ${window}; all ${formatNumber(inside)} are still checked in, but their phones have gone quiet, ${quiet}`
+  const rest =
+    unconfirmed === 1
+      ? "the other one is still checked in, but their phone has gone quiet"
+      : `the other ${formatNumber(unconfirmed)} are still checked in, but their phones have gone quiet`
+  return `${formatNumber(seen)} ${seen === 1 ? "was" : "were"} seen ${window}; ${rest}, ${quiet}`
 }
 
 export function formatDay(iso: string) {
@@ -233,6 +283,11 @@ export function lobbyMoment(d: Date, timezone: string): string {
   const onTheHour = clock.format(d, { minute: "numeric" }) === "0"
   const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", ...(onTheHour ? {} : { minute: "2-digit" }), timeZone: clock.zone }).format(d)
   return `${day}, ${time}`
+}
+
+/** "10:41 PM" on the event's clock, no zone label: a time beside something that happened tonight (the Door's arrivals). */
+export function clockTime(d: Date, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: eventClock(timezone).zone }).format(d)
 }
 
 /** "just now", "25 min ago", "3 h ago", "3 d ago": how long since `iso`, as of `now` (passed, so a render stays pure). */

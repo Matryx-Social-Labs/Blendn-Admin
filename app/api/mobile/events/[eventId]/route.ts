@@ -4,7 +4,7 @@ import { logger } from "@/lib/logger"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { attendeeEventAccess, eventAccessResponse } from "@/lib/event-access"
-import { distinctAttendeeCounts, hereCountFor } from "@/lib/attendee-counts"
+import { distinctAttendeeCounts, hereNowFor } from "@/lib/attendee-counts"
 import { hostPayload } from "@/lib/event-host"
 import { eventTallies } from "@/lib/event-tallies"
 import { offersClaim } from "@/lib/curation"
@@ -23,10 +23,11 @@ import { leavesDraft, statusMoveRefusalFor } from "@/lib/event-status-move"
 import { reviewOrgRefusal } from "@/lib/review-demo-org"
 import { phoneCheckInRadius } from "@/lib/geofence"
 import { haversineDistance } from "@/lib/geo"
-import { resolveEventCity } from "@/lib/location"
+import { storedCity } from "@/lib/location"
 import { eventArea } from "@/lib/venue-visibility"
 import { getInsideCount } from "@/lib/occupancy"
 import { dayOccurrencesSelect, eventDays, eventSession } from "@/lib/occurrences"
+import { entryCodeAvailable } from "@/lib/entry-code"
 import { changeForResponse, EventStatusMovedError, updateEventTracked } from "@/lib/event-change"
 import {
   successResponse,
@@ -157,7 +158,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       },
     })
 
-    const [found, inside, attendedCounts, hereNow, tallies, userFavorite, userRating, userCheckIn, userRsvp, ticketing, myCrewPlans] =
+    const [found, inside, attendedCounts, here, tallies, userFavorite, userRating, userCheckIn, userRsvp, ticketing, myCrewPlans] =
       await Promise.all([
         eventRead,
         // Counted from check-in rows rather than a stored column. Just the
@@ -172,7 +173,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
          */
         distinctAttendeeCounts([eventId]),
         // Here now, the Room's number: `checkInCount` above keeps who has left.
-        hereCountFor(eventId),
+        hereNowFor(eventId),
         // Not `_count`: that aggregates each whole table per call. See `eventTallies`.
         eventTallies([eventId]),
         db.event_favorites.findUnique({
@@ -234,11 +235,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       )
     }
 
-    const resolvedCity = await resolveEventCity(
-      event.city,
-      event.latitude,
-      event.longitude
-    )
+    // The stored city, or none: a read never geocodes (SCRUM-1229).
+    const resolvedCity = storedCity(event.city)
 
     return successResponse({
       id: event.id,
@@ -292,6 +290,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       // Covers the whole area, outline or circle, from the pin (SCRUM-350) —
       // the app judges "near enough" and "has left" by this circle alone.
       checkInRadius: phoneCheckInRadius(event),
+      // Whether the host's door code is live now (gate 13): the app offers "Enter door code" on its own weak-fix tray. Never the code.
+      doorCode: { available: entryCodeAvailable(event, new Date()) },
       isFeatured: event.is_featured,
       isRecurring: event.is_recurring,
       externalLink: event.external_link,
@@ -351,10 +351,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
        * nothing took one off on a leave, a checkout or an expiry), so it is
        * not read anywhere.
        */
-      chatGroup: event.chat_group && { ...event.chat_group, member_count: hereNow },
+      chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount },
       stats: {
         checkInCount: attendedCounts.get(eventId) ?? 0,
-        hereCount: hereNow,
+        hereCount: here.hereCount,
+        // Of `hereCount`, seen or checked in within the last 30 minutes (SCRUM-1232).
+        hereConfirmed: here.hereConfirmed,
         favoriteCount: tallies.favorites.get(eventId) ?? 0,
         /*
          * No average. Anyone who can open the event could poll it as people

@@ -79,8 +79,8 @@ beforeAll(async () => {
 /** What the Feedback tab shows, less the quotes (they are words, and the words go). */
 const figures = async (view: "host" | "venue") => {
   const event = await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { id: true, title: true, end_time: true, timezone: true } })
-  const { counts, total, categories, topics, ratingCount, averageRating, messages } = await buildFeedbackDigest(event, view)
-  return { figures: { counts, total, categories, topics, ratingCount, averageRating }, quotes: messages.length }
+  const { counts, total, categories, raised, topics, ratingCount, averageRating, messages } = await buildFeedbackDigest(event, view)
+  return { figures: { counts, total, categories, raised, topics, ratingCount, averageRating }, quotes: messages.length }
 }
 
 describe("feedback through the 180-day purge", () => {
@@ -88,7 +88,10 @@ describe("feedback through the 180-day purge", () => {
 
   it("shows real figures before it: a disclosed category, a held-back one, and quotes", async () => {
     before = { host: await figures("host"), venue: await figures("venue") }
-    expect(before.host.figures.total).toBe(17)
+    // Exactly one category held (safety_conduct) beside entry_queue's 7: the negatives, and the total with them, are a band
+    // of five (SCRUM-1441, D-012). The rows survive the purge, so the test below holds the band too.
+    expect(before.host.figures.total).toEqual({ min: 17, max: 21 })
+    expect(before.host.figures.counts.negative).toEqual({ min: 8, max: 12 })
     expect(before.host.figures.topics).toEqual([{ topic: "music", people: 6 }])
     expect(before.venue.figures.topics).toEqual([])
     expect(before.host.figures.categories).toEqual(
@@ -101,7 +104,7 @@ describe("feedback through the 180-day purge", () => {
   })
 
   it("leaves every figure the host and the venue see exactly as it was", async () => {
-    await purgeClosedLobbies(new Date(), "delete")
+    await purgeClosedLobbies()
     expect(await db.chat_messages.count({ where: { chat_group_id: room } })).toBe(0)
     expect((await figures("host")).figures).toEqual(before.host.figures)
     expect((await figures("venue")).figures).toEqual(before.venue.figures)
@@ -127,7 +130,7 @@ describe("feedback through the 180-day purge", () => {
   })
 
   it("is the same on the next pass", async () => {
-    await purgeClosedLobbies(new Date(), "delete")
+    await purgeClosedLobbies()
     expect((await figures("host")).figures).toEqual(before.host.figures)
     expect(await db.event_feedback.count({ where: { event_id: eventId } })).toBe(17)
   })
@@ -157,9 +160,8 @@ describe("a dismissed report's excerpt and description", () => {
     const upheld = await report("resolved", 190)
     const pending = await report("pending", null)
 
-    const dryRun = await purgeClosedLobbies(new Date(), "log")
-    expect(dryRun.excerpts).toBeGreaterThanOrEqual(2)
-    await purgeClosedLobbies(new Date(), "delete")
+    const pass = await purgeClosedLobbies()
+    expect(pass.excerpts).toBeGreaterThanOrEqual(2)
     const kept = async (r: { id: string }) =>
       db.message_reports.findUniqueOrThrow({ where: { id: r.id }, select: { excerpt: true, description: true, reason: true, status: true } })
     expect(await kept(aged)).toMatchObject({ excerpt: null, description: null, reason: "spam", status: "reviewed" })

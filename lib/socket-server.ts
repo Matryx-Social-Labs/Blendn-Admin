@@ -6,14 +6,14 @@ import { db } from "./db"
 import { socketOriginAllowed } from "./socket-origin"
 import { startSponsoredScheduler } from "./sponsored-scheduler"
 import { displayNameInConversation, firstName, isPseudonymous } from "./conversation-identity"
-import { notStrangersTo, notStrangersToMany } from "./room-people"
+import { viewersHiddenFromMany } from "./room-people"
 import { idInConversation } from "./conversation-handle"
-import { blockCounterpartiesMany, keptApartIn } from "./conversations"
+import { keptApartIn } from "./conversations"
 import { canJoinChat, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
 import { liveInVenueDay } from "./chat-window"
 import { authenticateDashboardSocket, eventOpsView, opsRoom, type OpsView } from "./socket-ops-auth"
-import { buildLiveSnapshot, type Held } from "./live-snapshot"
-import { hereCountCoalesced } from "./attendee-counts"
+import { readLiveSnapshot, type Held } from "./live-snapshot"
+import { hereNowCoalesced, type HereNow } from "./attendee-counts"
 import { roomHandle, type RoomScope } from "./room-handle"
 import { ownerAdmits, roomOwnerDenial, roomScope, withOwnerDoor } from "./room-kind"
 import { readableUrl } from "./tigris"
@@ -29,6 +29,7 @@ const SOCKET_REFUSAL_CODE = {
   deleted: "ACCOUNT_DELETED",
   suspended: "ACCOUNT_SUSPENDED",
   staff: "ACCOUNT_STAFF",
+  under_18: "AGE_RESTRICTED",
 } as const
 
 /*
@@ -112,11 +113,13 @@ export interface ServerToClientEvents {
     userId?: string
     checkInTime: string
     /**
-     * Distinct people inside right now (`hereCountFor`) — goes down on a
+     * Distinct people inside right now (`hereNowFor`) — goes down on a
      * checkout. Not `checkInCount`, which is "ever attended".
      * Absent only when the count query failed; keep the last one you had.
      */
     hereCount?: number
+    /** Of `hereCount`, seen or checked in within 30 minutes (SCRUM-1232). Absent with it. */
+    hereConfirmed?: number
   }) => void
   /** Who arrived, by pseudonym. Only to `event:room:{id}` — checked-in only. Never for an arriver the roster hides (`show_online` off). */
   "event:room:checkin": (data: {
@@ -129,6 +132,8 @@ export interface ServerToClientEvents {
     checkInTime: string
     /** As on `event:checkin`. */
     hereCount?: number
+    /** As on `event:checkin`. */
+    hereConfirmed?: number
   }) => void
   "event:checkout": (data: {
     eventId: string
@@ -137,6 +142,8 @@ export interface ServerToClientEvents {
     checkOutTime: string
     /** As on `event:checkin`. */
     hereCount?: number
+    /** As on `event:checkin`. */
+    hereConfirmed?: number
   }) => void
   /**
    * Your board post was taken down by a moderator or the automatic check (SV9).
@@ -372,7 +379,7 @@ export function startOpsBroadcast(eventId: string): void {
    * schedule the next pass from the end of the current one, and both carry a
    * comment saying a slow pass must not overlap the next.
    *
-   * It matters more here than there. `buildLiveSnapshot` issues **eight** round
+   * It matters more here than there. `readLiveSnapshot` issues **eight** round
    * trips per pass -- two sequential (the event, then its occurrence) and six
    * held concurrently -- every five seconds per watched event.
    *
@@ -410,8 +417,8 @@ export function startOpsBroadcast(eventId: string): void {
         return
       }
       // "Meeting tonight" is the host's alone: a room only a venue watches never reads it.
-      const snapshot = await buildLiveSnapshot(eventId, held, { social: rooms.some((r) => r.view === "host") })
-      if (snapshot) for (const { view, room } of rooms) io.to(room).emit("ops:snapshot", asSeenBy(view, snapshot))
+      const read = await readLiveSnapshot(eventId, held, { social: rooms.some((r) => r.view === "host") })
+      if (read) for (const { view, room } of rooms) io.to(room).emit("ops:snapshot", asSeenBy(view, read))
     } catch (error) {
       // A failed pass must not kill the loop or the process — the next one may
       // well succeed, and a dead loop is a silently frozen screen.
@@ -430,8 +437,8 @@ export function startOpsBroadcast(eventId: string): void {
 }
 
 /** The snapshot a watcher of this view is sent. */
-function asSeenBy(view: OpsView, snapshot: LiveSnapshot): LiveSnapshot | VenueLiveSnapshot {
-  return view === "host" ? snapshot : forVenue(snapshot)
+function asSeenBy(view: OpsView, { snapshot, negatives }: { snapshot: LiveSnapshot; negatives: number }): LiveSnapshot | VenueLiveSnapshot {
+  return view === "host" ? snapshot : forVenue(snapshot, negatives)
 }
 
 export function stopOpsBroadcast(eventId: string): void {
@@ -573,12 +580,12 @@ export async function joinEventOps(socket: AuthenticatedSocket, rawEventId: stri
   // One snapshot now, so the screen is populated on open rather than blank
   // until the first tick -- read through the loop's hold, so a crowd of
   // dashboards opening at once costs one read of "Meeting tonight", not one each.
-  const snapshot = await buildLiveSnapshot(eventId, opsTimers.get(eventId)?.held, { social: view === "host" }).catch((error: unknown) => {
+  const read = await readLiveSnapshot(eventId, opsTimers.get(eventId)?.held, { social: view === "host" }).catch((error: unknown) => {
     // The 5 s tick sends the next one; this says why the screen waited for it.
     logger.warn("Initial ops snapshot failed", { eventId, error: error instanceof Error ? error.message : String(error) })
     return null
   })
-  if (snapshot) socket.emit("ops:snapshot", asSeenBy(view, snapshot))
+  if (read) socket.emit("ops:snapshot", asSeenBy(view, read))
 }
 
 async function readTypingMembership(userId: string, chatGroupId: string) {
@@ -1086,7 +1093,7 @@ export function initSocketServer(httpServer: HttpServer): Server {
          */
         const account = await db.user.findUnique({
           where: { id: decoded.userId },
-          select: { deletedAt: true, suspended_at: true, role: true, mobile_sessions_revoked_at: true },
+          select: { deletedAt: true, suspended_at: true, role: true, mobile_sessions_revoked_at: true, profile: { select: { under_18_since: true } } },
         })
         const blocked = accountBlockReason(account)
         if (blocked) {
@@ -1464,14 +1471,14 @@ async function toChatRoom<E extends keyof ServerToClientEvents>(
  * Never throws and never rejects. An emitter is called after the write has
  * committed; a failed count must not become a 500 on a check-in that
  * happened, nor an unhandled rejection that takes the process down. If the
- * count fails the event still goes out, WITHOUT `hereCount` — the fact that
+ * count fails the event still goes out, WITHOUT `hereCount` and `hereConfirmed` — the fact that
  * somebody arrived or left matters more than the number, and a client that
  * keeps its last number is right, where one handed a made-up 0 is not.
  */
-function sendWithHereCount(eventId: string, send: (hereCount: number | undefined) => void | Promise<void>): Promise<void> {
-  return hereCountCoalesced(eventId)
+function sendWithHereCount(eventId: string, send: (here: HereNow | undefined) => void | Promise<void>): Promise<void> {
+  return hereNowCoalesced(eventId)
     .catch((error: unknown) => {
-      logger.warn("hereCount lookup failed; emitting without it", {
+      logger.warn("hereCount lookup failed; emitting without hereCount and hereConfirmed", {
         eventId,
         error: error instanceof Error ? error.message : String(error),
       })
@@ -1484,6 +1491,22 @@ function sendWithHereCount(eventId: string, send: (hereCount: number | undefined
         error: error instanceof Error ? error.message : String(error),
       })
     })
+}
+
+/**
+ * `viewersHiddenFromMany`, or null when it could not be read. The caller then
+ * names the person to nobody but themself: a bare count fails closed, where a
+ * dropped emit would leave every roster a row out and an empty set would name
+ * them to the people who must not see them.
+ */
+function hiddenFromOrNull(userIds: readonly string[], eventId: string): Promise<Map<string, Set<string>> | null> {
+  return viewersHiddenFromMany(userIds).catch((error: unknown) => {
+    logger.warn("Who the room hides could not be read: sending the bare count", {
+      eventId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  })
 }
 
 /**
@@ -1500,8 +1523,6 @@ export function emitEventCheckIn(
    * pseudonym to everybody.
    */
   identity?: { name: string | null; image: string | null },
-  /** The arriver's block counterparties: kept off the roster, as off the push (SCRUM-338). */
-  excludeUserIds: readonly string[] = [],
   /**
    * False when the REST roster leaves them out ("Show online status" off):
    * then no `event:room:checkin` at all, to anybody — only `event:checkin`,
@@ -1515,23 +1536,26 @@ export function emitEventCheckIn(
   const checkInTime = new Date().toISOString()
 
   /*
-   * Friends of the arriver hear NOTHING of them as a stranger (the owner's rule,
-   * 2026-10-22): no `event:room:checkin` (they are in the exclusion with the
-   * blocks), and on the counter room's `event:checkin` a copy without the handle
-   * — a friend knows which pseudonym is theirs, so the handle beside a chat line
-   * timed to this arrival would name it. The count still moves. An opted-in
-   * friend gets `room:friends` instead (Friends here), by real id.
+   * Whoever's roster leaves the arriver out (`viewersHiddenFromMany`: a block
+   * either way, a closed pair, whoever reported them, a friend — SCRUM-338,
+   * SCRUM-1386) hears NOTHING of them as a stranger: no `event:room:checkin`, and
+   * on the counter room's `event:checkin` a copy without the handle — a friend
+   * (the owner's rule, 2026-10-22) knows which pseudonym is theirs, so the handle
+   * beside a chat line timed to this arrival would name it. The count still
+   * moves. An opted-in friend gets `room:friends` instead (Friends here), by real id.
    *
    * The counter room's copy names the arriver (their handle) ONLY to the arriver
    * themself and to a viewer whose roster would show this arrival: the arriver is
-   * listed (show-online on), and the viewer is neither their friend nor in a block
-   * with them. For everybody else the copy is the bare count, byte for byte: a
+   * listed (show-online on), and the viewer's roster does not hide them. For
+   * everybody else the copy is the bare count, byte for byte: a
    * handle on the copy of an arriver the roster hides would name that hidden person
    * to the whole room, and a friend's copy lacking it while a show-online-off
    * stranger's has it would tell a friend which of the two arrivals was a friend.
    */
-  return notStrangersTo(userId).then((friends) => sendWithHereCount(eventId, (hereCount) => {
-    const shown = (viewer: string) => viewer === userId || (listed && !friends.has(viewer) && !excludeUserIds.includes(viewer))
+  return hiddenFromOrNull([userId], eventId).then((byUser) => sendWithHereCount(eventId, (here) => {
+    // Unread (`null`): fail closed — the count still moves, with no handle and no room copy to anybody else.
+    const hiddenFrom = byUser?.get(userId) ?? new Set<string>()
+    const shown = (viewer: string) => viewer === userId || (listed && byUser !== null && !hiddenFrom.has(viewer))
     /*
      * Two rooms, because two audiences want different things.
      *
@@ -1553,7 +1577,7 @@ export function emitEventCheckIn(
         eventId,
         ...(shown(viewer) ? { userId: idFor(userId) } : {}),
         checkInTime,
-        hereCount,
+        ...here,
       })),
       /*
        * Per recipient, like the roster this arrival lands on: the real name
@@ -1564,8 +1588,9 @@ export function emitEventCheckIn(
        * their name on the next refresh.
        */
       listed &&
+      byUser !== null &&
       emitAsSeenBy(
-        io.in(`event:room:${eventId}`).except([...excludeUserIds, ...friends].map((id) => `user:${id}`)),
+        io.in(`event:room:${eventId}`).except([...hiddenFrom].map((id) => `user:${id}`)),
         eventId,
         "event:room:checkin",
         (idFor, recognises) => {
@@ -1577,7 +1602,7 @@ export function emitEventCheckIn(
             revealed: !!named,
             ...(named && identity?.image ? { userImage: identity.image } : {}),
             checkInTime,
-            hereCount,
+            ...here,
           }
         },
         undefined,
@@ -1602,8 +1627,8 @@ const CHECKOUT_EMIT_YIELD_EVERY = 100
  * with the handle only to the leaver and to a viewer whose roster showed them
  * (D23, H1). What is shared is the READING, not the telling -- the client
  * removes one roster row per `event:checkout`, so each leaver still gets their
- * own. Five reads for the whole room (friends, ended friendships, blocks,
- * show-online, the headcount) and one `fetchSockets`, where one at a time
+ * own. Seven reads for the whole room (friends, ended friendships, blocks,
+ * closed pairs, reports, show-online, the headcount) and one `fetchSockets`, where one at a time
  * was thirteen statements and a fetch per person, on the Socket.io thread,
  * when an event ended with thousands inside. `hereCount` is the room's count
  * once all of them are out, the same number for each.
@@ -1614,27 +1639,27 @@ export function emitEventCheckOuts(eventId: string, userIds: readonly string[]):
 
   const checkOutTime = new Date().toISOString()
   void Promise.all([
-    notStrangersToMany(userIds),
-    blockCounterpartiesMany(userIds),
+    // Whose roster leaves each leaver out: the arrival's rule (`viewersHiddenFromMany`).
+    hiddenFromOrNull(userIds, eventId),
     db.profiles.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, show_online: true } }),
   ])
-    .then(([friendsOf, blockedOf, profiles]) => {
+    .then(([hiddenFromOf, profiles]) => {
       const hidden = new Set(profiles.filter((p) => p.show_online === false).map((p) => p.id))
       // One audience for all of them: the sockets do not change between two leavers of one pass.
       const sockets = io.in(`event:${eventId}`).fetchSockets()
       const audience = { fetchSockets: () => sockets }
-      return sendWithHereCount(eventId, async (hereCount) => {
+      return sendWithHereCount(eventId, async (here) => {
         let told = 0
         for (const userId of userIds) {
-          const friends = friendsOf.get(userId) ?? new Set<string>()
-          const blocked = blockedOf.get(userId) ?? []
-          const shown = (viewer: string) => viewer === userId || (!hidden.has(userId) && !friends.has(viewer) && !blocked.includes(viewer))
+          // Unread (`null`): fail closed, as the arrival — a bare count, so no roster keeps a ghost row.
+          const hiddenFrom = hiddenFromOf?.get(userId) ?? new Set<string>()
+          const shown = (viewer: string) => viewer === userId || (hiddenFromOf !== null && !hidden.has(userId) && !hiddenFrom.has(viewer))
           // One leaver's failure never stops the rest of the room's copies (a ghost on every roster).
           await emitAsSeenBy(audience, eventId, "event:checkout", (idFor, _recognises, viewer) => ({
             eventId,
             ...(shown(viewer) ? { userId: idFor(userId) } : {}),
             checkOutTime,
-            hereCount,
+            ...here,
           })).catch((error: unknown) =>
             logger.warn("Checkout emit failed for one leaver", { eventId, error: error instanceof Error ? error.message : String(error) })
           )

@@ -1,7 +1,3 @@
-jest.mock("@/lib/location", () => ({
-  normalizeLocationToCity: jest.fn(async (l: string | null) => l),
-}))
-
 import { profileForSelfResponse, selfProfileEnvelope } from "@/lib/self-profile"
 
 /*
@@ -37,6 +33,10 @@ describe("profileForSelfResponse", () => {
   it("removes the birth date", () => {
     const shaped = profileForSelfResponse(row)
     expect(shaped).not.toHaveProperty("date_of_birth")
+  })
+
+  it("removes the under-18 stamp: the refusals carry what the person reads (SCRUM-1169)", () => {
+    expect(profileForSelfResponse({ ...row, under_18_since: new Date() })).not.toHaveProperty("under_18_since")
   })
 
   it("keeps everything else, because this is the owner's own profile", () => {

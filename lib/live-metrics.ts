@@ -8,7 +8,7 @@
  * server-only.
  */
 
-import { liveCountBucket, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type LiveCountBucket } from "./disclosure"
+import { countText, liveCountBucket, midpoint, plus, raisedCategories, type CountRange, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type LiveCountBucket } from "./disclosure"
 
 export type { FewCount, HeldTotal }
 
@@ -27,14 +27,15 @@ export interface LiveFigures {
   checkedInTotal: number
   checkedOutTotal: number
   /**
-   * Of those inside, how many have not reported a position recently.
+   * Of those inside, how many have not reported a position within
+   * `CONFIRMED_WINDOW_MINUTES` (30): the host's counterpart of the phone's `hereConfirmed`, on presence sessions, staff included.
    *
    * Not subtracted from `inside`: silence is not evidence of leaving, because
    * the client polls in the foreground only and a pocketed phone goes quiet
-   * within minutes. This is what lets the screen say which part of the figure
-   * is inferred rather than observed.
+   * within minutes. The host reads `inside − unconfirmed` to `inside` as a
+   * range (`hereRange`, SCRUM-1328); capacity and every alert read `inside`.
    */
-  staleInside: number
+  unconfirmed: number
   capacity: number | null
   /**
    * Guests as a percent of capacity, or null when no capacity is set.
@@ -53,7 +54,8 @@ export interface LiveFigures {
   messagesPerMinute: number
   activeChatters30m: number
   openFlags: number
-  sentiment: { positive: number; neutral: number; negative: number }
+  /** Exact, but the negatives a band beside one held-back category (`discloseNegatives`, D-012): never exact anywhere. */
+  sentiment: { positive: number; neutral: number; negative: number | CountRange }
   /** Negative + safety messages by category, last 30 minutes. */
   categories: Array<{ category: string; count: number }>
 }
@@ -136,8 +138,8 @@ export interface VenueLiveSnapshot {
   staffInside: LiveCountBucket
   checkedInTotal: LiveCountBucket
   checkedOutTotal: LiveCountBucket
-  staleInside: LiveCountBucket
-  /** `occupancyMostlyInferred`, on the exact figures. */
+  unconfirmed: LiveCountBucket
+  /** `occupancyMostlyInferred`, on the exact figures. Sent, read by nothing since SCRUM-1328. */
   mostlyInferred: boolean
   capacity: number | null
   overCapacity: boolean
@@ -146,7 +148,11 @@ export interface VenueLiveSnapshot {
   activeChatters30m: LiveCountBucket
   openFlags: number
   sentiment: { positive: LiveCountBucket; neutral: LiveCountBucket; negative: LiveCountBucket }
-  categories: Array<{ category: string; count: LiveCountBucket }>
+  /**
+   * The complaint categories of the last 30 minutes, named without a count (`raisedCategories`, SCRUM-1500): a bucket
+   * beside the negatives' narrowed a held one at its edges (negative 7, crowding "5-9": entry_queue 1 or 2).
+   */
+  raised: string[]
   alerts: LiveAlert[]
 }
 
@@ -192,23 +198,20 @@ export const MOSTLY_INFERRED_SHARE = 0.5
  *
  * Nobody is removed from the room for going quiet — the client polls in the
  * foreground only, so a pocketed phone stops reporting within minutes and
- * timing that out would empty a full room. The cost of that choice is that the
- * figure can drift upward if the sweeper stalls, and the price of keeping
- * people in the room is saying plainly when the number is inference.
+ * timing that out would empty a full room.
  *
- * `OccupancyHero` already renders this: a "count unreliable" badge, a `~`
- * prefix, "in the room, roughly", and the over-capacity flag suppressed —
- * because flagging a breach off numbers we have just said we do not trust is
- * how a false evacuation starts. It had no caller until now. The prop was
- * added for the mass-checkout guard, which #278 deleted; the affordance
- * outlived its cause and this is the cause it was actually needed for.
+ * It used to grey the hero ("~", "roughly", "count unreliable") and hide its
+ * over-capacity pill. The host's hero now shows the range itself (SCRUM-1328),
+ * and capacity reads the high end always, so nothing renders this any more.
+ * ponytail: it only fills `VenueLiveSnapshot.mostlyInferred`, kept because the
+ * venue's payload shape may not change in that task; delete both together.
  */
 export function occupancyMostlyInferred(snapshot: {
   inside: number
-  staleInside: number
+  unconfirmed: number
 }): boolean {
   if (snapshot.inside <= 0) return false
-  return snapshot.staleInside / snapshot.inside > MOSTLY_INFERRED_SHARE
+  return snapshot.unconfirmed / snapshot.inside > MOSTLY_INFERRED_SHARE
 }
 
 export function deriveAlerts(
@@ -285,15 +288,15 @@ export function deriveAlerts(
     }
   }
 
-  const classified =
-    snapshot.sentiment.positive + snapshot.sentiment.neutral + snapshot.sentiment.negative
-  // A threshold on a handful of messages is noise, not a mood.
-  if (classified >= 10 && snapshot.sentiment.negative / classified >= 0.4) {
+  // Decided and told on the disclosed figures (D-012): a band's midpoint, as the bar draws it, so the alert firing or
+  // its words never narrow a held-back count the screen does not.
+  const { positive, neutral, negative } = snapshot.sentiment
+  if (moodSliding(positive, neutral, midpoint(negative))) {
     alerts.push({
       kind: "mood_sliding",
       severity: "warning",
       title: "Mood sliding",
-      body: `${snapshot.sentiment.negative} of ${classified} classified messages in the last 30 minutes are negative.`,
+      body: `${countText(negative)} of ${countText(plus(negative, positive + neutral))} classified messages in the last 30 minutes are negative.`,
     })
   }
 
@@ -372,13 +375,34 @@ export function alertsForVenue<T extends { kind: string; body: string }>(alerts:
   })
 }
 
+/** The mood alert's rule. A threshold on a handful of messages is noise, not a mood. */
+function moodSliding(positive: number, neutral: number, negative: number): boolean {
+  const classified = positive + neutral + negative
+  return classified >= 10 && negative / classified >= 0.4
+}
+
+/**
+ * The host's alerts with the mood alert decided again on the window's exact negatives, for a venue: decided on the
+ * band's middle, whether it fired moved with where the held count sat in the band, and beside the exact negatives the
+ * venue reads that narrowed it (SCRUM-1500). The venue's body names no figure (`FOR_THE_VENUE`).
+ */
+function withVenueMood(s: LiveSnapshot, negatives: number): LiveAlert[] {
+  const rest = s.alerts.filter((a) => a.kind !== "mood_sliding")
+  if (!moodSliding(s.sentiment.positive, s.sentiment.neutral, negatives)) return rest
+  return [...rest, { kind: "mood_sliding", severity: "warning", title: "Mood sliding", body: "" }]
+}
+
 /**
  * The host's snapshot as a venue may see it.
  *
  * Field by field rather than a spread, so a figure added to `LiveFigures` later
  * reaches a venue only when somebody writes it in here.
  */
-export function forVenue(s: LiveSnapshot): VenueLiveSnapshot {
+export function forVenue(
+  s: LiveSnapshot,
+  /** The window's exact negatives (`readLiveSnapshot`), never the host's band: see `negatives` there. */
+  negatives: number
+): VenueLiveSnapshot {
   return {
     view: "venue",
     eventId: s.eventId,
@@ -388,7 +412,7 @@ export function forVenue(s: LiveSnapshot): VenueLiveSnapshot {
     staffInside: liveCountBucket(s.staffInside),
     checkedInTotal: liveCountBucket(s.checkedInTotal),
     checkedOutTotal: liveCountBucket(s.checkedOutTotal),
-    staleInside: liveCountBucket(s.staleInside),
+    unconfirmed: liveCountBucket(s.unconfirmed),
     mostlyInferred: occupancyMostlyInferred(s),
     capacity: s.capacity,
     overCapacity: s.overCapacity,
@@ -399,9 +423,9 @@ export function forVenue(s: LiveSnapshot): VenueLiveSnapshot {
     sentiment: {
       positive: liveCountBucket(s.sentiment.positive),
       neutral: liveCountBucket(s.sentiment.neutral),
-      negative: liveCountBucket(s.sentiment.negative),
+      negative: liveCountBucket(negatives),
     },
-    categories: s.categories.map((c) => ({ category: c.category, count: liveCountBucket(c.count ?? 0) })),
-    alerts: alertsForVenue(s.alerts),
+    raised: raisedCategories(s.categories, negatives),
+    alerts: alertsForVenue(withVenueMood(s, negatives)),
   }
 }

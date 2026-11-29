@@ -1,7 +1,7 @@
 import { answersFor, operatesEvent, type PersonAnswers, type RoomLens, type WorkIntent } from "@/lib/tonight"
-import { ConversationClosedError, closedPairKeys, openConversation } from "@/lib/conversations"
+import { ConversationClosedError, openConversation } from "@/lib/conversations"
 import { lockPair, pairIsLinked } from "@/lib/friends"
-import { notStrangersTo } from "@/lib/room-people"
+import { hiddenInRooms } from "@/lib/room-people"
 import { exposuresFor, recordImpressions } from "./exposure"
 import { db } from "@/lib/db"
 import { inRoomWhere } from "@/lib/event-kind"
@@ -19,6 +19,7 @@ import { roomHandle } from "@/lib/room-handle"
 import { waveStandings } from "@/lib/waves"
 import { notHostBannedFrom } from "@/lib/room-kind"
 import { visibleInRoom } from "@/lib/identity"
+import { roomPersonFacts, type RoomPersonFacts } from "@/lib/room-person-facts"
 import { IPL_PARENT_SLUG } from "@/lib/about-you"
 import {
   badgesFor,
@@ -72,15 +73,15 @@ export interface MatchCard {
    */
   sharedWorkField: boolean
   /**
-   * Whole years, derived. Never a birth date.
-   *
-   * Already public: `publicProfileFields` on `/profiles/[userId]` returns it to
-   * any authenticated caller, outside the identity gate. The roster simply did
-   * not carry it, so a card could not say what the profile one tap away said
-   * anyway -- and on a roster where most people share no interests, one more
-   * true fact is the difference between a card you can act on and a name.
+   * Whole years, derived. Never a birth date. Only for somebody the room names
+   * to you (`revealed`); null before a reveal (D-030, SCRUM-1384), when the
+   * card carries `ageBand` instead. The key stays for installed builds.
    */
   age: number | null
+  /** The wide band 3+ people at this event share, or null (`roomPersonFacts`). Null to a host. */
+  ageBand: RoomPersonFacts["ageBand"]
+  /** "new" / "regular": came back for 2+ events (`roomPersonFacts`). Null to a host, who sees totals only. */
+  tenure: RoomPersonFacts["tenure"]
   insideNow: boolean
   /** Whether *you* have liked them. Never whether they have liked you. Kept for installed builds (SCRUM-1042). */
   youLiked: boolean
@@ -235,7 +236,7 @@ export async function matchesForEvent(
   // Staff are working, not mingling: no deck of their own room either (SCRUM-891, owner row A-6). The latest row decides.
   if (!viewerCheckIn || viewerCheckIn.kind === "staff") return null
 
-  const [viewerProfile, viewerInterests, checkIns, prefs, blocks, closedPairs, friends, likes, reported] =
+  const [viewerProfile, viewerInterests, checkIns, prefs, hidden, likes] =
     await Promise.all([
     db.profiles.findUnique({
       where: { id: viewerId },
@@ -306,46 +307,20 @@ export async function matchesForEvent(
       where: { event_id: eventId },
       select: { user_id: true, intent: true },
     }),
-    db.blocked_users.findMany({
-      where: { OR: [{ blocker_id: viewerId }, { blocked_id: viewerId }] },
-      select: { blocker_id: true, blocked_id: true },
-    }),
-    // Leaving is permanent: an unmatched pair never appears to each other
-    // again. Same `hidden` set as blocks below -- one exclusion, two reasons.
-    closedPairKeys(viewerId),
-    // Friends are not strangers (the owner's rule, 2026-10-22): they leave the
-    // deck whatever their switch (`notStrangersTo`).
-    notStrangersTo(viewerId).then((set) => [...set]),
+    /*
+     * Who this viewer never sees in a room: blocks either way, a closed
+     * conversation (leaving is permanent), every friend whatever their switch
+     * (the owner's rule, 2026-10-22), and whoever they reported (SCRUM-229). The
+     * one list every room people-list asks (`hiddenInRooms`), so the roster and
+     * this deck never differ by a person (SCRUM-1386).
+     */
+    hiddenInRooms(viewerId),
     db.event_likes.findMany({
       where: { event_id: eventId, liker_id: viewerId },
       select: { liked_id: true },
     }),
-    // Whoever the viewer reported stays off their own deck and grid, for good
-    // (SCRUM-229 ruling): a block on the reporter's side, without blocking.
-    // `user_reports` has no event column, so it holds in every room.
-    db.user_reports.findMany({
-      where: { reporter_id: viewerId },
-      select: { reported_id: true },
-      distinct: ["reported_id"],
-    }),
   ])
 
-  /*
-   * EVERY friend leaves the deck, whatever their switch (the owner's rule,
-   * 2026-10-22: two friends never meet as strangers). This used to remove only
-   * the friends you could recognise and keep the rest as pseudonymous cards, on
-   * the argument that "on the roster, not in the deck" would name the one handle
-   * that is your friend. That argument is gone with the roster: a friend leaves
-   * the roster the same way (`notStrangersTo`), and a friend who allows it is in
-   * "Friends here" instead, by real id. The deck now answers, for a friend, what
-   * it answers for someone with "Show online status" off: absent.
-   */
-  const hidden = new Set([
-    ...blocks.map((b) => (b.blocker_id === viewerId ? b.blocked_id : b.blocker_id)),
-    ...closedPairs,
-    ...friends,
-    ...reported.map((r) => r.reported_id),
-  ])
   const liked = new Set(likes.map((l) => l.liked_id))
 
   const prefsOf = new Map(prefs.map((p) => [p.user_id, p]))
@@ -600,7 +575,7 @@ export async function matchesForEvent(
   const pageIds = page.map((m) => m.userId)
   // A host is never a reader of the room's words, nor of who arrived when (`operatesEvent`).
   const operating = operatesEvent(viewerId, eventId)
-  const [recognised, pseudonyms, answers, operates, standings] = await Promise.all([
+  const [recognised, pseudonyms, answers, operates, standings, facts] = await Promise.all([
     visibleInRoom(viewerId, eventId, pageIds),
     pageIds.length
       ? db.chat_group_members.findMany({
@@ -615,6 +590,8 @@ export async function matchesForEvent(
     operating,
     // The page's waves, both ways (SCRUM-1042): Wave / Wave back / ✓ Waved / Say hi on the card. Waves only, never a like.
     waveStandings(eventId, viewerId, pageIds),
+    // What a row says before a reveal (D-030): the band and the chip, for the page only.
+    roomPersonFacts(viewerId, eventId, pageIds),
   ])
   const pseudonymOf = new Map(pseudonyms.map((p) => [p.user_id, p.anonymous_name || "Attendee"]))
   const onPage = new Set(pageIds)
@@ -695,7 +672,8 @@ export async function matchesForEvent(
       // decides whether the field shows at all (`personCard`, step 10 review M3).
       workField: card.showWorkField ? workFieldLabel(m.workField) : null,
       sharedWorkField: card.showWorkField && m.sharedWorkField,
-      age: m.age,
+      age: m.revealed ? m.age : null,
+      ...facts.get(m.userId)!,
       insideNow: m.insideNow,
       // Already floored by `rankMatches` — this only carries it to the card.
       sharedEvents: m.sharedEvents,
@@ -864,9 +842,9 @@ export async function openIfMutual(eventId: string, actorId: string, otherId: st
    * was not do the same work up to that point, so how long it takes says nothing
    * about whether the other person liked back.
    *
-   * A closed pair is linked too, which is the invariant the old closed-pair
-   * guard defended: `POST /matches/likes` refuses closed pairs before calling in,
-   * but this is the shared write path.
+   * A closed pair is linked too, and this is the ONLY thing that keeps an
+   * unmatch permanent: the like and wave routes answer a closed pair as a
+   * stranger (SCRUM-1476), store the gesture, and call in here.
    */
   try {
     const opened = await db.$transaction(async (tx) => {

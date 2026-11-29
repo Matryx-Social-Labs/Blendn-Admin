@@ -2,13 +2,14 @@
 
 import { Refusal } from "@/lib/refusal"
 import { revalidatePath } from "next/cache"
-import type { report_status } from "@prisma/client"
+import { Prisma, type report_status } from "@prisma/client"
 
 import { auditInTx } from "@/lib/audit-log"
 import { ALREADY_DECIDED, decisionFrom, refuseUnlessDecided } from "@/lib/decision"
 import { requireAdmin } from "@/lib/current-user"
 import { REGISTRATION_RETENTION_DAYS } from "@/lib/deleted-account-records"
 import { REPORT_HOLD_DAYS } from "@/lib/retained-media"
+import { REPORT_REASONS, reportReason, SEVERITY_RANK } from "@/lib/report-reasons"
 import { readableUrl } from "@/lib/tigris"
 
 const DAY_MS = 86_400_000
@@ -19,7 +20,7 @@ import { closePostRooms, closeRoomSockets } from "@/lib/room-close"
 import { closeCrewBlendsLocked, dissolveCrewLocked } from "@/lib/crews/sweep"
 import { blockAccountNow } from "@/lib/account-blocklist"
 import { notifyReportActioned } from "@/lib/push-notifications"
-import { applySuspension, liftSuspension } from "@/lib/suspension"
+import { applySuspension, liftSuspension, suspensionCategory } from "@/lib/suspension"
 import { clipCharacters } from "@/lib/utils"
 
 /**
@@ -41,6 +42,19 @@ import { clipCharacters } from "@/lib/utils"
 
 /** The queue is capped per table, and the cap is stated rather than silent. */
 const PAGE = 100
+
+/**
+ * One table's page of the queue: S1 first, oldest first inside each. Ordered in
+ * the query, so the cap leaves out the least severe rather than the newest.
+ */
+async function pageIds(table: "user_reports" | "message_reports" | "event_reports", status: report_status): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM ${Prisma.raw(table)} WHERE status = ${status}::report_status
+    ORDER BY ${SEVERITY_RANK}, created_at, id LIMIT ${PAGE}`
+  return rows.map((r) => r.id)
+}
+
+const severityOf = (row: { reason: string }) => REPORT_REASONS[reportReason(row.reason)].severity
 
 export interface ReportRow {
   id: string
@@ -129,14 +143,18 @@ export async function getReportQueue(status: report_status = "pending") {
 
   const now = Date.now()
 
+  // Most severe first; inside each, oldest first, like the flag queue:
+  // newest-first buries whoever has waited longest.
+  const [userPage, messagePage, eventPage] = await Promise.all([
+    pageIds("user_reports", status),
+    pageIds("message_reports", status),
+    pageIds("event_reports", status),
+  ])
+
   const [userReports, messageReports, eventReports, userCounts, messageCounts, eventCounts] =
     await Promise.all([
     db.user_reports.findMany({
-      where: { status },
-      // Oldest first, like the flag queue: the SLA is how long somebody has
-      // been waiting for an answer, so newest-first buries the worst cases.
-      orderBy: { created_at: "asc" },
-      take: PAGE,
+      where: { id: { in: userPage }, status },
       select: {
         id: true,
         created_at: true,
@@ -148,9 +166,7 @@ export async function getReportQueue(status: report_status = "pending") {
       },
     }),
     db.message_reports.findMany({
-      where: { status },
-      orderBy: { created_at: "asc" },
-      take: PAGE,
+      where: { id: { in: messagePage }, status },
       select: {
         id: true,
         created_at: true,
@@ -172,9 +188,7 @@ export async function getReportQueue(status: report_status = "pending") {
      * report nobody sees is the same defect one step later.
      */
     db.event_reports.findMany({
-      where: { status },
-      orderBy: { created_at: "asc" },
-      take: PAGE,
+      where: { id: { in: eventPage }, status },
       select: {
         id: true,
         created_at: true,
@@ -320,6 +334,7 @@ export async function getReportQueue(status: report_status = "pending") {
   const sameMessage = new Map(messageSubjects.map((g) => [g.message_id, g._count._all]))
   const sameEvent = new Map(eventSubjects.map((g) => [g.event_id, g._count._all]))
 
+  const filedAt = new Map([...userReports, ...messageReports, ...eventReports].map((r) => [r.id, r.created_at.getTime()]))
   const rows: ReportRow[] = [
     ...userReports.map(
       (r): ReportRow => ({
@@ -447,9 +462,9 @@ export async function getReportQueue(status: report_status = "pending") {
         subjectId: author?.id ?? null,
         subjectName: displayName(author),
         subjectSuspended: author?.suspended_at != null,
-        // A message deleted between the report and the review leaves the row
-        // saying so rather than showing an empty quote.
-        excerpt: clipCharacters(group?.content ?? priv?.message_text ?? "", 200) || null,
+        // The words as reported, kept once the message is gone; the live
+        // message if it predates the snapshot.
+        excerpt: clipCharacters(r.excerpt ?? group?.content ?? priv?.message_text ?? "", 200) || null,
         image: imageByReport.get(r.id) ?? null,
         messageType: r.message_type === "private" ? "private" : "group",
         boardKind: null,
@@ -498,14 +513,14 @@ export async function getReportQueue(status: report_status = "pending") {
         reviewedBy: r.reviewed_by,
       })
     ),
-  ].sort((a, b) => b.ageHours - a.ageHours || a.id.localeCompare(b.id))
+  ].sort((a, b) => severityOf(a).localeCompare(severityOf(b)) || filedAt.get(a.id)! - filedAt.get(b.id)! || a.id.localeCompare(b.id))
 
   const counts: Record<string, number> = {}
   for (const c of [...userCounts, ...messageCounts, ...eventCounts]) {
     counts[c.status] = (counts[c.status] ?? 0) + c._count._all
   }
 
-  return { rows, counts, truncated: userReports.length === PAGE || messageReports.length === PAGE }
+  return { rows, counts, truncated: [userPage, messagePage, eventPage].some((page) => page.length === PAGE) }
 }
 
 /**
@@ -542,7 +557,7 @@ export async function resolveReport(
     kind === "user"
       ? await db.user_reports.findUnique({
           where: { id: reportId },
-          select: { id: true, status: true, reported_id: true, reporter_id: true },
+          select: { id: true, status: true, reason: true, reported_id: true, reporter_id: true },
         })
       : kind === "event"
         ? await db.event_reports.findUnique({
@@ -551,7 +566,7 @@ export async function resolveReport(
           })
         : await db.message_reports.findUnique({
             where: { id: reportId },
-            select: { id: true, status: true, message_id: true, message_type: true, reporter_id: true },
+            select: { id: true, status: true, reason: true, message_id: true, message_type: true, reporter_id: true },
           })
 
   if (!report) throw new Refusal("Report not found")
@@ -618,6 +633,8 @@ export async function resolveReport(
   let tookPostDown = false
   // A dissolved crew's room and its Blends' rooms, or a hidden crew's Blends, for their sockets after the commit.
   let crewRoomIds: string[] = []
+  // A delisted event as it was reported, for the audit row: its organizer can still edit the text (SCRUM-1394).
+  let delisted: { eventId: string; title: string; description: string } | null = null
 
   await db.$transaction(async (tx) => {
     // A reinstate after the fact leaves the report's own verdict alone: the
@@ -645,10 +662,20 @@ export async function resolveReport(
      * the way this is: an admin who delists wrongly can put it back.
      */
     if (decision === "delist") {
-      await tx.events.update({
-        where: { id: (report as { event_id: string }).event_id },
+      const eventId = (report as { event_id: string }).event_id
+      const { title, description } = await tx.events.update({
+        where: { id: eventId },
         data: { visibility: "unlisted" },
+        select: { title: true, description: true },
       })
+      /*
+       * When and by whom, which is what stops its organizer putting it back
+       * (`updateEventTracked`). The first delisting stands: a second report's
+       * keeps it, and still snapshots the text in its own audit row. Raw,
+       * because `delisted_by` is @ignore'd: no Prisma read hands it to anybody.
+       */
+      await tx.$executeRaw`UPDATE events SET delisted_at = now(), delisted_by = ${admin.id} WHERE id = ${eventId}::uuid AND delisted_at IS NULL`
+      delisted = { eventId, title, description }
     }
 
     if (decision === "remove_message" && subject.boardPost) {
@@ -727,7 +754,8 @@ export async function resolveReport(
     }
 
     if (decision === "suspend" && subjectId) {
-      await applySuspension(tx, subjectId, admin.id)
+      // The report's reason as a fixed category: what the person is told (SCRUM-1174).
+      await applySuspension(tx, subjectId, admin.id, suspensionCategory((report as { reason: string }).reason))
     }
 
     if (decision === "reinstate" && subjectId) {
@@ -746,6 +774,7 @@ export async function resolveReport(
         ...(subject.boardPost && { boardPostId: (report as { message_id: string }).message_id }),
         ...(crewReport && { crewId: (report as { message_id: string }).message_id }),
         ...(removed !== null && { removed }),
+        ...delisted,
       },
     })
   })

@@ -6,7 +6,7 @@ import { Prisma } from "@prisma/client"
 // green and the container dies on boot with MODULE_NOT_FOUND. This module is
 // reachable from server.ts through the presence sweeper, so the rule applies.
 import { db } from "./db"
-import { OCCURRENCE_GRACE_MINUTES } from "./presence"
+import { CONFIRMED_WINDOW_MINUTES, OCCURRENCE_GRACE_MINUTES } from "./presence"
 
 /**
  * Presence, asked once.
@@ -33,18 +33,12 @@ import { OCCURRENCE_GRACE_MINUTES } from "./presence"
 /** How long silence is tolerated before somebody stops counting as present. */
 export const PRESENCE_CUTOFF_MINUTES = 10
 
-export const cutoffFrom = (now: Date = new Date()): Date =>
-  new Date(now.getTime() - PRESENCE_CUTOFF_MINUTES * 60_000)
-
 export interface ArrivalInput {
   eventId: string
   occurrenceId: string
   userId: string
   kind?: "attendee" | "staff"
   at?: Date
-  lat?: number | null
-  lng?: number | null
-  accuracy?: number | null
   source?: "os_geofence" | "polling"
 }
 
@@ -73,9 +67,6 @@ export async function openSession(input: ArrivalInput) {
       where: { id: existing.id },
       data: {
         last_seen_at: at,
-        ...(input.lat != null && { last_lat: input.lat }),
-        ...(input.lng != null && { last_lng: input.lng }),
-        ...(input.accuracy != null && { last_accuracy: input.accuracy }),
         updated_at: at,
       },
     })
@@ -89,9 +80,6 @@ export async function openSession(input: ArrivalInput) {
       kind: input.kind ?? "attendee",
       arrived_at: at,
       last_seen_at: at,
-      ...(input.lat != null && { last_lat: input.lat }),
-      ...(input.lng != null && { last_lng: input.lng }),
-      ...(input.accuracy != null && { last_accuracy: input.accuracy }),
       source: input.source ?? "polling",
     },
   })
@@ -234,18 +222,13 @@ export async function insideNow(
 export async function touchSession(
   occurrenceId: string,
   userId: string,
-  at: Date,
-  fix?: { lat: number; lng: number; accuracy: number | null }
+  at: Date
 ): Promise<void> {
   await db.presence_sessions.updateMany({
     where: { occurrence_id: occurrenceId, user_id: userId, departed_at: null },
-    data: {
-      last_seen_at: at,
-      updated_at: at,
-      ...(fix
-        ? { last_lat: fix.lat, last_lng: fix.lng, last_accuracy: fix.accuracy }
-        : {}),
-    },
+    // No point: nothing reads one (`last_lat`, `last_lng`, `last_accuracy` are
+    // left NULL and dropped later; SCRUM-1230).
+    data: { last_seen_at: at, updated_at: at },
   })
 }
 
@@ -346,13 +329,15 @@ export interface Headcount {
   /** Distinct staff inside right now. */
   insideStaff: number
   /**
-   * Of those inside, how many have not reported a position since the cutoff.
+   * Of those inside, how many have not reported a position within
+   * `CONFIRMED_WINDOW_MINUTES` (SCRUM-1232): the host's counterpart of the
+   * phone's `hereConfirmed`, on sessions rather than check-ins.
    *
    * Not subtracted from the counts above — they are still in the room until
    * something says otherwise. This is what lets a screen admit how much of its
    * own figure is inference rather than observation.
    */
-  stale: number
+  unconfirmed: number
   /** Distinct people who arrived at all, whether or not they are still here. */
   arrived: number
   /** Distinct people whose first arrival was inside the recent window. */
@@ -383,7 +368,7 @@ export async function headcount(
   opts: { now?: Date; recentMinutes?: number } = {}
 ): Promise<Headcount> {
   const now = opts.now ?? new Date()
-  const cutoff = cutoffFrom(now)
+  const cutoff = new Date(now.getTime() - CONFIRMED_WINDOW_MINUTES * 60_000)
   const since = new Date(now.getTime() - (opts.recentMinutes ?? 10) * 60_000)
 
   /*
@@ -423,7 +408,7 @@ export async function headcount(
    * readings spanning ten minutes, then an allowance), or the occurrence
    * closes. Never because a packet did not arrive.
    *
-   * `last_seen_at` keeps its job and loses its veto: `stale` counts people
+   * `last_seen_at` keeps its job and loses its veto: `unconfirmed` counts people
    * inside whose position is older than the cutoff, so a screen can say how
    * much of its own number is inference. That is the honest form of the
    * liveness concern — report the doubt, do not silently resolve it by
@@ -433,7 +418,7 @@ export async function headcount(
     {
       inside_guests: bigint
       inside_staff: bigint
-      stale: bigint
+      unconfirmed: bigint
       arrived: bigint
       arrived_recently: bigint
     }[]
@@ -448,7 +433,7 @@ export async function headcount(
       COUNT(DISTINCT user_id) FILTER (
         WHERE departed_at IS NULL
           AND (last_seen_at IS NULL OR last_seen_at <= ${cutoff})
-      ) AS stale,
+      ) AS unconfirmed,
       COUNT(DISTINCT user_id) AS arrived,
       COUNT(DISTINCT user_id) FILTER (WHERE arrived_at >= ${since}) AS arrived_recently
     FROM presence_sessions
@@ -458,7 +443,7 @@ export async function headcount(
   return {
     insideGuests: Number(row?.inside_guests ?? 0),
     insideStaff: Number(row?.inside_staff ?? 0),
-    stale: Number(row?.stale ?? 0),
+    unconfirmed: Number(row?.unconfirmed ?? 0),
     arrived: Number(row?.arrived ?? 0),
     arrivedRecently: Number(row?.arrived_recently ?? 0),
   }

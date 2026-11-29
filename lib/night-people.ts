@@ -2,15 +2,15 @@ import { Prisma } from "@prisma/client"
 
 import { ageFrom } from "@/lib/age"
 import { chatClosesAt, eventHidesRoom } from "@/lib/chat-window"
-import { blockCounterparties, closedPairKeys } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { visibleInRoom } from "@/lib/identity"
 import { tierBBudget } from "@/lib/matching"
 import { displayTraitsOf, expandInterests, interestParents, iplTeamIds, type TraitProfile } from "@/lib/matches"
 import { NO_TRAITS, personCard, traitHolders, viewerTierB } from "@/lib/overlaps"
+import { roomPersonFacts, type RoomPersonFacts } from "@/lib/room-person-facts"
 import { idForViewer, roomMemberFromRef } from "@/lib/room-handle"
 import { eventRoomBan } from "@/lib/room-kind"
-import { notStrangersTo } from "@/lib/room-people"
+import { hiddenInRooms } from "@/lib/room-people"
 import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
 
 /**
@@ -30,8 +30,9 @@ import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
  *   (`idForViewer`), never an account id; their name and photo only where the
  *   room already shows them (`visibleInRoom`, the roster's rule), otherwise the
  *   pseudonym from their membership row and no photo.
- * - **Never a block, either way** (`blockCounterparties`), and never a pair
- *   that closed a conversation: leaving is permanent (`closedPairKeys`).
+ * - **Never a block, either way, never a pair that closed a conversation**
+ *   (leaving is permanent), **never anybody the viewer reported**: the deck's
+ *   list (`hiddenInRooms`), so the two never differ by a person.
  * - **Never a friend** — not as a stranger card, and not named. The owner's
  *   ruling (2026-10-22): friends never appear to each other as stranger cards
  *   (no like, wave or match between friends). A friend who lets friends see
@@ -64,7 +65,10 @@ export interface NightPerson {
   displayName: string
   /** Only where the room names them; null beside a pseudonym. */
   photo: string | null
+  /** Only where the room names them; null beside a pseudonym (D-030), where `ageBand` and `tenure` say what it may. */
   age: number | null
+  ageBand: RoomPersonFacts["ageBand"]
+  tenure: RoomPersonFacts["tenure"]
   /** Still checked in. False is "Was here". */
   insideNow: boolean
   /** Whether *you* liked them here. Never whether they liked you. */
@@ -123,12 +127,12 @@ export async function nightPeople(
   if (ban) return { refused: "banned", banned_by: ban.banned_by }
 
   /*
-   * Friends: every one, whatever their room setting, and anyone whose
-   * friendship ended in the last 24 hours — plans/friends-in-room.md D1 and
-   * B4, through the one helper every people surface asks (`notStrangersTo`).
+   * The deck's list (`hiddenInRooms`): blocks, closed pairs, the people the
+   * viewer reported, and friends — every one, whatever their room setting, and
+   * anyone whose friendship ended in the last 24 hours (plans/friends-in-room.md
+   * D1 and B4).
    */
-  const [blocked, closed, friends] = await Promise.all([blockCounterparties(viewerId), closedPairKeys(viewerId), notStrangersTo(viewerId)])
-  const hidden = [...new Set([viewerId, ...blocked, ...closed, ...friends])]
+  const hidden = [viewerId, ...(await hiddenInRooms(viewerId))]
 
   /*
    * Who may be listed, as SQL: one predicate for the page and the total, so
@@ -209,7 +213,7 @@ async function cardsFor(
   if (page.length === 0) return []
   const ids = page.map((r) => r.user_id)
 
-  const [users, pseudonyms, visible, likes] = await Promise.all([
+  const [users, pseudonyms, visible, likes, facts] = await Promise.all([
     db.user.findMany({
       where: { id: { in: ids } },
       select: {
@@ -226,6 +230,8 @@ async function cardsFor(
     // The roster's rule: revealed here (friends never reach this page).
     visibleInRoom(viewerId, eventId, ids),
     db.event_likes.findMany({ where: { event_id: eventId, liker_id: viewerId, liked_id: { in: ids } }, select: { liked_id: true } }),
+    // What a row says before a reveal (D-030): the roster's band and chip, from the one helper.
+    roomPersonFacts(viewerId, eventId, ids),
   ])
   const userOf = new Map(users.map((u) => [u.id, u]))
   const pseudonymOf = new Map(pseudonyms.map((p) => [p.user_id, p.anonymous_name || "Attendee"]))
@@ -239,7 +245,8 @@ async function cardsFor(
       userId: idForViewer(viewerId, eventId, r.user_id),
       displayName: named ? u!.name! : pseudonymOf.get(r.user_id) ?? "Attendee",
       photo: named ? u?.profile?.photos?.[0] ?? null : null,
-      age: ageFrom(u?.profile),
+      age: named ? ageFrom(u?.profile) : null,
+      ...facts.get(r.user_id)!,
       insideNow: r.inside_now,
       youLiked: liked.has(r.user_id),
       overlap: overlapOf.get(r.user_id) ?? null,

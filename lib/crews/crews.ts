@@ -5,12 +5,13 @@ import type { Prisma, connection_intent } from "@prisma/client"
 import { NextResponse } from "next/server"
 import { z } from "zod"
 
-import { ageFrom, isAdult, mayParticipate } from "../age"
+import { ageFrom, isAdult, mayParticipate, participationSelect } from "../age"
 import { ErrorCode, errorResponse } from "../api-response"
 import { CREW } from "../constants"
 import { conversationPair } from "../conversations"
 import { db } from "../db"
 import { friendIdsOf } from "../friends"
+import { REACHABLE } from "../room-people"
 import { logger } from "../logger"
 import { findProfileContactInfo } from "../moderation/contact-info"
 import { foldForStorage, foldText, hasInvisibleChars } from "../moderation/fold"
@@ -382,17 +383,20 @@ async function textRefusal(userId: string, fields: CrewTexts): Promise<CrewRefus
 export async function mayJoinCrews(userId: string): Promise<boolean> {
   const profile = await db.profiles.findUnique({
     where: { id: userId },
-    select: { onboarded: true, age: true, date_of_birth: true, user: { select: { suspended_at: true, deletedAt: true } } },
+    select: { ...participationSelect, user: { select: { suspended_at: true, deletedAt: true } } },
   })
   if (!profile || profile.user.suspended_at || profile.user.deletedAt || !mayParticipate(profile)) return false
   const age = ageFrom(profile)
   return age !== null && isAdult(age)
 }
 
-/** The ids among `userIds` that are not friends of `inviterId` — must be none. */
+/** The ids among `userIds` that are not friends of `inviterId`, or cannot be reached (`REACHABLE`) — must be none. */
 async function strangersTo(inviterId: string, userIds: string[]): Promise<string[]> {
-  const friends = new Set(await friendIdsOf(inviterId))
-  return userIds.filter((id) => !friends.has(id))
+  const [friends, reachable] = await Promise.all([
+    friendIdsOf(inviterId).then((ids) => new Set(ids)),
+    db.user.findMany({ where: { id: { in: userIds }, ...REACHABLE }, select: { id: true } }).then((rows) => new Set(rows.map((r) => r.id))),
+  ])
+  return userIds.filter((id) => !friends.has(id) || !reachable.has(id))
 }
 
 /**

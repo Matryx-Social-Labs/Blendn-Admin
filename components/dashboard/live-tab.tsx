@@ -11,17 +11,12 @@ import {
   IconShieldExclamation,
 } from "@tabler/icons-react"
 
-import { ArrivalCurve, CategoryBars, type ArrivalPoint } from "@/components/dashboard/charts"
+import { ArrivalCurve, CategoryBars, RaisedList, type ArrivalPoint } from "@/components/dashboard/charts"
 import { Callout } from "@/components/dashboard/kit"
 import { OccupancyHero } from "@/components/dashboard/occupancy-hero"
 import { EmptyState, MetricTile } from "@/components/dashboard/primitives"
 import { Button } from "@/components/ui/button"
-import {
-  occupancyMostlyInferred,
-  type LiveAlert,
-  type LiveSnapshot,
-  type VenueLiveSnapshot,
-} from "@/lib/live-metrics"
+import type { LiveAlert, LiveSnapshot, VenueLiveSnapshot } from "@/lib/live-metrics"
 import type { IssueRow } from "@/lib/event-issues"
 import { earlierIssues } from "@/lib/issue-timestamp"
 import { IssueLog } from "@/components/dashboard/issue-log"
@@ -29,8 +24,8 @@ import { CrewsTonightPanel } from "@/components/dashboard/crews-tonight-panel"
 import { MeetingTonightPanel } from "@/components/dashboard/meeting-tonight-panel"
 import { TalkingAbout } from "@/components/dashboard/talking-about"
 import { useOpsSnapshot } from "@/lib/use-ops-snapshot"
-import { formatNumber, formatPct } from "@/lib/dashboard-format"
-import { liveCountLabel } from "@/lib/disclosure"
+import { countLabel, formatNumber, formatPct, hereSentence } from "@/lib/dashboard-format"
+import { liveCountLabel, midpoint, plus, type CountRange } from "@/lib/disclosure"
 import { cn } from "@/lib/utils"
 import { eventClock, livePhaseFor } from "@/lib/event-phase"
 
@@ -203,7 +198,6 @@ export function LiveTab({
         <div className="flex flex-col gap-4">
           <OccupancyHero
             occupancy={snapshot}
-            unreliable={snapshot.view === "host" ? occupancyMostlyInferred(snapshot) : snapshot.mostlyInferred}
             time={at}
             stale={stale}
             description={snapshot.view === "host" ? hostDescription(snapshot) : venueDescription(snapshot)}
@@ -318,27 +312,21 @@ export function LiveTab({
 }
 
 function hostDescription(s: LiveSnapshot): string {
-  return `${formatNumber(s.checkedInTotal)} checked in, ${formatNumber(s.checkedOutTotal)} left${
-    s.staleInside > 0
-      ? `. ${formatNumber(s.staleInside)} not seen in the last few minutes — phones sleep, so they are still counted`
-      : ""
-  }${
+  // What the range's low end is (SCRUM-1328), then who came and went.
+  const lowEnd = hereSentence(s.inside, s.unconfirmed)
+  return `${lowEnd ? `${lowEnd} ` : ""}${formatNumber(s.checkedInTotal)} checked in, ${formatNumber(s.checkedOutTotal)} left${
     s.medianRate10m > 0
       ? `. Arrival rate ${s.checkInRate10m}/10min — ×${(s.checkInRate10m / s.medianRate10m).toFixed(1)} tonight's median.`
       : "."
   }`
 }
 
+/** No low end and nothing about the unconfirmed: a bucket of them beside the room's narrows the seen figure (SCRUM-1328). */
 function venueDescription(s: VenueLiveSnapshot): string {
-  return `${liveCountLabel(s.checkedInTotal)} checked in, ${liveCountLabel(s.checkedOutTotal)} left${
-    // "Under 5" here could be nobody: said only when it is some.
-    s.staleInside !== "quiet"
-      ? `. ${liveCountLabel(s.staleInside)} not seen in the last few minutes — phones sleep, so they are still counted`
-      : ""
-  }. Shown as ranges, so one person arriving or leaving does not show.`
+  return `${liveCountLabel(s.checkedInTotal)} checked in, ${liveCountLabel(s.checkedOutTotal)} left. Shown as ranges, so one person arriving or leaving does not show.`
 }
 
-/** The mood and the complaints as ranges: bars would draw the counts back. */
+/** The mood as ranges and the complaints by name: bars would draw the counts back, and a count beside the negatives gives a held one back (SCRUM-1500). */
 function VenueMood({ snapshot }: { snapshot: VenueLiveSnapshot }) {
   const { positive, neutral, negative } = snapshot.sentiment
   return (
@@ -348,33 +336,31 @@ function VenueMood({ snapshot }: { snapshot: VenueLiveSnapshot }) {
         {liveCountLabel(positive)} positive · {liveCountLabel(neutral)} neutral · {liveCountLabel(negative)} negative
       </p>
       <h3 className="mt-2 text-sm font-bold">Complaints — last 30 min</h3>
-      {snapshot.categories.length === 0 ? (
-        <p className="text-[0.78rem] text-muted-foreground">Nothing negative classified yet in this window.</p>
+      {snapshot.raised.length === 0 ? (
+        // No reason either way: none raised, or none the venue may be named (`raisedCategories`). Not "nothing
+        // negative": the mood line above may say otherwise.
+        <p className="text-[0.78rem] text-muted-foreground">Read what is said in the Room chat you moderate.</p>
       ) : (
-        <ul className="flex flex-col gap-1 text-[0.78rem] text-muted-foreground">
-          {snapshot.categories.map((c) => (
-            <li key={c.category} className="flex justify-between gap-3">
-              <span>{c.category.replaceAll("_", " ")}</span>
-              <b className="font-bold tabular-nums text-foreground">{liveCountLabel(c.count)}</b>
-            </li>
-          ))}
-        </ul>
+        <RaisedList categories={snapshot.raised} />
       )}
     </div>
   )
 }
 
-function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number; neutral: number; negative: number } } }) {
-  const { positive, neutral, negative } = snapshot.sentiment
+/** The host's mood: exact, but a band of negatives beside one held-back category (D-012), drawn and judged at its midpoint. */
+function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number; neutral: number; negative: number | CountRange } } }) {
+  const { positive, neutral, negative: told } = snapshot.sentiment
+  const negative = midpoint(told)
   const total = positive + neutral + negative
   const pct = (n: number) => (total === 0 ? 0 : (n / total) * 100)
+  const totalLabel = countLabel(plus(told, positive + neutral))
 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-bold">Mood — last 30 min</h3>
         <span className="text-[0.75rem] text-faint-foreground">
-          {total} classified msg{total === 1 ? "" : "s"}
+          {totalLabel} classified msg{total === 1 ? "" : "s"}
         </span>
       </div>
       {total === 0 ? (
@@ -389,7 +375,7 @@ function SentimentBar({ snapshot }: { snapshot: { sentiment: { positive: number;
             <div className="bg-destructive" style={{ width: `${pct(negative)}%` }} />
           </div>
           <p className="text-[0.78rem] text-muted-foreground">
-            {positive} positive · {neutral} neutral · {negative} negative
+            {positive} positive · {neutral} neutral · <span className="whitespace-nowrap">{countLabel(told)} negative</span>
             {total >= 10 && negative / total >= 0.3 ? (
               <span className={cn(negative / total >= 0.4 && "text-destructive")}>
                 {" "}

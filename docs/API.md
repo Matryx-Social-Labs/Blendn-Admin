@@ -74,7 +74,8 @@ Returns **201**: `{ accessToken, refreshToken, user: { id, email, name, profile 
 and no account is written. Google and Apple create profiles without an age;
 those accounts cannot finish onboarding until a date of birth of 18+ is on file
 (see `PUT /profiles/:userId`). Accounts made before the ruling keep whatever age
-they have. Prefer
+they have; one known to be under 18 takes part nowhere (see *Taking part* under
+`PUT /profiles/:userId`). Prefer
 `dateOfBirth` on `PUT /profiles/:userId` over this `age` — see *The age is
 derived, never remembered* below for why the number alone is not enough.
 
@@ -86,6 +87,15 @@ case: `Priya@Example.com` is saved as `priya@example.com`, and `user.email` in
 the response is the lowercase form. A second signup in another case gets the
 same **409** as any taken address. `signin`, Google, Apple, the dashboard and
 password reset all lowercase what they are given too (SCRUM-328).
+
+**One inbox, one account, and a suspended person cannot sign up again**
+(SCRUM-1172). An address is compared as one inbox: lower case, without a
+`+tag`, and for Gmail without dots (`googlemail.com` is `gmail.com`), by the
+SQL function `identity_email`. One that any account already holds gets the
+same **409** `CONFLICT` "Email already registered" as the exact address, and no
+account is written, whoever holds it. Google and Apple, which prove the inbox,
+answer a new account for an inbox a suspended account holds with the suspended
+**403** below.
 
 **Password rules.** At least **12 characters**, and rejected if it is an obvious
 choice (`password1234` is twelve characters and fails) or built from the local
@@ -138,16 +148,26 @@ most one access-token lifetime (15 minutes) after deploy.
 ### A suspended account
 
 Every route that issues a token — `signin`, `google`, `apple`, `refresh` and
-`session` — returns **403** with a message naming the suspension and an address
-to appeal to. The client should show it rather than treating 403 as a generic
-failure: a silent refusal to sign in is indistinguishable from a bug.
+`session` — returns **403** with a message naming the suspension, its category
+and the address to appeal to. The client should show it rather than treating 403
+as a generic failure: a silent refusal to sign in is indistinguishable from a bug.
 
 ```json
-{ "success": false, "error": "This account has been suspended. Contact support@blendn.app if you think that's a mistake." }
+{ "success": false, "error": "This account has been suspended. Reason: harassment. To appeal, write to grievance@blendn.app.", "errorCode": "FORBIDDEN", "reasonCode": "ACCOUNT_SUSPENDED" }
 ```
 
+The category is one of a fixed list (`SUSPENSION_CATEGORIES`, `lib/suspension.ts`):
+the reason of the report the account was suspended from, else "breaking our
+community guidelines". It is only sent to the account's owner — after the
+password, a verified Google or Apple token, that account's refresh token, or an
+authenticated request. `accountRefusal("suspended")` with no owner sends the
+generic sentence: "This account has been suspended. Contact support@blendn.app
+if you think that's a mistake."
+
 On `signin` it is checked **after** the password, so the response cannot be used
-to discover which addresses are suspended.
+to discover which addresses are suspended. `google` and `apple` also answer it
+when they would create an account for the same inbox as a suspended one (see
+`POST /auth/signup`).
 
 On `refresh` it is answered even for the token the suspension **revoked** — which
 is every live token, since suspending revokes them all. A token we signed, not
@@ -182,8 +202,9 @@ the new code in `errorCode` as well, and `reasonCode` repeats it.
 
 | Where | Status | `errorCode` | `reasonCode` | Sentence (unchanged) |
 |---|---|---|---|---|
-| `signin`, `google`, `apple`, `refresh`, `session` | 403 | `FORBIDDEN` | `ACCOUNT_SUSPENDED` | "This account has been suspended. Contact support@blendn.app if you think that's a mistake." |
+| `signin`, `google`, `apple`, `refresh`, `session` | 403 | `FORBIDDEN` | `ACCOUNT_SUSPENDED` | "This account has been suspended. Reason: <category>. To appeal, write to grievance@blendn.app." (starts as before) |
 | the same five | 403 | `FORBIDDEN` | `ACCOUNT_STAFF` | "This app is for attendees. Organizers, venue owners and sponsors sign in at the dashboard." |
+| the same five, an account stamped as known to be under 18 | 403 | `FORBIDDEN` | `AGE_RESTRICTED` | "Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app." |
 | `google`, `apple` | 401 | `ACCOUNT_DELETED` | `ACCOUNT_DELETED` | "Account not found" |
 | `session` | 404 | `NOT_FOUND` | `ACCOUNT_DELETED` | "User not found" |
 | `refresh`, a signed unexpired token of a deleted account | 401 | `ACCOUNT_DELETED` | `ACCOUNT_DELETED` | "Invalid or expired refresh token" |
@@ -228,7 +249,7 @@ created at or before the account's `mobile_sessions_revoked_at`. A replay after 
 sign-out-everywhere or a password reset is therefore a 401 with the reason and
 mints no session; a token issued after the sign-out refreshes normally.
 
-An account suspended, deleted or signed out in the last twenty minutes is turned
+An account suspended, deleted, stamped under 18 or signed out in the last twenty minutes is turned
 away at `GET /auth/session` earlier still, as a bare 401 "Invalid or expired
 token" (`lib/account-blocklist.ts`); the refresh that follows says why.
 
@@ -242,8 +263,12 @@ And `appleLinked` (boolean, additive): Sign in with Apple is linked, whatever
 
 **Socket handshake.** `io` refuses a mobile token whose account is not live with
 `Error("Authentication required")` and `error.data.code` of `ACCOUNT_SUSPENDED`,
-`ACCOUNT_STAFF` or `ACCOUNT_DELETED`. A phone signed out everywhere is refused with the
-same message and no code.
+`ACCOUNT_STAFF`, `ACCOUNT_DELETED` or `AGE_RESTRICTED` (stamped as known to be under 18).
+A phone signed out everywhere is refused with the same message and no code. A socket
+already open when its account is deleted, suspended or stamped is closed by the
+server: at once when a route in the server made the change, and at the server's next
+read of its blocked-accounts set when another process did
+(`scripts/under-18-accounts.ts`).
 
 **Update required.** The app sends `X-App-Version` (native only). When
 `MOBILE_MIN_APP_VERSION` is set and the header is a plain dotted version
@@ -293,7 +318,9 @@ below the line has no `reasonCode`. **`reasonCode` is on the event doors only**:
 messaging and friend routes (conversations, message requests, friend requests and
 invites) answer the same unfinished-profile 403 with `FORBIDDEN` and no
 `reasonCode`, and the regulars opt-in answers `AGE_RESTRICTED` with none; nothing
-has been rolled out to them.
+has been rolled out to them. An account **known to be under 18** (SCRUM-1169) is
+the exception on every route that takes part, the messaging ones included:
+`errorCode` and `reasonCode` both `AGE_RESTRICTED`, sentence “Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app.”.
 
 
 ### Password reset
@@ -349,14 +376,23 @@ Crossing from one column to the other is the message request, and it is the only
 crossing: `GET /events/:eventId/checkins` returns pseudonyms, never real names or
 photos — except for someone who turned on "Show who I am" in that room
 (`event_match_preferences.revealed`), who is listed by name with `image`, the
-same rule the Grid card already applied. Blocks are honoured in both directions everywhere, and are reported as
+same rule the Grid card already applied. Beside a pseudonym `age` and
+`location` are null and the row carries `ageBand` and `tenure` instead (D-030,
+see *Matches*). Blocks are honoured in both directions everywhere, and are reported as
 "not found" rather than "blocked" — confirming an account exists tells a blocked
 person they were blocked.
 
-**A roster row's `location` can be null.** A profile location stored as
-coordinates is turned into a city name, at most three such lookups per page
-(the geocoder's budget, cached afterwards); a row past the budget says `null`
-until a later page or request has resolved it. Raw coordinates are never returned.
+**A `location` or event `city` can be null, and is never coordinates.** No read
+looks a city up (SCRUM-1229): sign-in, session, a profile, a friend, the roster,
+event detail, the feed and favourites return the stored value wherever they show a
+city at all (D-030 decides that: beside a pseudonym there is none), never coordinates,
+and so does the `PUT /profiles/:userId` response. A profile location still stored as
+coordinates (from old builds) reads as `null` until the person sets a city.
+`PUT /profiles/:userId` with `location` as `lat,lon` stores the city at those
+coordinates (one lookup); if that lookup fails it keeps the stored location and
+saves the rest. An event with no city reads `city: null`
+rather than looking up its pin; a city is set when the event is created or its
+pin moves.
 
 **The roster is everyone checked in.** It used to be filtered on `onboarded`, a
 non-null name and a non-empty `photos` array — three fields the endpoint does not
@@ -405,6 +441,8 @@ an opaque, url-safe string. Field names and shapes did not change.
   found`, waves `403 RECIPIENT_NOT_HERE`): these two answer from who is in the
   room right now, so a raw id asked "is this account here", and the per-pair
   wave window turned one raw-id wave into a way to find which handle it was.
+  A pair that left each other (an unmatch) is answered as a stranger by both:
+  stored, `200`, never a match (SCRUM-1476; see Waves below).
 - **A handle belongs to one room, of one kind.** An event's room scopes its
   handles by the event, exactly as before. A room of another kind scopes them
   by its own id and kind, so its handles are refused in every other room (an
@@ -421,10 +459,11 @@ an opaque, url-safe string. Field names and shapes did not change.
   on `friends_see_me_in_rooms`. A reveal at another event, a mutual like or an
   open conversation does not name them through this room's handle — a raw id
   still answers as before. For somebody the room keeps anonymous,
-  `GET /users/:userId` returns only `{ id, name, pseudonym, age, location,
-  isOwnProfile, identityVisible: false }` with `name` their pseudonym in that room;
-  `GET /profiles/:userId` returns only `{ id, name, pseudonym, profile: { id, age,
-  onboarded, location } }`; and `GET /profiles/:userId/interests` returns an
+  `GET /users/:userId` returns only `{ id, name, pseudonym, age: null, location:
+  null, ageBand, tenure, isOwnProfile, identityVisible: false }` with `name` their
+  pseudonym in that room and `ageBand`/`tenure` the roster's (see *Matches*:
+  D-030); `GET /profiles/:userId` returns only `{ id, name, pseudonym, profile: {
+  id, age: null, onboarded, location: null, ageBand, tenure } }`; and `GET /profiles/:userId/interests` returns an
   empty list. `pseudonym` (SCRUM-1046, 2026-11-20) is that same name as a
   contract: present exactly when `name` IS a room pseudonym, so it is never a
   real name, never on a raw id's answer or a named card, and absent (with
@@ -432,7 +471,10 @@ an opaque, url-safe string. Field names and shapes did not change.
   `POST /message-requests` and whether `POST /friends/requests` is refused.
   Otherwise `GET /users/:userId` also sends `work_field`, and, when
   `identityVisible` is false, `blurPhoto` (the stored derivative) in place of
-  `image` and `photos` (SCRUM-458).
+  `image` and `photos` (SCRUM-458), with `age`, `location`, `ageBand` and
+  `tenure` all null and no `memberSince` or `stats`; `GET /profiles/:userId`
+  then sends `profile.age`/`location`/`ageBand`/`tenure` null and no
+  `createdAt` (D-030). A raw id has no room to count a band over.
 - **A raw id of a friend is named** (SCRUM-863): with a friendship row, no block
   either way and no open pseudonymous conversation between you, `GET /users/:userId`
   and `GET /profiles/:userId` answer as for somebody you may see
@@ -442,9 +484,10 @@ an opaque, url-safe string. Field names and shapes did not change.
   `friends_see_me_in_rooms` on.
 - **A crew's, Mix's or Lobby post's handle is a room card** (SCRUM-864), for a
   caller that room admits now and a person it admits now; otherwise 404 as before.
-  `GET /users/:userId` returns `{ id, name, age, location, isOwnProfile: false,
-  identityVisible: false }` and `GET /profiles/:userId` the `{ id, name,
-  profile: { id, age, onboarded, location } }` subset, with `name` the room's own
+  `GET /users/:userId` returns `{ id, name, age: null, location: null, ageBand:
+  null, tenure, isOwnProfile: false, identityVisible: false }` and `GET
+  /profiles/:userId` the `{ id, name, profile: { id, age: null, onboarded,
+  location: null, ageBand: null, tenure } }` subset (no event, so no band), with `name` the room's own
   name for them: a crew's first name only, a Mix's or a Lobby post's pseudonym.
   `pseudonym` repeats the name for a Mix's or a Lobby post's card, never for a
   crew's (a first name). No photos, bio or interests. A block either way is a 404.
@@ -481,13 +524,15 @@ withholds. No id in the path: it is only ever yours.
 
 ```json
 { "pseudonym": "Velvet Otter",
-  "anonymous": { "id": "<you>", "name": "Velvet Otter", "pseudonym": "Velvet Otter", "age": 27, "location": "Toronto", "isOwnProfile": false, "identityVisible": false },
+  "anonymous": { "id": "<you>", "name": "Velvet Otter", "pseudonym": "Velvet Otter", "age": null, "location": null, "ageBand": "25-34", "tenure": "regular", "isOwnProfile": false, "identityVisible": false },
   "named": { "id": "<you>", "name": "Priya", "work_field": null, "image": "…", "photos": ["…"], "bio": "…", "occupation": null, "education": null,
              "languages": [], "homeState": null, "sign": null, "age": 27, "location": "Toronto", "interests": [], "memberSince": "…",
              "stats": { "eventsAttended": 3, "eventsFavorited": 1, "eventsOrganized": 0 }, "isOwnProfile": false, "identityVisible": true, "badges": [] } }
 ```
 
-- `anonymous` — before you reveal: your pseudonym, age and city, nothing else.
+- `anonymous` — before you reveal: your pseudonym, and the `ageBand` and
+  `tenure` that room shows beside it (D-030; the band from the room `pseudonym`
+  comes from), with `age` and `location` null. Nothing else.
 - `named` — to somebody who may see who you are in a room: first name, photos and
   the rest; `badges` only while "Show my badges" is on.
 - `pseudonym` is the one you carry in the event room you joined last; `null`
@@ -709,6 +754,7 @@ it in the old kind and shape (`kind` and `data.type` `event_update`, the rest of
 | Event is age-restricted and the viewer's known age is below it | 403 | `AGE_RESTRICTED` | `AGE_RESTRICTED` |
 | Taking part (RSVP, save, Lobby, check-in) in one with no age on file | 403 | `AGE_RESTRICTED` | `AGE_UNKNOWN` |
 | Taking part with an unfinished profile | 403 | `FORBIDDEN` | `PROFILE_INCOMPLETE` |
+| Taking part as an account known to be under 18 (a derived age under 18, or `profiles.under_18_since` set; SCRUM-1169), onboarded or not | 403 | `AGE_RESTRICTED` | `AGE_RESTRICTED` |
 | A new `going` or `maybe` RSVP on a cancelled event (`POST /events/:id/rsvp`; SCRUM-892) | 409 | `CONFLICT` | `EVENT_CANCELLED` |
 | The event was live and its organisation was suspended, and you are going (or maybe, or waitlisted) or are of the organisation | 404 | `NOT_FOUND` | `ORGANISER_SUSPENDED` |
 | The same event, and you are a stranger or said `not_going` (public or private alike) | 404 | `NOT_FOUND` | none |
@@ -888,6 +934,7 @@ each other still answer the same body.
 | Where | Status | `errorCode` | `reasonCode` |
 |---|---|---|---|
 | Any friends or DM route, unfinished profile | 403 | `FORBIDDEN` | `PROFILE_INCOMPLETE` |
+| Any friends or DM route, an account known to be under 18 (SCRUM-1169) | 403 | `AGE_RESTRICTED` | `AGE_RESTRICTED` |
 | `POST /friends/requests` `{ userId }`, out of reach | 404 | `NOT_FOUND` | `PERSON_UNAVAILABLE` |
 | `POST /friends/requests` `{ token }`, link does not work | 404 | `NOT_FOUND` | `INVITE_UNAVAILABLE` |
 | `POST /friends/requests` to yourself | 400 | none | `CANNOT_ADD_SELF` |
@@ -983,7 +1030,7 @@ and `/event/<id>` and their link-preview cards. No auth, no CORS; `lib/share-pub
 |--------|----------|-------------|
 | GET | `/events` | List events (paginated, filterable) |
 | GET | `/events/:eventId` | Get event details. Also carries `area` (the confirmed venue's area, else the city; null when neither is known), `doorPolicy`, `details` (or null) and `amenities`, none of which the list has. `chatGroup` is `{ id, name, status, member_count }` — snake_case — or null; `member_count` is `stats.hereCount`, in the room now (the column of that name only ever went up, and is not read). `categories[]` are the leaves as stored, `{ id, name, slug, description, icon }`, with no `parent`. `distance` is kilometres from `lat`/`lon`, and `null` (never absent) without them. `organizer` is `{ id, name, image, kind }` and never the user who created the row (SCRUM-1146): `organizer.id` is the organisation's id for `org` and null otherwise, `image` is always null. `organizer.kind` (SCRUM-1095) says what the name is: `org` (an organisation), `venue` (a venue day, its venue), `platform` (Blendn standing in), or `person` (an event with no organisation; `name` is null, the creating user's name is not sent). Draw a "Host" only for `org`; `GET /events` rows and `GET /users/:userId/favorites` rows carry the same. Also `changedAt`, `changedFields`, `changedFrom`, `days`, `dayCount` and `dayNumber` ([Flow 3](#the-event-what-changed-the-days-and-why-a-link-is-refused-flow-3)) |
-| POST | `/events/:eventId/checkin` | Check in to event. 404 for a venue day's id: a venue's room is entered by going live (`POST /venues/:venueId/live`). On a native ticketed event (`TICKETING` on), 403 `tickets_required` unless the caller holds a ticket whose order is paid or is the event's staff (SCRUM-1014). `left` names the rooms it took you out of (see "One room at a time, and the switch"). Optional `withCrewId` tells that crew you're in ("With {crew}", answered by `crewTold`) |
+| POST | `/events/:eventId/checkin` | Check in to event. 404 for a venue day's id: a venue's room is entered by going live (`POST /venues/:venueId/live`). On a native ticketed event (`TICKETING` on), 403 `tickets_required` unless the caller holds a ticket whose order is paid or is the event's staff (SCRUM-1014). `left` names the rooms it took you out of (see "One room at a time, and the switch"). Optional `withCrewId` tells that crew you're in ("With {crew}", answered by `crewTold`). Optional `doorCode` is the host's door code for a guest GPS could not place: see "The door code" |
 | GET | `/events/:eventId/people` | People from a night you attended, for the Recap — see below |
 | POST | `/events/:eventId/checkout` | Check out of event |
 | POST | `/events/:eventId/presence` | "Am I still counted as here?", every few minutes while checked in. `status` is `inside`, `outside`, `unknown` (a fix worse than the door's 150 m that reads outside: it neither starts nor advances the departure clock, SCRUM-1326), `checked_out` or `not_checked_in`. Checked out after 20 minutes outside, and on silence only after two outside readings at least 10 minutes apart; see `docs/CHECKIN.md` |
@@ -1156,9 +1203,29 @@ Each card names what the two of you share rather than who the other person is:
 
 ```json
 { "userId": "...", "displayName": "Cosmic Panda", "revealed": false, "photo": null,
+  "age": null, "ageBand": "25-34", "tenure": "regular",
   "sharedInterests": ["Techno", "Board games"],
   "sharedIntents": ["networking"], "insideNow": true, "youLiked": false }
 ```
+
+**Before a reveal: a band and a chip, never the age** (D-030, SCRUM-1384,
+2026-11-27). A row the room keeps anonymous carries `age: null` (the key stays
+for installed builds), and in its place:
+
+- `ageBand` — `"18-24"`, `"25-34"`, `"35-44"`, `"45+"` or `null`. Shown only
+  when **3 or more people who ever checked in at this event as attendees**
+  share it; null below that, and when the age is unknown. That population is
+  the same for every viewer and every route (this deck, `/people`,
+  `/checkins`, the room card on `/users/:id` and `/profiles/:id`), and only
+  grows, so comparing two of them shows nothing. Ages are taken at the event's
+  start. A revealed row carries its band too, beside the exact `age`.
+- `tenure` — `"regular"` once they came to 2 or more distinct events (a
+  multi-day event is one), else `"new"`. Two values, never a count.
+- **Somebody who runs or hosts the event** (the organizing organisation, the
+  venue's, an admin) gets `age`, `ageBand` and `tenure` all `null`: hosts see
+  totals only.
+- No city, join date or counts on any of these rows. `sharedEvents`,
+  `sharedPlans` and `badges` are unchanged (the client decides what it draws).
 
 `displayName` is the room pseudonym and `photo` is null unless that person chose
 to be revealed at this event. `revealed` says which (SCRUM-1067): true exactly when
@@ -1259,8 +1326,8 @@ anonymous conversation.
   `retryAfter`. Reaching the daily limit logs `abuse.cap_hit {userId, gesture,
   cap}` once per user per day.
 - **One answer for every recipient refusal:** not here, hidden from the roster,
-  suspended, banned from the room, blocked either way, a pair that left each
-  other, a friend, or a host — `403 RECIPIENT_NOT_HERE`. Your side: not checked
+  suspended, banned from the room, blocked either way, a friend, or a host —
+  `403 RECIPIENT_NOT_HERE`. Your side: not checked
   in, staff, a host, or the room closed — `403 NOT_CHECKED_IN`. **A sender who
   has left** gets that same `403 NOT_CHECKED_IN` for every refusal, including
   "nobody you can see waved at you": a wave back counts only a wave your own
@@ -1272,9 +1339,20 @@ anonymous conversation.
   inside, `NOT_CHECKED_IN` after leaving), before anything about the recipient
   is read; nothing is stored and nobody is pinged. A client should offer
   "Turn on Show online to wave" from its own setting rather than wait for this.
-  A new wave at the
-  same person within 10 minutes in another room is `429 WAVE_TOO_SOON` (a wave
-  back is never held by it).
+  Nothing limits the
+  pair across rooms: a wave at the same person in another room is a first wave
+  there (SCRUM-1385), so a handle is answered the same whoever is behind it.
+  `WAVE_TOO_SOON` is no longer sent (installed clients still map it).
+- **A pair that left each other is a stranger here** (an unmatch, either side;
+  SCRUM-1476). The wave is `200 { sent: true, mutual: false }`, stored, and
+  counted by the limits above exactly as a wave at anybody else; a refusal on
+  that one handle named the person from another room. It never makes a match:
+  a wave or like back reopens nothing (`openIfMutual` treats any conversation,
+  closed included, as already linked).
+- **The `room:wave` ping goes only to somebody whose own lists show you** —
+  not somebody you left or who left you, not somebody who reported you. Their
+  lists hide you already, so they are not told a hidden person waved; the
+  sender's answer and the stored row are the same either way.
 
 `GET /events/:eventId/waves?cursor=` — who waved at you here, newest first, 20 a
 page: `{ open, total, waves: [{ userId, displayName, wavedAt, wavedBack }], nextCursor }`.
@@ -1357,6 +1435,21 @@ nothing. When nothing maps, `lens` is `null` and the app draws the plain card.
 
 **How long:** 30 days after the event's last night ends the answer and the `workIntent` are cleared; `GET .../preferences` then says `null` for both (`docs/RETENTION.md`).
 
+### Who a room's lists leave out
+
+**One list** (SCRUM-1386, `hiddenInRooms` in
+`lib/room-people.ts`): anybody in a block with you either way, anybody you closed
+a conversation with (an unmatch: both of you), your friends, and anybody you
+reported (any status; the person you reported is told nothing and still sees
+you). The deck (`/matches`), the roster (`/checkins`), an event room's
+`/participants`, `/people`, the wave lists (`/events/:eventId/waves`, `/waves`)
+and the room preview's `tasteMatchCount` all leave out the same people, so no
+list minus another names anybody. Each list's total (`pagination.totalCount`,
+`totalCount`, `total`) is the people it lists, never the room's `hereCount`,
+which stays the one public headcount. The live `event:checkin` /
+`event:room:checkin` / `event:checkout` copies follow the same rule
+(docs/SOCKET_EVENTS.md).
+
 ### A member a host banned from the room
 
 A ban closes the room's people, not only its chat. To a member a host banned
@@ -1389,17 +1482,19 @@ GET /events/:eventId/people?limit=30&cursor=rh_…
 { "success": true, "data": {
   "open": true, "total": 5120, "nextCursor": "rh_…",
   "people": [
-    { "userId": "rh_…", "displayName": "Cosmic Panda", "photo": null, "age": 27,
-      "insideNow": false, "youLiked": false, "overlap": "You both picked chai over filter coffee" }
+    { "userId": "rh_…", "displayName": "Cosmic Panda", "photo": null, "age": null,
+      "ageBand": "25-34", "tenure": "new", "insideNow": false, "youLiked": false, "overlap": "You both picked chai over filter coffee" }
   ]
 } }
 ```
 
 - **As the room shows them.** `userId` is the person's handle in this room,
   never an account id; `displayName` is their pseudonym, or their name (with a
-  `photo`) only where they revealed here — the roster's rule.
+  `photo`) only where they revealed here — the roster's rule. `age` only beside
+  a name; beside a pseudonym `age: null` with `ageBand` and `tenure`, as on the
+  deck (*Matches*, D-030).
 - **Never listed:** you; staff; anyone in a block with you, either way; anyone
-  you closed a conversation with; **your friends**, whatever their "friends can
+  you closed a conversation with; anyone you reported; **your friends**, whatever their "friends can
   see me in rooms" setting — friends never meet as stranger cards (owner,
   2026-10-22); Show online status off; a member a host banned from the room; a
   suspended or deleted account. `total` counts who may be listed.
@@ -1492,6 +1587,16 @@ same number — is everybody who checked in, left or not, so a night's headline
 does not fall as people go home. `hereCount` is who is inside right now:
 checked in, not checked out, guests only — the Room's and the room preview's
 number. A live card that says "here now" reads `hereCount`.
+
+**`hereConfirmed` says how much of `hereCount` was seen (SCRUM-1232).** Of
+the people in `hereCount`, how many sent a ping or checked in within the last
+30 minutes. Pings stop when the app is in the background, so a silent phone is
+in a pocket as often as it went home: nobody leaves `hereCount` for silence,
+and the rest are "probably here". Same people as `hereCount` (attendees, not
+suspended), never more. Carried wherever `hereCount` is: each list event, the
+detail's `stats`, `room-preview`, each event room on `GET /chat/groups` (null
+with `hereCount` for a venue day's room) and the sockets' `event:checkin`,
+`event:room:checkin` and `event:checkout`. Older clients ignore it.
 
 **Each event carries `goingCount`**: RSVPs with status `going` — not
 `waitlisted`, `maybe` or `not_going`. It is the number `GET /events/:eventId`
@@ -1605,9 +1710,10 @@ and Carnatic as a party.
 
 ### GET /events/:eventId/room-preview — the room from the door
 
-`{ hereCount, tasteMatchCount }` for anyone who can open the event (the gate of
+`{ hereCount, hereConfirmed, tasteMatchCount }` for anyone who can open the event (the gate of
 `GET /events/:id`; a draft or a stranger's private event is a 404). No check-in
-needed. `hereCount` is the Room's own number, inside now.
+needed. `hereCount` is the Room's own number, inside now; `hereConfirmed`
+is how many of them were seen or checked in within the last 30 minutes.
 
 **`tasteMatchCount` is a bucket, never a count (SCRUM-914).** It is `null`,
 `3` or `10`:
@@ -1619,7 +1725,8 @@ needed. `hereCount` is the Room's own number, inside now.
 | `10` | ten or more share an interest with you |
 
 "Share" is the match deck's rule, over the people the roster would list (not
-you, no block either way, no friends, "Show online status" off left out). The
+you, no block either way, no closed pair, nobody you reported, no friends,
+"Show online status" off left out). The
 exact figure used to be returned, and two reads around one person's join, or a
 viewer swapping their own interests between reads, read out that person's
 overlap. A bucket cannot be differenced except across an edge (the third sharer,
@@ -1758,6 +1865,41 @@ feature is worth. Rows cascade on account deletion.
 { "pagination": { "page": 1, "limit": 20, "totalCount": 100, "totalPages": 5, "hasMore": true } }
 ```
 
+### The door code (gate 13)
+
+A guest whose GPS cannot place them types the code on the host’s screen. The
+code changes every 30 seconds, is per event occurrence, and is never returned
+by any mobile endpoint: only the host's dashboard Door shows it.
+
+- **When it exists:** `GET /events/:eventId` carries `doorCode: { available }`,
+  true while the door is open (doors, start − 90 min, to the end), the event is
+  published and the code is not paused. Never the code.
+- **When to offer it:** a refusal of `POST /events/:eventId/checkin` with
+  `reasonCode: DOOR_CODE_OFFERED`: an `OUT_OF_RANGE` within 1 km of the fence,
+  or a fix over 150 m accuracy (now recorded as `weak_fix`), while the code is
+  live. The server decides; the app does no distance maths.
+- **The request:** the usual body plus `doorCode` (string, at most 12; lower
+  case, spaces and dashes accepted; 8/B, 5/S, 2/Z read as one) and
+  `deviceInfo.gpsAccuracy` (required with a code), optionally
+  `deviceInfo.mocked`. Every other gate runs first, unchanged.
+- **The answers, in order** (`errorCode`, status, sentence):
+
+| `errorCode` | Status | Sentence |
+|---|---|---|
+| `DOOR_CODE_PAUSED` | 400 | The door code is paused. Ask the host. |
+| `DOOR_CODE_LOCKED` | 429 | Too many tries. Try again at 10:52 PM, or step outside and use GPS. (5 wrong in 10 minutes; the time is on the event's clock) |
+| `DOOR_CODE_LOCKED` | 429 | Too many tries tonight. Step outside and use GPS. (10 wrong in the night, or removed from the room by the host) |
+| `DOOR_CODE_FAR` | 400 | You need to be at the venue to use the door code. (no accuracy, over 1000 m, a mocked fix, or more than 1 km short) |
+| `DOOR_CODE_CHANGED` | 400 | That code just changed. Read the new one on the host’s screen. (not counted as a guess) |
+| `DOOR_CODE_WRONG` | 400 | That code didn’t match. Check the host’s screen; it may have just changed. |
+| `DOOR_CODE_UNAVAILABLE` | 503 | The door code isn’t available right now. Try GPS. (the counters cannot be read; GPS is unaffected) |
+
+A valid code checks in exactly as GPS does, same response; the row records
+`method: door_code`. An App Review account at a `review_demo` event ignores the
+code (`method: review`). Wrong codes count per person and per event; 30 wrong
+in 10 minutes with more wrong than right pauses the code for 10 minutes and
+tells the host's Door.
+
 ### A venue day's id is not an event's
 
 A venue's live room hangs off a hidden `events` row (`kind = venue_day`,
@@ -1809,7 +1951,8 @@ holds the seats for 10 minutes and answers 201
 
 First the RSVP's door, with exactly the answers `POST /events/:eventId/rsvp`
 gives: 404 for a draft or a stranger's private event, 403 `AGE_RESTRICTED`
-(`reasonCode` `AGE_RESTRICTED` / `AGE_UNKNOWN`) under the event's minimum age,
+(`reasonCode` `AGE_RESTRICTED` / `AGE_UNKNOWN`) under the event's minimum age or
+for an account known to be under 18,
 403 `FORBIDDEN` + `PROFILE_INCOMPLETE` for an account not set up: whoever may
 not say "going" may not buy their way in. Then refusals are 409 with the code in
 `errorCode`: `sold_out`, `not_on_sale`, `over_order_limit`, `over_buyer_limit`
@@ -2021,7 +2164,7 @@ per person, then 429.
 
 One venue, as the Go Live screen needs it. 404 for an unknown, archived or
 deleted venue; 403 `FORBIDDEN` (`reasonCode` `PROFILE_INCOMPLETE`) for a profile not onboarded, `AGE_RESTRICTED`
-(`reasonCode` `AGE_UNKNOWN` when no age is on file) for one without a known adult age (as at its door). 60 a minute per person, then
+(`reasonCode` `AGE_UNKNOWN` when no age is on file, `AGE_RESTRICTED` for an account known to be under 18) for one without a known adult age (as at its door). 60 a minute per person, then
 429.
 
 ```json
@@ -2135,7 +2278,7 @@ today (choosing it again does not restart the four hours). Anything else is
 | Refusal | When |
 |---|---|
 | 404 | Unknown, archived or deleted venue, or today's room there was deleted |
-| 403 `FORBIDDEN` (`reasonCode` `PROFILE_INCOMPLETE`) / `AGE_RESTRICTED` (`reasonCode` `AGE_UNKNOWN` when no age is on file) | Not onboarded / no adult age (an unknown age is refused here) |
+| 403 `FORBIDDEN` (`reasonCode` `PROFILE_INCOMPLETE`) / `AGE_RESTRICTED` (`reasonCode` `AGE_UNKNOWN` when no age is on file, `AGE_RESTRICTED` for an account known to be under 18) | Not onboarded / no adult age (an unknown age is refused here) |
 | 409 `EVENT_LIVE_HERE` | A public event at this venue (link confirmed, or its own area at the venue) is on, or starts within the hour. The body carries `eventId`: hand off to that event's check-in. Checked before the fence |
 | 400 `GPS_TOO_VAGUE` | A fix worse than 150 m (`deviceInfo.gpsAccuracy`): a better fix where you stand, not directions |
 | 400 `VALIDATION_FAILED` | `deviceInfo.gpsAccuracy` below 0 (a platform's "no fix"): leave the field out instead. Also on `POST /checkins/inside` |
@@ -2254,9 +2397,10 @@ the Lobby's own routes (by post or by ask): the user routes read a Lobby
 room's handle as an unknown id. In an event's room the roster (`/participants`) lists the
 people **in the room now** — checked in to its event, as `hereCount` counts
 them — and its hosts (`admin`, `moderator`) whether or not they are; a member
-who checked out or whose window expired is not listed. Its `totalCount` is the
-people listed, not the headcount: "show online status" off and friends are
-counted in `hereCount` and listed nowhere here. In a crew's room people are named by **first
+who checked out or whose window expired is not listed, nor anybody the deck
+leaves out (a block, a closed conversation, somebody you reported, a friend).
+Its `totalCount` is the people listed, not the headcount: "show online status"
+off and those people are counted in `hereCount` and listed nowhere here. In a crew's room people are named by **first
 name** (history, live messages, typing, roster, reply push) — they are there
 because a friend invited them and they said yes — and a member who leaves or is
 removed is out of the room at once, their row kept `left` for the history.
@@ -2344,10 +2488,14 @@ contact details); a hit is `400` `VALIDATION_FAILED` with `reasonCode:
 is. Nothing is stored or sent.
 
 Guards, in order: rate limit, self-send, recipient exists **and is listed** (`show_online` on; off answers `404 User not found`, by handle or id, as for an id nobody has: SCRUM-904), blocks either way,
-closed pair (an unmatch — same 404 as a block, so the refusal never says "this
-person ended it"), `haveSharedAnEvent` (the same `404 User not found` too, so an
+`haveSharedAnEvent` (the same `404 User not found` too, so an
 id never says whether its owner was at one of your events; it was a `400`,
-SCRUM-1050), existing request, existing conversation. And
+SCRUM-1050), existing request, existing conversation. A pair that left each
+other (an unmatch) has a conversation, so it is that last guard: to anybody
+the room keeps a stranger the synthetic `201` with nothing written (a 404 on
+one handle named the person from another room, SCRUM-1476), and to a caller
+who can see who this is `404 User not found`, never the `409`, so the refusal
+never says "this person ended it". And
 `@@unique([sender_id, recipient_id])` means **one request per pair for all
 time** — decline it and that person can never send another.
 
@@ -2540,13 +2688,14 @@ is the place, not by `event.title` ("Venue day · ‹place› · ‹date›", bo
 go live and expire, is the differencing the venue's bucket exists to stop (D-19).
 
 An event's room carries `hereCount`: how many are **in the room now**, the
-Room's own number — checked in, attendees, not suspended (`hereCountFor`, the
+Room's own number — checked in, attendees, not suspended (`hereNowFor`, the
 same figure as `room-preview`, the events list, `GET /events/:id`'s
 `stats.hereCount` and the sockets' `hereCount`). Never the room's members: a
 member row outlives the check-in (a checkout or an expiry leaves it `active`),
 so a count of members was everybody ever in who had not pressed Leave.
 `memberCount` is the same number under its old name, for the apps installed
-before `hereCount`.
+before `hereCount`. `hereConfirmed` is how many of `hereCount` were seen or
+checked in within the last 30 minutes (null with it).
 
 Each group carries `isCheckedIn` — the caller is `checked_in` to that event with
 no `check_out_time`, so the room is live for them right now. The app lifts those
@@ -2570,7 +2719,7 @@ turned up, or who left an hour ago, has a room whose event is mid-flight.
 ```json
 { "content": "string", "type": "text", "parentId": "uuid?", "clientId": "uuid?" }
 ```
-**Words only (R9, SCRUM-626).** A room takes no media: `type` other than `text`, or any `metadata` at all, is `400 VALIDATION_FAILED` with `errors[].message` "Photos can only be sent in a direct message". Photos go in a DM (`POST /conversations/:id/messages`). `metadata` was `{ mediaUrl }` (SCRUM-426), and before that a free record an attendee could use to draw a message as a sponsored card; the server's own writers (sponsored messages, broadcasts) still set a message's `metadata` and `type`, and older image messages are still read back as they were. The same rules apply to `POST /events/:eventId/chat`.
+**Words only (R9, SCRUM-626).** A room takes no media: `type` other than `text`, or any `metadata` at all, is `400 VALIDATION_FAILED` with `errors[].message` "Photos can’t be sent in a room". `metadata` was `{ mediaUrl }` (SCRUM-426), and before that a free record an attendee could use to draw a message as a sponsored card; the server's own writers (sponsored messages, broadcasts) still set a message's `metadata` and `type`, and older image messages are still read back as they were. The same rules apply to `POST /events/:eventId/chat`.
 
 **Moderation (pre-emit):** Messages go through a 3-layer pipeline **before** being broadcast to other users:
 1. **Spam check** (sync) — burst rate, duplicate, link density → blocks with 429. A resend with a `clientId` that already landed is answered with the first write before this check, on both room write paths, so it never counts toward the burst (SCRUM-1050)
@@ -2658,7 +2807,7 @@ does not offer Delist.
 | POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
 | GET | `/conversations/:id` | Get conversation |
 | GET | `/conversations/:id/messages` | Get messages |
-| POST | `/conversations/:id/messages` | Send message. See **Photos in a DM** below |
+| POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below |
 | DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
 #### Opening a thread, delivery, replies and retries (SCRUM-406, 408, 409, 410)
@@ -2672,10 +2821,7 @@ does not offer Delist.
 - **Replies.** `POST` takes `replyToId`, which must be a message in the same conversation, otherwise `400`. Every message carries `replyTo: { id, senderName, text, mediaType, unavailable }`. `senderName` resolves through the reveal rules (a pseudonym until revealed). A quote of a hidden message is `unavailable: true` with no text.
 - **Retries.** `POST` takes `clientId` (a uuid the app makes per message). A repeat with the same `clientId` returns the first write instead of writing a second; a `clientId` already used in another conversation gets `409`. Both room write paths accept `clientId` the same way.
 - **Rate limit.** 30 sends a minute per person → `429 RATE_LIMITED`, counted before the conversation is looked up, so sends refused with `404`/`403`/`400` count too (SCRUM-451). A retry of a send that landed is answered over the limit and does not count.
-- **Photos in a DM (R9, SCRUM-626).** `{ "text?": "…", "mediaUrl?": "url", "mediaType?": "image" }`, text or a photo or both. A photo only, so `mediaType` is `image` or left out (`video` is `400`) and the row's `mediaType` is always `image`.
-  - **Whose:** `mediaUrl` must be the sender's own chat upload (`POST /uploads/presigned-url` with `folder: "chat"`, so `chat/<yourId>/…` on our bucket), or `400` "Send photos through the app rather than linking to them" (SCRUM-426).
-  - **When:** once both people are named to each other (both revealed, or a conversation that never had pseudonyms, such as an accepted message request) or are friends. Before that, `403` "You can send photos once you have both revealed who you are", and nothing is stored. Text is not gated.
-  - **What is stored:** a copy of the upload nobody can write to (SCRUM-425), under `chat/sealed/<uuid>`, which names nobody (SCRUM-448), so `mediaUrl` comes back different from the one you sent. The copy is the picture with its metadata removed: EXIF (with its GPS position), XMP, comments and anything after the image's end. An upload that never arrived, is over 10 MB, or is not a JPEG, PNG or WebP (by its bytes, whatever it was uploaded as) is `400`.
+- **Words only (SCRUM-1165).** `{ "text": "…", "replyToId?": "uuid", "clientId?": "uuid" }`; `text` is required, 1–5000 characters. A send carrying `mediaUrl` (any value, with or without `text`, a `clientId` retry included) is `403 FORBIDDEN` "Photos can’t be sent in messages yet.", a sentence the app shows as it is, and nothing is stored. Photos sent before are still returned in `mediaUrl` and `mediaType` on `GET`, signed (SCRUM-427).
 
 `POST /conversations` does not create a channel out of nothing. It requires an
 accepted message request between the two people, or a conversation that already
@@ -3187,7 +3333,8 @@ racing a block never leaves a blocked person on the list. Refusals cost the
 same work as a link that never existed, so timing tells a caller nothing either.
 
 **Why a send, an accept or an invite open was refused.** An unfinished profile
-is `403` `errorCode: "FORBIDDEN"` with `reasonCode: "PROFILE_INCOMPLETE"`; a
+is `403` `errorCode: "FORBIDDEN"` with `reasonCode: "PROFILE_INCOMPLETE"`; an
+account known to be under 18 is `403` with both codes `"AGE_RESTRICTED"`; a
 rate limit is `429` `errorCode: "RATE_LIMITED"` with `reasonCode:
 "RATE_LIMITED"` and `retryAfter` (seconds; also the `Retry-After` header) —
 on `POST /friends/requests`, `POST /friends/requests/:id`, `GET
@@ -3598,8 +3745,10 @@ it (403 for their own like until they do — it is their switch); the crew has
 "Room for one more" (`openToSolo`) and 6 or fewer **active** members (403 for a
 crew member's like until it does); and if the crew is out for dating, the
 person must be too. A crew member's like of a **person** tells them nothing
-about that person: not here, not opted in, not out for dating, or kept apart
-from anybody in the crew — each answers `{ liked: true, blend: null }`, exactly
+about that person: not here, not opted in, not out for dating, kept apart
+from anybody in the crew, or a member of your own crew (by their room handle:
+a 404 said "this handle is in my crew", SCRUM-1476) — each answers
+`{ liked: true, blend: null }`, exactly
 as a like that stood, and nothing is stored. Anything about the other side of a
 like of a **crew** — not here, hidden, a guardrail, anybody on one side kept
 apart (a block or a closed conversation) from anybody on the other, two crews
@@ -3947,13 +4096,20 @@ and only the second is worth blocking.
 
 ### Broadcasting into an event's room
 
-`POST /events/:eventId/announce` takes a `kind`, defaulting to `announcement`:
+`POST /events/:eventId/announce` takes a `kind`, defaulting to `announcement`
+(any other value is a 400 `kind is announcement or system`):
 
 | kind | who | media |
 |---|---|---|
-| `announcement` | `canEdit` — the organising org, or an `app_admin`. **Not** the venue owner | no |
-| `sponsored` | one organisation holding `may_sponsor` **and** an approved placement at this event, or an `app_admin` | not yet: refused with 400 (nothing stores it) |
-| `system` | `app_admin` only — it speaks as Blend'n | no |
+| `announcement` | `canEdit` — the organising org, or an `app_admin`. **Not** the venue owner | no: 400 `Announcements carry text only` |
+| `system` | `app_admin` only — it speaks as Blend'n | no: 400, as above |
+| `sponsored` | nobody: **400** `Sponsored content goes out through a campaign`, nothing written | — |
+
+**Sponsored content reaches a room only through a campaign** (SCRUM-1070,
+D-050): `/api/events/:id/sponsored-messages` on the dashboard, sent by
+`lib/sponsored-scheduler.ts`, where a person reviews the creative, a room has
+at most one sponsored post every 20 minutes and every send is counted. The
+gate below (`may_sponsor` and an approved placement) is that path's.
 
 **This route used to compare two user ids.** `event.organizer_id !== caller.id`,
 which is exactly the mistake `lib/rbac.ts` exists to end: an `app_admin` could
@@ -3985,16 +4141,15 @@ in.
 send one could issue a safety notice, or a "verified by Blend'n" claim, in the
 platform's voice.
 
-**Media rides on `sponsored` alone, and that is a safety rule.** The event room
+**This route carries words only, and that is a safety rule.** The event room
 is pseudonymous, and a photograph is an identity — of whoever is *in* it, who is
 not always the person posting. Attendee media is not built at all. An
 announcement is a host addressing that same room, so it inherits the rule.
-Sponsored artwork depicts nobody in the room, which is what makes it the
-exception.
+Media in a room is a campaign's creative alone (`broadcastMayCarryMedia`):
+artwork that depicts nobody in the room, reviewed before it runs.
 
-**One refusal message for all three.** "Your organisation is not approved for
-sponsored messages" tells an attacker probing the API which flag to go after, and
-tells an organizer about a capability they cannot self-serve anyway.
+**One refusal message for both kinds.** Which rule refused is not the caller's
+to probe: `403 You cannot broadcast to this event`.
 
 **The role is read from the database, not the token.** The mobile JWT carries
 `{ userId, email }` and no role, which is the right call: with a 30-day refresh
@@ -4041,10 +4196,10 @@ member gets `403` with the room's ban sentence, and `muted` and `left` members
 still read. A vote additionally needs an `active` or `muted` membership and an
 open room (`409`). Before SCRUM-298 the read loaded the poll by id alone.
 
-Who may post one is the same table as above: an `announcement` poll needs
-`canEdit`, a `sponsored` poll needs the same grant a sponsored message needs.
-A poll from a brand carries that brand's name into the room and takes the same
-attention, so it does not get a weaker gate because the payload is a question.
+Who may post one is the same table as above: a poll is an `announcement` and
+needs `canEdit`. `createPoll` refuses `kind: "sponsored"` with `Sponsored
+content goes out through a campaign` and writes nothing: a poll from a brand
+would carry its name into the room outside the campaign's review, gap and count.
 
 **Every count is disclosed before it leaves the server.** `null` means WITHHELD.
 It never means zero, and rendering it as zero turns "we are not telling you" into
@@ -4126,9 +4281,9 @@ can tell "no specialisms here" from "this field is unknown to me".
 
 **Suppressed in small rooms.** A match card omits `workField` when the room has
 fewer than 8 other attendees. The roster already gives an unrevealed person an
-age and a city; adding a field of work makes four attributes, and "29,
-Bengaluru, works in fintech, into techno and board games" is one specific person
-in a room of eight. Ranking still uses it there — the score never leaves the
+age band and a new / regular chip (D-030); adding a field of work makes four
+attributes, and "25-34, a regular, works in fintech, into techno and board
+games" is one specific person in a room of eight. Ranking still uses it there — the score never leaves the
 server, so suppressing the *attribute* costs nothing in ordering.
 
 **`sharedWorkField` is suppressed by the same floor, and must be.** The card also
@@ -4212,15 +4367,39 @@ Five consequences worth knowing about:
   that is not yet onboarded is **403** "Blend'n is for people 18 and over. Add
   your date of birth to finish." unless the age after the request is 18+ — send
   `dateOfBirth` in the same call or before it. Google and Apple accounts start
-  with no age, so this is where they are held. A profile already onboarded
-  (including one under 18 from before the ruling) is not re-checked.
+  with no age, so this is where they are held. A profile already onboarded is
+  not re-checked here; one known to be under 18 takes part nowhere (below).
 - **Taking part needs the same.** RSVP, favourite, the Lobby, check-in,
   starting a conversation, a message request and a DM send answer **403**
   `FORBIDDEN` "Finish setting up your profile first. Blend'n is for people 18
   and over." to a profile that is neither onboarded nor of a known adult age
   (SCRUM-331), so the hold above is not only the app's. Viewing events is not
   gated; neither are replies to a message request (decline and block are
-  safety actions). An onboarded profile with no age keeps taking part.
+  safety actions), except that accepting one is refused for an account known
+  to be under 18 (below). An onboarded profile with no age keeps taking part.
+- **An account known to be under 18 takes part nowhere** (SCRUM-1169, D-026):
+  a derived age under 18, or `profiles.under_18_since` set, onboarded or not.
+  The same routes, and accepting a message request, answer **403** with `errorCode` and `reasonCode` both
+  `AGE_RESTRICTED` and “Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app.” The
+  stamp is set by `scripts/under-18-accounts.ts --apply --limit <n>` (never on
+  an account with a staff role or an organisation membership), which ends the
+  stamped accounts' open check-ins and erases a stamped account 14 days on
+  through the same erasure as `DELETE /account`; staff clear it with
+  `--correct` on a corrected birth date. **A stamp locks the account**: sign-in,
+  Google, Apple, refresh and session answer 403 `FORBIDDEN`, `reasonCode`
+  `AGE_RESTRICTED`, with the sentence above, once the account is proven (after
+  the password or provider token, or with its own token); an access token
+  issued before the stamp is a bare 401 on every route; the socket is closed
+  and its handshake refused. A correction lets the account straight back in.
+  Without a stamp, a derived age under 18 is refused at each of the routes
+  above, as here.
+- **Nobody starts contact with an account that cannot take part**: deleted,
+  suspended, or stamped as known to be under 18 (`REACHABLE`,
+  `lib/room-people.ts`). `POST /conversations`, `POST /message-requests`,
+  accepting a message request or a Lobby ask from one, a friend request (by
+  match or invite link), opening a friend's DM, a wave, a like, a crew invite,
+  a crew's like of a person and asking a Lobby post's author each answer such
+  an account exactly as they answer an id nobody has, and write nothing.
 - **Check-in filters rather than refuses.** A profile written before this rule
   can still carry `dating`; copying it onto a check-in row drops it silently,
   because nobody should be kept out of a room over a stale profile field.
@@ -4323,6 +4502,20 @@ venue, invite, send a domain email or file an event claim.
 
 Set by the organizer in the dashboard event form, bounded 13–25.
 
+**A moderator's delisting sticks** (SCRUM-1394). The report queue's `delist`
+sets the event `unlisted` and records when and by whom (`events.delisted_at`,
+`delisted_by`); its audit row (`report.delist`) keeps the title and
+description as they were when it was delisted. From then on
+`PATCH /api/events/:id` answers **403** with *"A moderator set this event to
+Unlisted, so its visibility can’t be changed. Contact support to ask for a
+review."* to a non-admin whose save changes `visibility`, and writes nothing
+of that save; a save that sends the same `unlisted` goes through. An admin's change to `public` lifts the delisting (both columns
+cleared, audited `event.relist` in the same transaction). A second delist
+keeps the first one's time and moderator. `delisted_by` is `@ignore`d in the
+Prisma client, so no answer carries it: which moderator acted is in the audit
+row, never in a response an organizer reads. Duplicate (`/dashboard/events/new?from=`)
+of a delisted event opens the plain form.
+
 **A suspended organizer's events are drafts** (SCRUM-8). Suspending an
 organisation flips its published events to `draft` and reinstating flips them
 back, so everything above applies: absent from `GET /events` and
@@ -4384,7 +4577,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | POST | `/users/:userId/block` | Block/unblock user (`DELETE` to unblock) |
 | GET | `/users/blocked` | The people you blocked. `blocked_id` is an **opaque ref to the block** (`bk_…`), not their account id — somebody blocked by their Lobby post or room handle was never shown one, and this list must not be where it arrives. Send it back to `DELETE /users/:userId/block` to unblock; only a block you made is removed. A raw id still unblocks, for older clients, on your own block only. Name and photo appear only where the identity rules allow. Each row also carries `seen_as` (the pseudonym you were shown for them when you blocked — a room's, the Lobby's or a match's, never a real name; null when none was shown or the block predates 2026-11-20 outside a match), `seen_in` (where you blocked from: the event's title, a venue day's venue, or a crew's, Mix's or post's room name — a message request sent from a Lobby room keeps that room's name; null when not recorded) and `account_deleted`. `?q=` (1–100 characters, trimmed; longer is 400) searches on the server, case-insensitively, over `seen_as`, `seen_in`, a match's pseudonym and a real name **only where this list would show it** — a hidden name finds nobody — with `pagination.totalCount` the number of matches. 60 a minute |
 | GET | `/users/:userId/favorites` | Get your saved events, each with `visibility` — your own id only (403 otherwise); drafts are dropped, cancelled ones stay with `status` set (SCRUM-176); also `changedAt`/`changedFields`, as on `GET /me/rsvps`, and `organizer` as `GET /events/:eventId` sends it (the org, never the creating user) |
-| GET | `/profiles/:userId` | Get a profile. Your own carries `email` and the whole `profile` row except `date_of_birth` (`age` derived) — `name`, `gender`, `interested_in`, `intent_default`, `reveal_by_default`, `blur_photo`, `interests`, `created_at`, `updated_at` included, and `expertise` as slugs. Anybody else's `profile` is `id, age, onboarded, location, interests, work_field, expertise` (labels), plus `bio, occupation, education, photos` if you can see who they are, else `blurPhoto`; no `email`, and `image` only if you can see who they are |
+| GET | `/profiles/:userId` | Get a profile. Your own carries `email` and the whole `profile` row except `date_of_birth` (`age` derived) — `name`, `gender`, `interested_in`, `intent_default`, `reveal_by_default`, `blur_photo`, `interests`, `created_at`, `updated_at` included, and `expertise` as slugs. Anybody else's `profile` is `id, age, onboarded, location, interests, work_field, expertise` (labels), plus `bio, occupation, education, photos` if you can see who they are, else `blurPhoto` with `age`/`location`/`ageBand`/`tenure` null and no `createdAt` (D-030); no `email`, and `image` only if you can see who they are |
 | PUT | `/profiles/:userId` | Update profile |
 | GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, as the profile answers (SCRUM-299); empty through a room handle for somebody that room keeps anonymous |
 | PUT | `/profiles/:userId/interests` | Update interests |
@@ -4397,30 +4590,27 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/uploads/presigned-url` | Get S3 presigned upload URL |
-| DELETE | `/uploads/delete` | Delete uploaded file |
+| DELETE | `/uploads/delete` | Delete your own `profile` or `chat` upload; any other URL is `403` |
 
 ### POST /uploads/presigned-url
 ```json
-{ "filename": "photo.jpg", "contentType": "image/jpeg", "folder": "profile|chat|events", "size": 183422 }
+{ "filename": "photo.jpg", "contentType": "image/jpeg", "folder": "profile|chat", "size": 183422 }
 ```
-Note: `events` folder requires organizer/admin role.
+`folder` is `profile` or `chat`; anything else is `400`. Event media is uploaded
+from the dashboard (`POST /api/uploads/presigned-url`), never from the app.
 
-`size` is the file's byte length. When sent it is signed into the URL as
-`content-length`, so storage refuses a PUT of any other size; a `size` above the
-folder's ceiling (`maxSize` in the response) is `400`.
-
-**`size` is required** from app version **1.0.1** (`UPLOAD_SIZE_REQUIRED_FROM_VERSION`
-in `lib/mobile-gate.ts`, read from `X-App-Version`): omitting it is `400`. Older
-builds, and requests with no `X-App-Version`, still get an unbound URL until
-`MOBILE_MIN_APP_VERSION` is raised past them. The dashboard route
-(`POST /api/uploads/presigned-url`) always requires it.
+**`size` is required**: the file's byte length, signed into the URL as
+`content-length`, so storage refuses a PUT of any other size. Omitting it is
+`400` whatever the `X-App-Version` (SCRUM-1242), and a `size` above the folder's
+ceiling (`maxSize` in the response) is `400`. The dashboard route
+(`POST /api/uploads/presigned-url`) requires it too.
 
 PUT the file to `uploadUrl` with **exactly** the `Content-Type` you asked for.
 The type is signed into the URL, so any other type, or none, is refused by
 storage with `403 SignatureDoesNotMatch` (SCRUM-425). The URL can write its
 key for 15 minutes, so a profile or a message never stores it: attaching the
 upload stores a **copy** under a new key nobody can upload to, and the URL you
-get back (`photos`, a DM's `mediaUrl`) is the copy's,
+get back (`photos`, a Lobby post's `photo.url`) is the copy's,
 not the `publicUrl` you sent.
 
 **`profile` and `chat` take photos only: JPEG, PNG or WebP, up to 10 MB**
@@ -4430,8 +4620,9 @@ never says where it was taken; the app also re-encodes before uploading.
 
 **Chat media is private (SCRUM-427).** `folder: "chat"` uploads go to the
 private bucket; `publicUrl` is the stored reference, which answers an
-anonymous GET with `403`. Wherever a message's media comes back (the send
-response, history, the `private:message` socket event), `mediaUrl` is a signed
+anonymous GET with `403`. A chat upload is a Lobby post's photo; a room
+message and a DM take none. Wherever stored media comes back (a Lobby post, an
+older message in history or a quote), its URL is a signed
 URL valid for **15 minutes**. Load it when you draw the message, not later;
 refetch the history for a fresh one. Profile photos, event media and sponsored
 creatives stay public.
@@ -4486,6 +4677,31 @@ Requires `OPENAI_API_KEY` env var: Railway production refuses to boot without it
 | POST | `/chat/groups/:chatGroupId/report` | `event_reports` with `chat_group_id` — shown as "Room" |
 | POST | `/events/:eventId/board/:postId/report` | `message_reports` with `message_type: "board_post"` — shown as "Lobby · offer\|seeking\|chat" |
 | POST | `/board/requests/:requestId/report` | `message_reports` with `message_type: "board_request"` — shown as "Lobby ask" |
+
+**Reasons** (`reason`, at most 200 characters) are one list, `lib/report-reasons.ts`,
+each with a severity (S1 first) and an urgent flag. The OpenAPI spec prints it.
+Any other string is still accepted: it is stored as written and read as `other`,
+so an older app's free text keeps working and keeps its words.
+
+| Severity | Reasons |
+|---|---|
+| S1, urgent | `child_safety`, `intimate_image`, `under_18`, `impersonation` |
+| S1 | `threat`, `unsafe` |
+| S2 | `harassment`, `hate_speech`, `pile_on`, `inappropriate_content`, `inappropriate_messages`, `inappropriate_photos`, `offensive`, `fake_profile`, `host_conduct`, `organiser_conduct`, `unsafe_venue` |
+| S3 | `spam`, `contact_details`, `misleading`, `misleading_listing`, `not_real`, `other` |
+
+The crew, offer and Lobby report routes keep their own shorter enums, all from
+this list.
+
+**What a report keeps of the words**, copied when it is filed, in `excerpt`: a
+message report (room or DM, and Unmatch/Block and report with a `messageId`) the
+message itself; a person report the person's last 20 lines (500 characters
+each) in the room or conversation it came from: named by a room's or a
+conversation's handle, from a crew's or Blend's room, or from Unmatch/Block and
+report without a message. Copied only from a room or conversation the reporter
+is in. The copy is for staff review: no mobile response and
+no data export carries it. A dismissed report loses it at 180 days
+(`docs/RETENTION.md`).
 
 ### The Lobby
 
@@ -4570,8 +4786,7 @@ safety, reports and legal requests, and hard-deleted 180 days after the close by
 the chat sweeper (`lib/lobby-retention.ts`): room messages, posts with their asks
 and photos, the posts' rooms, the host's note. Removed or reported content is
 held 180 days from its removal, and anything with a pending report until it is
-decided. Alert switches go at the close. The purge is a dry run that logs what it
-would delete until `LOBBY_PURGE=delete` is set. See `docs/RETENTION.md`.
+decided. Alert switches go at the close. See `docs/RETENTION.md`.
 
 #### Types, spots and the list
 
@@ -4741,8 +4956,8 @@ motivated to take a post down is the one about to be reported for it.
 - **One report per person per post or ask while it is pending.** A second tap is
   the same `201` and no new row (a partial unique). Reports are limited to 20 a
   minute and **30 a day** per person, in total across every report door (one
-  `report-day` bucket, SCRUM-1050) — a queue showing the oldest hundred is
-  otherwise one script away from burying everybody else's.
+  `report-day` bucket, SCRUM-1050) — a queue showing a hundred of each kind,
+  most severe first, is otherwise one script away from burying everybody else's.
 - **The evidence is kept.** A report stores the words as they were when it was
   filed (`excerpt`), and stamps the post `moderation_status = "reported"`.
   Account erasure deletes only posts with no status, so a reported post is kept
@@ -5072,9 +5287,8 @@ not move the answer.
 is **403** `PASSWORD_INCORRECT`, counted in sign-in's own windows (they share one budget; over it, **429**
 `RATE_LIMITED`), and audited; a stale, unlinked or already-used token is **403** `REAUTH_REQUIRED` (a provider token
 is taken once). Apple accounts still send
-`appleAuthorizationCode` beside it for the revoke. A request with **no** proof deletes as before until
-`MOBILE_MIN_APP_VERSION` reaches 1.0.1 (`DELETION_REAUTH_FROM_VERSION`, the first build that sends one), and is then
-**403** `REAUTH_REQUIRED`: older builds must keep in-app deletion until they are retired.
+`appleAuthorizationCode` beside it for the revoke. A request with **no** proof is **403** `REAUTH_REQUIRED` whatever
+the app version (SCRUM-1242), audited as `account.delete_reauth_failed`, and deletes nothing.
 
 **Anonymises rather than hard-deletes.** `organized_events`, `chat_messages` and
 several other relations cascade on `User`, so removing the row would destroy

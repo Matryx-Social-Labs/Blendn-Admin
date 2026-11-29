@@ -8,13 +8,13 @@ import { ageFrom } from "@/lib/age"
 import { db } from "@/lib/db"
 import { eventNotFoundResponse } from "@/lib/event-access"
 import { inRoomWhere } from "@/lib/event-kind"
+import { roomPersonFacts } from "@/lib/room-person-facts"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { blockCounterparties } from "@/lib/conversations"
-import { geocodeBudget, normalizeLocationToCity } from "@/lib/location"
+import { storedCity } from "@/lib/location"
 import { idForViewer } from "@/lib/room-handle"
 import { visibleInRoom } from "@/lib/identity"
-import { notStrangersTo } from "@/lib/room-people"
+import { hiddenInRooms } from "@/lib/room-people"
 import {
   successResponse,
   unauthorizedResponse,
@@ -100,18 +100,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      */
     // At a venue day, only while live: you see who is here while you can be seen (`inRoomWhere`).
     // A host's ban closes the room's people as it closes its chat (`roomBanRefusal`).
-    // And friends, whatever their switch: two friends never meet as strangers
-    // (lib/room-people.ts). A friend who allows it is in "Friends here" instead.
-    // Four independent reads, one wave; the refusals below still go in their old order.
-    const [banned, attended, blocked, strangersTo] = await Promise.all([
+    // And whoever the deck hides (`hiddenInRooms`): blocks, closed pairs, the people the
+    // viewer reported, and friends whatever their switch (a friend who allows it is in
+    // "Friends here" instead). Three independent reads, one wave; the refusals below
+    // still go in their old order.
+    const [banned, attended, hiddenSet] = await Promise.all([
       roomBanRefusal(eventId, authUser.userId),
       db.event_check_ins.findFirst({
         where: { event_id: eventId, user_id: authUser.userId, ...inRoomWhere(authUser.userId) },
         orderBy: { check_in_time: "desc" },
         select: { kind: true },
       }),
-      blockCounterparties(authUser.userId),
-      notStrangersTo(authUser.userId),
+      hiddenInRooms(authUser.userId),
     ])
     if (banned) return banned
 
@@ -131,7 +131,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      *
      * There used to be a completeness filter here -- `onboarded: true`, a
      * non-null `name`, a non-empty `photos` -- gating the roster on two fields
-     * this endpoint does not serve. It returns a pseudonym, an age, a city and a
+     * this endpoint does not serve. It returns a pseudonym, an age band and a
      * time; whether someone has uploaded a photo changes none of those. So a
      * person who walked through the door, passed the GPS gate and is standing in
      * the room was invisible to everybody in it, and invisible to themselves in
@@ -147,14 +147,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * present. That is the intended difference between "was here" and "is here".
      */
     /*
-     * Blocks reach the roster too.
+     * The deck's list, the deck's people (SCRUM-1386).
      *
-     * `/matches` has filtered on blocks since it shipped; this endpoint never
-     * did, so the one screen that names who is physically in the room with you
-     * would still list somebody you blocked. Both directions, and applied to the
-     * count as well, so a filtered page never sits under an unfiltered total.
+     * This hid blocks and friends while `/matches` also hid closed pairs and the
+     * people the viewer reported, so the roster minus the deck was the handle of
+     * the person you unmatched or reported. Applied to the count as well, so a
+     * filtered page never sits under an unfiltered total: the total is the rows.
      */
-    const hidden = [...blocked, ...strangersTo]
+    const hidden = [...hiddenSet]
 
     /*
      * "Show online status" off: in the room, counted, not listed (SCRUM-141).
@@ -198,7 +198,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             },
           },
         },
-        orderBy: { check_in_time: "desc" },
+        orderBy: [{ check_in_time: "desc" }, { id: "desc" }],
         skip: paginationSkip(page, limit),
         take: limit,
       }),
@@ -214,33 +214,33 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * and the Settings promise ("Friends can see who I am in rooms") was kept
      * on the profile and broken on the list. One function now answers both.
      */
-    const [pseudonyms, visible] = await Promise.all([
+    const [pseudonyms, visible, facts] = await Promise.all([
       pseudonymsForEvent(eventId, checkIns.map((c) => c.user.id)),
       visibleInRoom(authUser.userId, eventId, checkIns.map((c) => c.user.id)),
+      // Before a reveal a row carries the band and the chip, never the age or the city (D-030, `roomPersonFacts`).
+      roomPersonFacts(authUser.userId, eventId, checkIns.map((c) => c.user.id)),
     ])
 
-    // One budget for the page: an uncached coordinate is a Nominatim call (1 req/s courtesy).
-    const geocoding = geocodeBudget()
     return successResponse({
-      attendees: await Promise.all(
-        checkIns.map(async (c) => {
-          const shown = visible.has(c.user.id) && c.user.name
-          return {
-            // A message request, a block and a report all need to name a
-            // person; this names them only inside this room (SCRUM-371).
-            userId: idForViewer(authUser.userId, eventId, c.user.id),
-            name: shown ? firstName(shown) : pseudonyms.get(c.user.id) ?? "Attendee",
-            // Present only for somebody the viewer may recognise here; the
-            // header explains why it is otherwise absent.
-            ...(shown && { image: c.user.profile?.photos?.[0] ?? null }),
-            // Derived — see `ageFrom` in lib/age.ts. The room shows who is here
-            // now, so the age it shows should be the one they are now.
-            age: ageFrom(c.user.profile),
-            location: await normalizeLocationToCity(c.user.profile?.location, geocoding),
-            checkInTime: c.check_in_time,
-          }
-        })
-      ),
+      attendees: checkIns.map((c) => {
+        const shown = visible.has(c.user.id) && c.user.name
+        return {
+          // A message request, a block and a report all need to name a
+          // person; this names them only inside this room (SCRUM-371).
+          userId: idForViewer(authUser.userId, eventId, c.user.id),
+          name: shown ? firstName(shown) : pseudonyms.get(c.user.id) ?? "Attendee",
+          // Present only for somebody the viewer may recognise here; the
+          // header explains why it is otherwise absent.
+          ...(shown && { image: c.user.profile?.photos?.[0] ?? null }),
+          // Derived — see `ageFrom` in lib/age.ts. The room shows who is here
+          // now, so the age it shows should be the one they are now. Only
+          // for somebody the room names to you; the keys stay, null.
+          age: shown ? ageFrom(c.user.profile) : null,
+          location: shown ? storedCity(c.user.profile?.location) : null,
+          ...facts.get(c.user.id)!,
+          checkInTime: c.check_in_time,
+        }
+      }),
       pagination: paginationMeta(page, limit, totalCount),
     })
   } catch (error) {

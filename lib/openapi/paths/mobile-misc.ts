@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { ErrorResponseSchema, ListPaginationSchema, ListQuerySchema, PageOrCursorQuerySchema, PaginationMetaSchema, PARTICIPATION_GATE, standardErrors, UserRefParamSchema, wrap, bearerAuth, ROOM_BAN_GATE } from "@/lib/openapi/schemas/common"
+import { ErrorResponseSchema, ListPaginationSchema, ListQuerySchema, PageOrCursorQuerySchema, PaginationMetaSchema, PARTICIPATION_GATE, standardErrors, UserRefParamSchema, wrap, bearerAuth, ROOM_BAN_GATE, ReportReasonSchema } from "@/lib/openapi/schemas/common"
 import {
   UserPublicProfileSchema,
   UserFavoritesResponseSchema,
@@ -575,7 +575,7 @@ registry.registerPath({
   tags: ["Mobile Users"],
   summary: "Get user public profile",
   description: ROOM_BAN_GATE +
-    "What a room card opens. `userId` may be a room handle, and `id` echoes it as sent (SCRUM-371). A handle is answered in that room's terms — revealed there, or a friend with `friends_see_me_in_rooms` on — never from a reveal, like or conversation elsewhere. For somebody the room keeps anonymous only `id`, `name` (their pseudonym there), `age`, `location`, `isOwnProfile` and `identityVisible` come back. `connection` is present only when `identityVisible` is true. A friend's raw id (a friendship, no block either way, no open pseudonymous conversation) is named like `GET /friends/{userId}` does (SCRUM-863). A crew's, Mix's or Lobby post's handle is that room's card for somebody it admits now — a crew's first name, a Mix's or post's pseudonym, the same five fields — and 404 for anyone else (SCRUM-864).",
+    "What a room card opens. `userId` may be a room handle, and `id` echoes it as sent (SCRUM-371). A handle is answered in that room's terms — revealed there, or a friend with `friends_see_me_in_rooms` on — never from a reveal, like or conversation elsewhere. For somebody the room keeps anonymous only `id`, `name` (their pseudonym there), `age` and `location` (both null), `ageBand`, `tenure`, `isOwnProfile` and `identityVisible` come back (D-030, SCRUM-1384): no exact age, city, join date or counts. A raw id that does not name them also sends `age`/`location` null, `ageBand`/`tenure` null and no `memberSince` or `stats`. `connection` is present only when `identityVisible` is true. A friend's raw id (a friendship, no block either way, no open pseudonymous conversation) is named like `GET /friends/{userId}` does (SCRUM-863). A crew's, Mix's or Lobby post's handle is that room's card for somebody it admits now — a crew's first name, a Mix's or post's pseudonym, the same fields with `ageBand` null (no event to count a band over) — and 404 for anyone else (SCRUM-864).",
   security: bearerAuth,
   request: { params: z.object({ userId: UserRefParamSchema }) },
   responses: {
@@ -687,7 +687,7 @@ registry.registerPath({
     "A Lobby room's handle (`board_post`) is taken back only while that room seats you both (its author or an accepted asker, the post standing, the room not over); then the room stands in for the shared event, and the recipient's list says `metIn.kind: \"board_post\"`. Otherwise it is the same 404. " +
     "429 `RATE_LIMITED` with `retryAfter`: 20 a day, 3 a day for an account under 24 hours old, and at most 10 unanswered at once " +
     "(not accepted, from the last 7 days; a decline, a block and a silent 201 below each hold a slot), all checked before the recipient is read. " +
-    "409 if a request is pending or accepted in either direction, if you already sent one that was declined — a rejection is not an invitation to try again — or if you already have a conversation; the person who declined may ask you. **Those 409s are said only when `identityVisible` would be true for the recipient** (SCRUM-371): to anyone else they answer 201 with this same shape and a fresh id, write nothing and notify nobody, so a room handle cannot be probed for a friend DM or an earlier request. `recipientId` may be a room handle and is echoed as sent. The response names the recipient by that ref only: their name and photo are what accepting discloses, not asking.",
+    "409 if a request is pending or accepted in either direction, if you already sent one that was declined — a rejection is not an invitation to try again — or if you already have a conversation; the person who declined may ask you. **Those 409s are said only when `identityVisible` would be true for the recipient** (SCRUM-371): to anyone else they answer 201 with this same shape and a fresh id, write nothing and notify nobody, so a room handle cannot be probed for a friend DM or an earlier request. A pair that left each other (an unmatch) is one of these: the silent 201 to anyone else, and to a caller who can see who this is 404 `User not found`, never the 409 (SCRUM-1476). `recipientId` may be a room handle and is echoed as sent. The response names the recipient by that ref only: their name and photo are what accepting discloses, not asking.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: MessageRequestCreateSchema } } },
@@ -723,7 +723,8 @@ registry.registerPath({
   tags: ["Mobile Message Requests"],
   summary: "Respond to message request",
   description:
-    "Recipient only. A request that is not yours to answer is 404, the same as one that does not exist, so a sender cannot check which request ids are real (SCRUM-371). **Only `accept` notifies the sender** (a push and a bell row, naming the accepter). `decline` and `block` send nothing: the product has no declined state, and a no is silent (SCRUM-621).",
+    "Recipient only. A request that is not yours to answer is 404, the same as one that does not exist, so a sender cannot check which request ids are real (SCRUM-371). **Only `accept` notifies the sender** (a push and a bell row, naming the accepter). `decline` and `block` send nothing: the product has no declined state, and a no is silent (SCRUM-621). " +
+    "`accept` from an account known to be under 18 is 403 `AGE_RESTRICTED` with `reasonCode` `AGE_RESTRICTED` and the participation sentence (SCRUM-1169); `decline` and `block` are open to everyone.",
   security: bearerAuth,
   request: {
     params: z.object({ requestId: z.string().uuid() }),
@@ -742,7 +743,7 @@ registry.registerPath({
   path: "/api/mobile/uploads/presigned-url",
   tags: ["Mobile Uploads"],
   summary: "Get presigned upload URL",
-  description: "Returns a presigned URL for direct file upload to S3/Tigris. URL expires in 15 minutes. Send `size` (the file's byte length) and it is signed into the URL as `content-length`: PUT exactly that many bytes. A `size` above the folder's ceiling is 400.",
+  description: "Returns a presigned URL for direct file upload to S3/Tigris. URL expires in 15 minutes. `size` (the file's byte length) is required at every app version and signed into the URL as `content-length`: PUT exactly that many bytes. A missing `size`, or one above the folder's ceiling, is 400.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: PresignedUrlRequestSchema } } },
@@ -758,6 +759,7 @@ registry.registerPath({
   path: "/api/mobile/uploads/delete",
   tags: ["Mobile Uploads"],
   summary: "Delete uploaded file",
+  description: "Only your own `profile` or `chat` upload (`<folder>/<yourId>/…` on our bucket); any other URL is 403.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: DeleteUploadRequestSchema } } },
@@ -1237,7 +1239,7 @@ registry.registerPath({
         "application/json": {
           schema: z.object({
             messageType: z.enum(["group", "private"]),
-            reason: z.string().min(1).max(200),
+            reason: ReportReasonSchema,
             description: z.string().max(2000).optional(),
           }),
         },
@@ -1263,7 +1265,7 @@ registry.registerPath({
       content: {
         "application/json": {
           schema: z.object({
-            reason: z.string().min(1).max(200),
+            reason: ReportReasonSchema,
             description: z.string().max(2000).optional(),
           }),
         },
@@ -1292,7 +1294,7 @@ registry.registerPath({
       content: {
         "application/json": {
           schema: z.object({
-            reason: z.string().min(1).max(200),
+            reason: ReportReasonSchema,
             description: z.string().max(2000).optional(),
           }),
         },
@@ -1366,11 +1368,11 @@ registry.registerPath({
   tags: ["Mobile Profile"],
   summary: "Delete your own account",
   description:
-    "Anonymises the account rather than hard-deleting the row. Events, chat messages and check-ins cascade from User, so a real delete would destroy other people's event history and conversations along with yours. An Apple-linked account's Sign in with Apple grant is revoked after the erasure when the app sends `appleAuthorizationCode` (only if the code's Apple ID is the one linked); best effort, and never a reason the deletion fails.",
+    "Anonymises the account rather than hard-deleting the row. Events, chat messages and check-ins cascade from User, so a real delete would destroy other people's event history and conversations along with yours. An Apple-linked account's Sign in with Apple grant is revoked after the erasure when the app sends `appleAuthorizationCode` (only if the code's Apple ID is the one linked); best effort, and never a reason the deletion fails. Who is deleting: the body carries `password`, `googleIdToken` or `appleIdentityToken`; with none, 403 REAUTH_REQUIRED at every app version (SCRUM-1242), audited, and nothing is erased.",
   security: bearerAuth,
   request: {
     body: {
-      required: false,
+      required: true,
       content: {
         "application/json": {
           schema: z.object({
