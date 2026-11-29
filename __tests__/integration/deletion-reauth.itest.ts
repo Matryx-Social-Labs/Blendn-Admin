@@ -135,18 +135,21 @@ describe("deleting an account asks who is deleting", () => {
     expect(await gone(id)).toBe(false)
   })
 
-  it("keeps today's answer for a request with no proof while older builds are still supported", async () => {
-    delete process.env.MOBILE_MIN_APP_VERSION
+  it.each([undefined, "1.0.0", "1.0.1"])("refuses a request with no proof, MOBILE_MIN_APP_VERSION %s, REAUTH_REQUIRED, audited", async (minimum) => {
+    if (minimum === undefined) delete process.env.MOBILE_MIN_APP_VERSION
+    else process.env.MOBILE_MIN_APP_VERSION = minimum
     const id = await person()
-    expect((await del(id)).status).toBe(200)
-  })
-
-  it("refuses a request with no proof once the minimum version carries the proof, REAUTH_REQUIRED", async () => {
-    process.env.MOBILE_MIN_APP_VERSION = "1.0.1"
-    const id = await person()
-    const res = await del(id)
-    expect(res.status).toBe(403)
-    expect(await codeOf(res)).toBe("REAUTH_REQUIRED")
+    for (const body of [undefined, {}]) {
+      const res = await del(id, body)
+      expect(res.status).toBe(403)
+      expect(await codeOf(res)).toBe("REAUTH_REQUIRED")
+    }
     expect(await gone(id)).toBe(false)
+    await new Promise((r) => setTimeout(r, 200))
+    const rows = await db.audit_logs.findMany({ where: { resource_id: id, action: "account.delete_reauth_failed" }, select: { details: true } })
+    expect(rows.map((r) => r.details)).toEqual([
+      { method: "none", why: "no_proof" },
+      { method: "none", why: "no_proof" },
+    ])
   })
 })
