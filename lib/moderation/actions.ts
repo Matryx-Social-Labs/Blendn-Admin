@@ -1,7 +1,7 @@
 import { logger } from "../logger"
 import { db } from "../db"
 import { emitChatMessageHidden, emitChatMemberMuted } from "../socket-server"
-import { AUTO_MUTE_HIDDEN_COUNT, AUTO_MUTE_WINDOW_MS, UNJUDGED_KEY } from "./config"
+import { AUTO_MUTE_HIDDEN_COUNT, AUTO_MUTE_WINDOW_MS, SWEAR_LINE_STRIKE_SCORE, UNJUDGED_KEY } from "./config"
 import type { ModerationResult, MutedBy } from "./types"
 
 /**
@@ -113,7 +113,7 @@ export async function markJudged(messageId: string): Promise<void> {
  * (D-052a): a flag whose only category is `profanity` (`checkKeywords`; a slur
  * is `slur`) is left out the same way, and so is `UNJUDGED_KEY` beside it. The
  * model's own `hide` on such a line is a flag of its own and counts
- * (`recordHide` in `index.ts`).
+ * (`recordHide` in `index.ts`), except as the last paragraph says.
  *
  * `preSaveCheck` says sharing your own number is not a reason to silence
  * somebody (`autoMute: false`), but the count that decides the NEXT mute read
@@ -123,6 +123,12 @@ export async function markJudged(messageId: string): Promise<void> {
  * carries one of those AND anything else counts. Raw SQL because a JSON key-prefix test is
  * not a Prisma filter, and `categories` is NOT NULL so the negation cannot lose
  * a row to NULL.
+ *
+ * A line hidden for a listed swear word (its keyword flag is `profanity` only),
+ * which the model scores as `harassment` and nothing else below
+ * `SWEAR_LINE_STRIKE_SCORE`, is hidden and flagged and is not a strike: the
+ * model's flag on it is left out. A second category, a higher score, a slur, or
+ * a line no swear word hid counts as before.
  */
 async function abuseHiddenCount(userId: string, chatGroupId: string, since: Date): Promise<number> {
   const [row] = await db.$queryRaw<{ n: number }[]>`
@@ -138,6 +144,20 @@ async function abuseHiddenCount(userId: string, chatGroupId: string, since: Date
                              WHERE left(k, 8) <> 'contact_' AND k <> 'profanity' AND k <> ${UNJUDGED_KEY})
          END,
          false
+       )
+       AND NOT (
+         f.source = 'auto_text'
+         AND f.categories = jsonb_build_object('harassment', f.categories -> 'harassment')
+         AND f.confidence < ${SWEAR_LINE_STRIKE_SCORE}
+         AND EXISTS (
+           SELECT 1 FROM moderation_flags k
+            WHERE k.message_id = f.message_id
+              AND k.source = 'auto_keyword'
+              AND k.auto_action = 'hidden'
+              AND k.categories ? 'profanity'
+              AND CASE WHEN jsonb_typeof(k.categories) = 'object'
+                    THEN k.categories - 'profanity' - ${UNJUDGED_KEY}::text = '{}'::jsonb END
+         )
        )`
   return row?.n ?? 0
 }

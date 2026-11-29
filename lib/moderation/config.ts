@@ -1,5 +1,14 @@
 // Confidence thresholds for moderation actions
 export const AUTO_HIDE_THRESHOLD = 0.7
+/**
+ * A line hidden for a listed swear word, which the model scores as `harassment`
+ * and nothing else, is hidden and flagged and is a strike toward the automatic
+ * mute only at this score or above (`abuseHiddenCount`). It separates the word
+ * said of nothing in particular (the model's highest, 0.81) from an insult with
+ * the word added (its lowest, 0.96); the evidence is the model's recorded scores
+ * in `__tests__/fixtures/moderation-model-scores.json`.
+ */
+export const SWEAR_LINE_STRIKE_SCORE = 0.88
 export const FLAG_THRESHOLD = 0.4
 
 // Spam detection
