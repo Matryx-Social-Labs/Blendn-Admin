@@ -235,6 +235,19 @@ describe.each(["group", "event"] as const)("the %s route", (route) => {
     expect(emitted).toEqual([`line a ${route}`, `line b ${route}`])
   })
 
+  it("still hides what the model hides, emitting nothing, when the logger throws", async () => {
+    // A throw out of the log would land in the route's catch, skip the hide and emit the line.
+    const r = await liveRoom()
+    mockCheckText.mockResolvedValue({ checked: true, result: { action: "hide", source: "openai_text", categories: { hate: 0.99 }, confidence: 0.99 } })
+    infoSpy.mockImplementation((message: string) => {
+      if (message === LINE) throw new Error("log transport down")
+    })
+    const res = await send(r, `hidden ${route}`)
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(await res.json())).toContain('"moderation_hidden":true')
+    expect(emitted).toEqual([])
+  })
+
   it("logs nothing for a line the synchronous checks hide before the race", async () => {
     const r = await liveRoom()
     mockCheckText.mockResolvedValue(CLEAN)

@@ -67,7 +67,9 @@ export async function verdictForBigRoom(
   eventId: string | null,
   messageId: string,
   check: ModerationCheck,
-  pendingText: Promise<ModerationCheck>
+  pendingText: Promise<ModerationCheck>,
+  /** Told the late verdict this waited for: the send's race log (`lib/moderation/send-race-log.ts`). */
+  onLate?: (settled: ModerationCheck) => void
 ): Promise<BigRoomOutcome> {
   if (check.checked || check.reason === "no_key" || eventId === null) return { kind: "proceed", check }
   try {
@@ -76,6 +78,7 @@ export async function verdictForBigRoom(
     const held = await db.chat_messages.updateMany({ where: { id: messageId, deleted_at: null }, data: { deleted_at: heldAt } })
     if (held.count === 0) return { kind: "removed" }
     const settled = await pendingText
+    onLate?.(settled)
     if (!settled.checked) return { kind: "refuse" }
     if (settled.result?.action === "hide") return { kind: "proceed", check: settled }
     const released = await db.chat_messages.updateMany({ where: { id: messageId, deleted_at: heldAt }, data: { deleted_at: null } })
