@@ -1,3 +1,5 @@
+// What this file proves is the erasure; who may delete (the re-auth proof) is deletion-reauth.itest.ts.
+jest.mock("@/lib/deletion-reauth", () => ({ deletionReauthRefusal: async () => null }))
 jest.mock("@/lib/cities", () => jest.requireActual("./support/empty-catalogue"))
 process.env.MOBILE_JWT_SECRET = "test-secret-at-least-32-characters-long!!"
 

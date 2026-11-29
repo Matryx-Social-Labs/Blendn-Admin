@@ -1,8 +1,8 @@
 /**
- * API M6 follow-up: `size` stays optional only for app builds that predate
- * sending it. The dashboard route always requires it; the mobile route requires
- * it from `UPLOAD_SIZE_REQUIRED_FROM_VERSION` (the X-App-Version the 426 gate
- * already reads).
+ * API M6 follow-up (SCRUM-945, SCRUM-1242): every presign requires `size`, and
+ * the size is signed into the URL. The mobile route once let a request with no
+ * `size`, or an X-App-Version before 1.0.1, have an unbound URL; every shipped
+ * build sends it, so no version is exempt.
  */
 import { NextRequest } from "next/server"
 
@@ -17,35 +17,31 @@ jest.mock("@/lib/db", () => ({ db: {} }))
 
 import { POST as mobile } from "@/app/api/mobile/uploads/presigned-url/route"
 import { POST as staff } from "@/app/api/uploads/presigned-url/route"
-import { UPLOAD_SIZE_REQUIRED_FROM_VERSION, sendsUploadSize } from "@/lib/mobile-gate"
 
-const call = (h: typeof mobile, body: unknown, version?: string) =>
+const ask = (h: typeof mobile, body: unknown, version?: string) =>
   h(
     new NextRequest("http://localhost/x", {
       method: "POST",
       headers: version ? { "x-app-version": version } : {},
       body: JSON.stringify(body),
     })
-  ).then((r) => r.status)
+  )
+const call = (h: typeof mobile, body: unknown, version?: string) => ask(h, body, version).then((r) => r.status)
 
 const photo = { filename: "a.jpg", contentType: "image/jpeg", folder: "profile" }
 
 describe("mobile presigned-url", () => {
-  it("requires size from a build that sends it", async () => {
-    expect(await call(mobile, photo, UPLOAD_SIZE_REQUIRED_FROM_VERSION)).toBe(400)
-    expect(await call(mobile, { ...photo, size: 100 }, UPLOAD_SIZE_REQUIRED_FROM_VERSION)).toBe(200)
+  it.each([undefined, "1.0.0", "0.9.0", "1.0.1", "garbage"])("refuses a request with no size, X-App-Version %s", async (version) => {
+    expect(await call(mobile, photo, version)).toBe(400)
   })
-  it("keeps older builds, and requests with no version, working without it", async () => {
-    expect(await call(mobile, photo, "1.0.0")).toBe(200)
-    expect(await call(mobile, photo)).toBe(200)
+  it("signs the declared size into the URL, whatever the version", async () => {
+    for (const version of [undefined, "1.0.0"]) {
+      const res = await ask(mobile, { ...photo, size: 100 }, version)
+      expect(res.status).toBe(200)
+      const { data } = (await res.json()) as { data: { uploadUrl: string } }
+      expect(new URL(data.uploadUrl).searchParams.get("X-Amz-SignedHeaders")).toContain("content-length")
+    }
   })
-})
-
-it("sendsUploadSize compares versions, not strings", () => {
-  expect(sendsUploadSize("1.0.10")).toBe(true)
-  expect(sendsUploadSize("1.0.0")).toBe(false)
-  expect(sendsUploadSize("garbage")).toBe(false)
-  expect(sendsUploadSize(null)).toBe(false)
 })
 
 describe("staff presigned-url", () => {

@@ -744,7 +744,7 @@ registry.registerPath({
   path: "/api/mobile/uploads/presigned-url",
   tags: ["Mobile Uploads"],
   summary: "Get presigned upload URL",
-  description: "Returns a presigned URL for direct file upload to S3/Tigris. URL expires in 15 minutes. Send `size` (the file's byte length) and it is signed into the URL as `content-length`: PUT exactly that many bytes. A `size` above the folder's ceiling is 400.",
+  description: "Returns a presigned URL for direct file upload to S3/Tigris. URL expires in 15 minutes. `size` (the file's byte length) is required at every app version and signed into the URL as `content-length`: PUT exactly that many bytes. A missing `size`, or one above the folder's ceiling, is 400.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: PresignedUrlRequestSchema } } },
@@ -1369,11 +1369,11 @@ registry.registerPath({
   tags: ["Mobile Profile"],
   summary: "Delete your own account",
   description:
-    "Anonymises the account rather than hard-deleting the row. Events, chat messages and check-ins cascade from User, so a real delete would destroy other people's event history and conversations along with yours. An Apple-linked account's Sign in with Apple grant is revoked after the erasure when the app sends `appleAuthorizationCode` (only if the code's Apple ID is the one linked); best effort, and never a reason the deletion fails.",
+    "Anonymises the account rather than hard-deleting the row. Events, chat messages and check-ins cascade from User, so a real delete would destroy other people's event history and conversations along with yours. An Apple-linked account's Sign in with Apple grant is revoked after the erasure when the app sends `appleAuthorizationCode` (only if the code's Apple ID is the one linked); best effort, and never a reason the deletion fails. Who is deleting: the body carries `password`, `googleIdToken` or `appleIdentityToken`; with none, 403 REAUTH_REQUIRED at every app version (SCRUM-1242), audited, and nothing is erased.",
   security: bearerAuth,
   request: {
     body: {
-      required: false,
+      required: true,
       content: {
         "application/json": {
           schema: z.object({
