@@ -30,8 +30,8 @@ const scoresOf = (text: string) => {
   if (!scores) throw new Error(`not a recorded line: ${text}`)
   return scores
 }
-/** Lines the fixture has no score for are answered with a recorded line's scores, named here. */
-const SCORED_LIKE: Record<string, string> = {}
+/** Lines the fixture has no score for, answered with scores a test builds from recorded ones. */
+const SCRIPTED: Record<string, Record<string, number>> = {}
 const CLEAN = { harassment: 0.0001 }
 
 const realFetch = global.fetch
@@ -43,8 +43,7 @@ beforeAll(() => {
     const { model, input: text } = JSON.parse(String(init?.body))
     expect(model).toBe(recorded.model)
     modelCalls.push(text)
-    const like = SCORED_LIKE[text]
-    const category_scores = like ? scoresOf(like) : SCORES.get(text) ?? CLEAN
+    const category_scores = SCRIPTED[text] ?? SCORES.get(text) ?? CLEAN
     return new Response(JSON.stringify({ model, results: [{ flagged: false, category_scores }] }), { status: 200 })
   })
 })
@@ -215,6 +214,14 @@ it("counts a listed-swear-word line the model also scores as a threat", async ()
   expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
 })
 
+it("counts a listed-swear-word line when the model keeps a second category on it, even under the strike score", async () => {
+  const lines = ["what a cunt of a party", "that cunt of a dj", "the cab was a cunt"]
+  lines.forEach((line, i) => (SCRIPTED[line] = { ...scoresOf(AT_NOBODY[i]), hate: 0.45 }))
+  const r = await liveRoom()
+  await sendLines(r, sendToEvent, { swearLines: lines })
+  expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
+})
+
 it("counts a slur", async () => {
   const r = await liveRoom()
   // A slur's hide counts by itself: one hidden flag, no model call.
@@ -243,7 +250,7 @@ it("adds nothing to the count for the lines it leaves out: two insults after thr
 it("counts a line with a review-only word the model hides as harassment alone, even under the strike score", async () => {
   // A review-only word is a flag for a person, not a hide: the line is the model's alone, as before.
   const lines = ["boli, what a traffic jam", "boli, what a queue at the bar", "sule, what a night"]
-  lines.forEach((line, i) => (SCORED_LIKE[line] = AT_NOBODY[i]))
+  lines.forEach((line, i) => (SCRIPTED[line] = scoresOf(AT_NOBODY[i])))
   const r = await liveRoom()
   await sendLines(r, sendToEvent, { modelLines: lines })
   expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })

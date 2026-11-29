@@ -23,7 +23,7 @@ import type { ModerationResult } from "./types"
  * (D-052a): neither starts a mute, the count that decides the NEXT mute leaves
  * both out, and the auto-unmute counts the same way (`abuseHiddenCount` in
  * `actions.ts`). The model still judges such a line, after the response
- * (`recordHide`), and its `hide` counts.
+ * (`recordHide`), and its `hide` counts, as `abuseHiddenCount` says.
  */
 export function preSaveCheck(content: string): { hide: PreSaveHide | null; keyword: ModerationResult | null } {
   // The keyword verdict goes back too: a route reuses it for `inlineFlags` rather than asking twice.
@@ -50,7 +50,7 @@ function hideBeforeSave(content: string, keyword: ModerationResult | null): PreS
  * contact detail) is put to the model. Its flag carries `UNJUDGED_KEY` until the
  * model answers (`markJudged`), so a line the model never judged stays named
  * as such in the queue and the staff alert. The model's `hide` is recorded as
- * its own flag and counts; its `flag` with a severe category is recorded as its
+ * its own flag and counts as `abuseHiddenCount` says; its `flag` with a severe category is recorded as its
  * own flag and does not count. The line is already hidden; nothing here is
  * emitted. Never throws.
  */
