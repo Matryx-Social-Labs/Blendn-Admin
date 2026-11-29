@@ -23,7 +23,7 @@ jest.mock("@/lib/photo-checks", () => ({
   recordPhotoPulled: jest.fn().mockResolvedValue(undefined),
   notePulledProfilePhoto: jest.fn().mockResolvedValue(undefined),
 }))
-jest.mock("@/lib/staff-alert", () => ({ notifyStaff: jest.fn() }))
+jest.mock("@/lib/staff-alert", () => ({ notifyStaff: jest.fn(), pageStaff: jest.fn() }))
 jest.mock("@/lib/audit-log", () => ({ auditInTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock("@/lib/email", () => ({ dashboardUrl: () => "https://dash.test" }))
 jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() } }))
@@ -42,7 +42,7 @@ jest.mock("@/lib/db", () => ({
 import { checkImageContent, type ModerationCheck } from "@/lib/moderation/openai-moderation"
 import { recordPhotoPulled } from "@/lib/photo-checks"
 import { ownedPhotoKey, sealedChatKey, withdrawFromPublic } from "@/lib/tigris"
-import { notifyStaff } from "@/lib/staff-alert"
+import { notifyStaff, pageStaff } from "@/lib/staff-alert"
 import { auditInTx } from "@/lib/audit-log"
 import { logger } from "@/lib/logger"
 import { db } from "@/lib/db"
@@ -73,7 +73,7 @@ const SEXUAL_FLAG: ModerationCheck = {
 }
 
 const vendor = checkImageContent as jest.Mock
-const page = notifyStaff as jest.Mock
+const page = pageStaff as jest.Mock
 const audit = auditInTx as jest.Mock
 const pulled = recordPhotoPulled as jest.Mock
 const withdraw = withdrawFromPublic as jest.Mock
@@ -172,6 +172,12 @@ describe.each(PATHS)("an image hide naming sexual on the $name", (path) => {
     expect(audit).toHaveBeenCalledTimes(1)
     // No actor: the platform did this, as for every automated row (lib/audit-log.ts `actsFor`).
     expect(audit).toHaveBeenCalledWith(expect.anything(), auditEntry(path.path, path.key))
+  })
+
+  it("goes to the page channel, never the ordinary staff alert (D-032)", async () => {
+    await path.run(SEXUAL_HIDE)
+    expect(page).toHaveBeenCalledTimes(1)
+    expect(notifyStaff).not.toHaveBeenCalled()
   })
 
   it("pages only after the photo is pulled", async () => {
