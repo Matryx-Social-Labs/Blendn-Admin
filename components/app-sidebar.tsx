@@ -144,12 +144,12 @@ function HelpLink() {
       <SidebarMenuItem>
         <SidebarMenuButton
           asChild
-          className="h-9 gap-2.5 rounded-md px-2.5 text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+          className="h-9 gap-2.5 px-2.5 text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
         >
           <a href={HELP_URL} target="_blank" rel="noopener noreferrer" aria-label="Help (opens in a new tab)">
-            <IconHelpCircle aria-hidden className="size-[18px] shrink-0" />
+            <IconHelpCircle aria-hidden />
             <span className="flex-1 truncate text-[0.84375rem]">Help</span>
-            <IconExternalLink aria-hidden className="size-3.5! shrink-0 text-faint-foreground" />
+            <IconExternalLink aria-hidden className="size-3.5! text-faint-foreground" />
           </a>
         </SidebarMenuButton>
       </SidebarMenuItem>
