@@ -95,6 +95,27 @@ describe("stamping", () => {
     expect(await stampOf(preStamped)).toEqual(earlier)
     expect(await knownMinorsUnstamped(db, new Date())).not.toContain(teen)
   })
+
+  it("keeps no birth date, orientation or push token for an account it stamps, as the profile PUT does", async () => {
+    const teen = await person("u18-clears", { date_of_birth: yearsAgo(16) })
+    await db.profiles.update({ where: { id: teen }, data: { orientations: ["queer"], interested_in: ["woman"], show_orientation: true } })
+    await db.push_tokens.create({ data: { user_id: teen, token: `ExponentPushToken[${teen}]`, platform: "android" } })
+    const adult = await person("u18-clears-adult", { date_of_birth: yearsAgo(30) })
+    await db.push_tokens.create({ data: { user_id: adult, token: `ExponentPushToken[${adult}]`, platform: "ios" } })
+
+    expect(await stampKnownMinors(db, new Date())).toContain(teen)
+
+    const row = await db.profiles.findUniqueOrThrow({ where: { id: teen } })
+    expect(row.under_18_since).not.toBeNull()
+    expect([row.date_of_birth, row.age]).toEqual([null, null])
+    expect([row.orientations, row.interested_in, row.show_orientation]).toEqual([[], [], false])
+    // Still known to be under 18 by its stamp, so still due 14 days on.
+    expect(await dueForDeletion(db, new Date(Date.now() + 15 * DAY_MS))).toContain(teen)
+    expect(await db.push_tokens.count({ where: { user_id: teen } })).toBe(0)
+    expect((await db.profiles.findUniqueOrThrow({ where: { id: adult } })).date_of_birth).not.toBeNull()
+    expect(await db.push_tokens.count({ where: { user_id: adult } })).toBe(1)
+    await db.push_tokens.deleteMany({ where: { user_id: adult } })
+  })
 })
 
 describe("--apply", () => {

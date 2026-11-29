@@ -6,7 +6,7 @@ import { NextRequest } from "next/server"
  * The owner's ruling, 2026-09-27: a new account is an adult. Email sign-up
  * needs an age of 18 or over; a Google or Apple account, which arrives with no
  * age, cannot finish onboarding until a birth date of 18+ is on file; the
- * server refuses any new age or birth date under 18. Accounts made before the
+ * server locks an account that enters an age or birth date under 18 (D-027). Accounts made before the
  * ruling are left alone — an onboarded 16-year-old keeps using the app.
  * Real routes, real rows.
  */
@@ -106,22 +106,25 @@ describe("finishing onboarding", () => {
     expect((await db.profiles.findUniqueOrThrow({ where: { id } })).onboarded).toBe(false)
   })
 
-  it("refuses a birth date under 18, and stores none of it", async () => {
+  it("refuses a birth date under 18, stores none of it, and locks the account", async () => {
     const { id, token } = await person("ao-dob17", { onboarded: false })
     const res = await put(id, token, { dateOfBirth: bornYearsAgo(17), onboarded: true })
 
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(403)
     const row = await db.profiles.findUniqueOrThrow({ where: { id } })
     expect(row.date_of_birth).toBeNull()
     expect(row.onboarded).toBe(false)
+    expect(row.under_18_since).not.toBeNull()
   })
 
-  it("refuses an age under 18", async () => {
+  it("refuses an age under 18, stores none of it, and locks the account", async () => {
     const { id, token } = await person("ao-age17", { onboarded: false })
     const res = await put(id, token, { age: 17 })
 
-    expect(res.status).toBe(400)
-    expect((await db.profiles.findUniqueOrThrow({ where: { id } })).age).toBeNull()
+    expect(res.status).toBe(403)
+    const row = await db.profiles.findUniqueOrThrow({ where: { id } })
+    expect(row.age).toBeNull()
+    expect(row.under_18_since).not.toBeNull()
   })
 
   it("holds a stored 17 and lets a stored 18 finish — the line is 18 exactly", async () => {

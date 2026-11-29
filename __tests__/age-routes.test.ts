@@ -25,6 +25,13 @@ jest.mock("@/lib/db", () => ({ db: mockDb }))
 // The room's lens is its own suite (tonight-answer.itest.ts): a room that asks nothing, here.
 jest.mock("@/lib/tonight", () => ({ lensForEvent: jest.fn().mockResolvedValue(null) }))
 
+// The lock's writes are their own suite (under-18-entry.itest.ts); here, that the route calls it.
+const mockStampUnder18 = jest.fn().mockResolvedValue(undefined)
+jest.mock("@/lib/under-18-lock", () => ({
+  stampUnder18: (...a: unknown[]) => mockStampUnder18(...a),
+  endStampedCheckIns: jest.fn().mockResolvedValue({ checkedOut: [], unchanged: [], failed: [] }),
+}))
+
 const mockAuth = jest.fn()
 jest.mock("@/lib/mobile-auth", () => ({
   getAuthenticatedUser: (...a: unknown[]) => mockAuth(...a),
@@ -149,16 +156,18 @@ describe("PUT /profiles/:userId — dating intent", () => {
     expect(res.status).toBe(200)
   })
 
-  it("refuses an age lowered under 18, so the two-request bypass never lands", async () => {
+  it("locks the account on an age lowered under 18, so the two-request bypass never lands", async () => {
     /*
      * The two-request bypass: set 25, tick dating, then set 15. It used to be
-     * stripped; since SCRUM-330 a new age under 18 is refused outright.
+     * stripped; since D-027 a new age under 18 locks the account.
      */
     mockDb.profiles.findUnique.mockResolvedValue({ age: 25, intent_default: ["dating", "friendship"] })
     const res = await putProfile(profileReq({ age: 15 }), {
       params: Promise.resolve({ userId: USER }),
     })
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(403)
+    expect((await res.json()).reasonCode).toBe("AGE_RESTRICTED")
+    expect(mockStampUnder18).toHaveBeenCalledWith(expect.anything(), [USER], expect.any(Date))
     expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
   })
 
@@ -493,14 +502,15 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
     expect(res.status).toBe(200)
   })
 
-  it("refuses the same request when the date makes them 17", async () => {
-    // Refused at the schema now (SCRUM-330): a new birth date under 18 is not stored at all.
+  it("locks the account on the same request when the date makes them 17", async () => {
+    // A new birth date under 18 is not stored at all (D-027): the account is stamped instead.
     mockDb.profiles.findUnique.mockResolvedValue({ age: null, date_of_birth: null, intent_default: [] })
     const res = await putProfile(
       profileReq({ dateOfBirth: dobForAge(17), intent_default: ["dating"] }),
       { params: Promise.resolve({ userId: USER }) }
     )
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(403)
+    expect(mockStampUnder18).toHaveBeenCalledWith(expect.anything(), [USER], expect.any(Date))
     expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
   })
 
@@ -515,8 +525,8 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
     expect(update.age).toBe(28)
   })
 
-  it("refuses a corrected birth date that puts them under 18", async () => {
-    // The two-request bypass again, walked through the new field: refused since SCRUM-330.
+  it("locks the account on a corrected birth date that puts them under 18", async () => {
+    // The two-request bypass again, walked through the new field: a lock since D-027.
     mockDb.profiles.findUnique.mockResolvedValue({
       age: 25,
       date_of_birth: null,
@@ -525,7 +535,8 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
     const res = await putProfile(profileReq({ dateOfBirth: dobForAge(16) }), {
       params: Promise.resolve({ userId: USER }),
     })
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(403)
+    expect(mockStampUnder18).toHaveBeenCalledWith(expect.anything(), [USER], expect.any(Date))
     expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
   })
 
@@ -535,13 +546,14 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
      * from "not sent" at the write. Without the schema refusing it, a typo
      * would save nothing and the person would be told their profile saved.
      */
-    for (const bad of ["not-a-date", "2026-02-30", "3000-01-01", dobForAge(9)]) {
+    for (const bad of ["not-a-date", "2026-02-30", "3000-01-01", dobForAge(130)]) {
       mockDb.profiles.upsert.mockClear()
       const res = await putProfile(profileReq({ dateOfBirth: bad }), {
         params: Promise.resolve({ userId: USER }),
       })
       expect(res.status).toBe(400)
       expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
+      expect(mockStampUnder18).not.toHaveBeenCalled()
     }
   })
 })
