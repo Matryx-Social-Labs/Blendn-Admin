@@ -3406,6 +3406,11 @@ model sponsored_creatives {
   moderation_status moderation_status_type @default(pending)
   approved_by       String?
   approved_at       DateTime?              @db.Timestamptz(6)
+  /// The brand's name as the reviewer saw it when approving (SCRUM-1540). A
+  /// room names the brand only while `sponsors.name` still equals it, exactly;
+  /// otherwise the app says "Partner". Null when rejected, pending, or approved
+  /// before this column existed.
+  approved_sponsor_name String?
   created_at        DateTime               @default(now()) @db.Timestamptz(6)
 
   message event_sponsored_messages  @relation(fields: [message_id], references: [id], onDelete: Cascade)

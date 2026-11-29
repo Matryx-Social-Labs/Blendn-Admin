@@ -25,6 +25,7 @@ const mockDb = {
 }
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
+jest.mock("@/lib/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }))
 jest.mock("@/lib/socket-server", () => ({
   emitChatMessage: jest.fn(),
   socketsInChatRoom: jest.fn().mockResolvedValue(3),
@@ -70,6 +71,7 @@ beforeEach(() => {
     id: "creative-1",
     content: "Stay hydrated",
     media_url: null,
+    approved_sponsor_name: "Bira 91",
   })
   mockDb.chat_group_members.findMany.mockResolvedValue([
     { user_id: "user-a" },
@@ -186,6 +188,14 @@ describe("the happy path", () => {
 describe("the brand's name", () => {
   const stored = () => mockDb.chat_messages.create.mock.calls[0][0].data
   const live = () => jest.requireMock("@/lib/socket-server").emitChatMessage.mock.calls[0][1]
+  /** Warnings about this send's brand name; the sweep also warns about other things this mock db cannot do. */
+  const nameWarnings = () =>
+    (jest.requireMock("@/lib/logger").logger.warn as jest.Mock).mock.calls.filter(([message]) => message === "Sponsored send without its brand name")
+  /** The brand is called `name` now, and its running creative was approved under `approved`. */
+  const brand = (name: string, approved: string | null = name) => {
+    mockDb.sponsors.findUnique.mockResolvedValue({ name })
+    mockDb.sponsored_creatives.findFirst.mockResolvedValue({ id: "creative-1", content: "Stay hydrated", media_url: null, approved_sponsor_name: approved })
+  }
 
   it("keeps the content head exactly as installed builds read it", async () => {
     await sweepSponsored(NOW)
@@ -212,7 +222,7 @@ describe("the brand's name", () => {
   })
 
   it("is cleaned: no line breaks, no brackets, one space between words", async () => {
-    mockDb.sponsors.findUnique.mockResolvedValue({ name: "  Bira\n91]\r\n\t Taproom ]" })
+    brand("  Bira\n91]\r\n\t Taproom ]")
 
     await sweepSponsored(NOW)
 
@@ -221,7 +231,7 @@ describe("the brand's name", () => {
   })
 
   it("loses controls, bidi overrides and zero-width spaces, and keeps the joiners scripts and emoji need", async () => {
-    mockDb.sponsors.findUnique.mockResolvedValue({ name: "Acme\u202E\u0007 Tap\u200Broom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ" })
+    brand("Acme\u202E\u0007 Tap\u200Broom \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ಕ\u200Cಾಫಿ")
 
     await sweepSponsored(NOW)
 
@@ -229,7 +239,7 @@ describe("the brand's name", () => {
   })
 
   it("carries the name beside a photo's media fields, and on the photo's live payload", async () => {
-    mockDb.sponsored_creatives.findFirst.mockResolvedValue({ id: "creative-1", content: "Stay hydrated", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg" })
+    mockDb.sponsored_creatives.findFirst.mockResolvedValue({ id: "creative-1", content: "Stay hydrated", media_url: "https://cdn.example/a.jpg", media_type: "image/jpeg", approved_sponsor_name: "Bira 91" })
 
     await sweepSponsored(NOW)
 
@@ -239,7 +249,7 @@ describe("the brand's name", () => {
   })
 
   it("is clipped to the length a brand name may have", async () => {
-    mockDb.sponsors.findUnique.mockResolvedValue({ name: "B".repeat(200) })
+    brand("B".repeat(200))
 
     await sweepSponsored(NOW)
 
@@ -254,12 +264,64 @@ describe("the brand's name", () => {
     { label: "only invisible characters", sponsor: { name: "\u200B\u202E\u200D \uFEFF" } },
   ])("is absent, never empty, with $label", async ({ sponsor }) => {
     mockDb.sponsors.findUnique.mockResolvedValue(sponsor)
+    if (sponsor) brand(sponsor.name)
 
     await sweepSponsored(NOW)
 
     expect(stored().content).toBe("📣 [Sponsored]\nStay hydrated")
     expect(stored().metadata).not.toHaveProperty("sponsor_name")
     expect(live()).not.toHaveProperty("sponsorName")
+  })
+  describe("is the name a reviewer approved", () => {
+    it("reads the approved name off the revision it sends", async () => {
+      await sweepSponsored(NOW)
+
+      expect(mockDb.sponsored_creatives.findFirst.mock.calls[0][0].select).toMatchObject({ approved_sponsor_name: true })
+    })
+
+    it("is absent after a rename since the approval, with one warning naming only the campaign", async () => {
+      brand("Bira 91 Taproom", "Bira 91")
+
+      await sweepSponsored(NOW)
+
+      expect(stored().content).toBe("📣 [Sponsored]\nStay hydrated")
+      expect(stored().metadata).toMatchObject({ sponsored_message_id: CAMPAIGN })
+      expect(stored().metadata).not.toHaveProperty("sponsor_name")
+      expect(live()).not.toHaveProperty("sponsorName")
+      expect(nameWarnings()).toEqual([["Sponsored send without its brand name", { campaignId: CAMPAIGN }]])
+    })
+
+    it("is absent for a revision approved before the approved name was recorded", async () => {
+      brand("Bira 91", null)
+
+      await sweepSponsored(NOW)
+
+      expect(stored().metadata).not.toHaveProperty("sponsor_name")
+      expect(live()).not.toHaveProperty("sponsorName")
+      expect(nameWarnings()).toHaveLength(1)
+    })
+
+    it.each([
+      ["a trailing space", "Bira 91 "],
+      ["a different case", "BIRA 91"],
+      ["a line break the room would clean away", "Bira\n91"],
+    ])("is compared exactly, before cleaning: %s is a different name", async (_label, current) => {
+      brand(current, "Bira 91")
+
+      await sweepSponsored(NOW)
+
+      expect(stored().metadata).not.toHaveProperty("sponsor_name")
+    })
+
+    it("is sent, with no warning, when the brand is still called what was approved", async () => {
+      brand("Bira 91", "Bira 91")
+
+      await sweepSponsored(NOW)
+
+      expect(stored().metadata.sponsor_name).toBe("Bira 91")
+      expect(live().sponsorName).toBe("Bira 91")
+      expect(nameWarnings()).toEqual([])
+    })
   })
 })
 
