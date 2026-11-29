@@ -801,10 +801,10 @@ events, so the id is gone and answers like any unknown id.
 
 ### Notifications: preferences, row details, badge (Flow 9)
 
-**`GET` / `PUT /me/notification-preferences`**: `{ matches, crew, night }`, all
+**`GET` / `PUT /me/notification-preferences`**: `{ matches, crew, night, waves }`, all
 booleans, all `true` by default. `PUT` takes any non-empty subset (a missing key is
 left as it is; an unknown key or a non-boolean is a 400 `VALIDATION_FAILED`) and
-answers all three. `GET` also says **`mutedRooms`**, an integer: how many rooms you
+answers all four. `GET` also says **`mutedRooms`**, an integer: how many rooms you
 have silenced, exactly the ones `GET /me/muted-rooms` lists, counted up to **1000**
 (show "999+" at 1000); a person with more than 10,000 muted rooms to look through reads a lower bound. `PUT` does not send it. The send path honours the switches, on
 the single and the bulk sender:
@@ -814,13 +814,14 @@ the single and the bulk sender:
 | `matches`, Matches and friends | `match`, `reveal_request`, `reveal`, `friend_request`, `friend_accepted`, `board_request`, `board_request_accepted` |
 | `crew`, Your crew | `crew_invite`, `crew_here`, `blend` |
 | `night`, After the night | `rating_request` |
+| `waves`, Waves | `wave`, and its bell row too (SCRUM-1527) |
 
-They stop the **push only**; the bell row is written first, as for `push_enabled`
+`matches`, `crew` and `night` stop the **push only**; the bell row is written first, as for `push_enabled`
 (the master, which is still on top of these). **Offers keep their own pair**,
 `GET/PUT /me/offers` (`enabled`, `pushes`), and are *opt-in* by App Store rule:
 `pushes` defaults off. A DM, a message request, a room reply (muted per room), an
 event's change and a report's outcome have no switch here. Stored as
-`profiles.push_matches`, `push_crew`, `push_night`.
+`profiles.push_matches`, `push_crew`, `push_night`, `push_waves`.
 
 **`GET /notifications`** items gain, all optional:
 
@@ -1316,8 +1317,22 @@ anonymous conversation.
   you here) may be sent until the room closes (`chatWindowState`: the event's end
   plus its window, or a venue day's reset), even if either of you has left.
 - **One-way** sends `room:wave` to them. **Mutual** sends `room:match` to both
-  instead, and the match push to the earlier waver only. **No push for a single
-  wave.**
+  instead, and the match push to the earlier waver only.
+- **The wave push** (SCRUM-1527): a new one-way wave while both of you are
+  checked in now pushes the person waved at, once: title the event's name
+  (60 characters, then "..."), body "Someone at {event} waved at you". Nothing of
+  the sender: no name, pseudonym, photo or id, on the lock screen or in `data`.
+  Sent with the ping and only where the ping goes; a wave back sends none (it is
+  a match's push, or one of you may have left). At most **3 an hour** per
+  recipient, counted from their `wave` bell rows; a later wave is stored, listed
+  and pinged as ever, with no push and no bell row. Nothing for somebody whose
+  `waves` switch is off. On the wire `data` is `{ type: "group_message",
+  kind: "wave", chatGroupId, eventId, notificationId }`, which every installed
+  build opens on the event's room (it reads `kind` for crew and Blend rooms
+  only); a build that knows waves keys on `kind: "wave"`; the bell row's `kind` is `wave`, its `title` the body's
+  sentence, and its `data` the same room shape. Android channel `messages`
+  (`matches` on a Flow 9 build); quiet hours never hold it, since its recipient
+  is checked in.
 - **Limits, read before anything about the recipient** (so a 429 says nothing
   about them): 20 per room per hour, 60 a day; an account under 24 h old 5 per
   room per hour and 15 a day; once 20 of your waves in the last 24 h are

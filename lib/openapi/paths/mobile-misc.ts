@@ -795,6 +795,7 @@ const NotificationPreferencesSchema = z
     matches: z.boolean().describe("Matches and friends: match, reveal and its request, friend request and accepted, Lobby ask and its answer."),
     crew: z.boolean().describe("Your crew: invite, \"We're here\", a Mix."),
     night: z.boolean().describe("After the night: \"How was it?\"."),
+    waves: z.boolean().describe("Somebody in the room waved at you. Off sends nothing, not even a bell row; the room's wave list still has them."),
   })
   .openapi("NotificationPreferences")
 
@@ -819,7 +820,7 @@ registry.registerPath({
   tags: ["Mobile Notifications"],
   summary: "Which kinds of push you want",
   description:
-    "All three default to true. They stop the push only; the bell still fills. Offers keep `GET/PUT /me/offers`. The GET also says `mutedRooms`: how many rooms you have silenced, the ones `GET /me/muted-rooms` lists, counted up to 1000 (show \"999+\" at 1000). PUT does not send it.",
+    "All four default to true. `matches`, `crew` and `night` stop the push only; the bell still fills. `waves` off sends nothing, bell row included. Offers keep `GET/PUT /me/offers`. The GET also says `mutedRooms`: how many rooms you have silenced, the ones `GET /me/muted-rooms` lists, counted up to 1000 (show \"999+\" at 1000). PUT does not send it.",
   security: bearerAuth,
   responses: {
     200: { description: "The switches", content: { "application/json": { schema: wrap(NotificationPreferencesSchema.extend({ mutedRooms: z.number().int().min(0).max(1000) })) } } },
@@ -832,7 +833,7 @@ registry.registerPath({
   path: "/api/mobile/me/notification-preferences",
   tags: ["Mobile Notifications"],
   summary: "Change which kinds of push you want",
-  description: "Any non-empty subset of real booleans; a missing one is left as it is; an unknown key is a 400. Answers all three.",
+  description: "Any non-empty subset of real booleans; a missing one is left as it is; an unknown key is a 400. Answers all four.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: NotificationPreferencesSchema.partial().strict() } } },
@@ -894,6 +895,7 @@ const NotificationSchema = z.object({
     "report_actioned",
     "event_cancelled",
     "board_post_removed",
+    "wave",
   ]),
   title: z.string(),
   body: z.string(),
