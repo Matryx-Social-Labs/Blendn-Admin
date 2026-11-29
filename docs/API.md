@@ -1476,7 +1476,8 @@ reported. A friend under a pseudonym stays visible in chat. One direction for a
 report: the person you reported still reads, hears and sees you type. The
 Lobby (the list, one post, the preview, the room's card, `lobby.newCount`)
 leaves out the same people plus friends, as the lists above; an ask to such a
-post is the 404 of a post that is gone, and `GET /board/requests`, the room
+post is the 404 of a post that is gone (a closed pair's ask is answered as a
+stranger's and silenced, as before), and `GET /board/requests`, the room
 card's counts and the ask cap leave out asks to or from anybody your chat
 hides. An ask from somebody the post's author reported is taken and answered
 as any is, and silenced: the author is never pushed or shown it.
@@ -4799,7 +4800,7 @@ screens call it the Lobby (SCRUM-1026).
 | GET | `/events/:eventId/board/summary` | A reader, or anybody checked in: "From the Lobby" for the room |
 | GET, PUT | `/events/:eventId/board/alerts` | A reader: your three alert switches for this event |
 | POST | `/events/:eventId/board/seen` | A reader: `{ at? }`, the newest post's `createdAt` on the page you were shown; moves your seen marker forward (never back; a future time is now; none is now). Answers `{ seenAt }`. Read by `lobby.newCount` on `GET /me/rsvps` |
-| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus an author your Lobby shows (not blocked either way, a closed pair, somebody you reported or a friend: the 404 of a post that is gone), not a `chat` post, not a full offer, and not asked before |
+| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus an author your Lobby shows (not blocked either way, somebody you reported or a friend: the 404 of a post that is gone; a closed pair's ask is taken and silenced, as a linked pair's is), not a `chat` post, not a full offer, and not asked before |
 | GET | `/board/requests` | Yours, both directions |
 | PATCH | `/board/requests/:requestId` | `{ action: accept \| decline \| withdraw }` |
 

@@ -172,7 +172,7 @@ describe("you cannot ask somebody who has not posted", () => {
      * `keptApartIn`, blocks both ways, plus closed pairs, the reported and
      * friends, SCRUM-1476) is both.
      */
-    expect(codeOnly(read(...SEND))).toContain("hiddenInRooms(user.userId)).has(post.author_id)")
+    expect(codeOnly(read(...SEND))).toContain("hiddenInRooms(user.userId)")
   })
 })
 

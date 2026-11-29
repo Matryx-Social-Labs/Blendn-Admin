@@ -1005,8 +1005,10 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
       expect((await db.board_posts.findUniqueOrThrow({ where: { id: postId } })).spaces_left).toBe(2)
       expect(await db.private_conversations.count({ where: { origin_board_request_id: body.data.id } })).toBe(0)
 
-      // The asker still has it, pending and live, and can withdraw it as any ask.
-      expect((await list(asker)).outgoing.find((r) => r.id === body.data.id)).toMatchObject({ status: "pending", live: true })
+      // The asker still has it, pending, and can withdraw it as any ask. Live too, except for a closed pair:
+      // the author's post has left the asker's Lobby (SCRUM-1476), so the ask reads as one on a withdrawn post,
+      // as an ask to a blocked author does (`outstandingAsk`).
+      expect((await list(asker)).outgoing.find((r) => r.id === body.data.id)).toMatchObject({ status: "pending", live: kind !== "closed conversation" })
       expect((await answer(asker, body.data.id, "withdraw")).status).toBe(200)
     }
   )

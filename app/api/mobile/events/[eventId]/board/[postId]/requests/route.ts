@@ -6,7 +6,7 @@ import { ALREADY_ASKED, boardRefusal, lobbyState, lobbyStateRefusal } from "@/li
 import { asTheAskerSees, boardWriteDenial, checkBoardText } from "@/lib/board-access"
 import { lockPair, pairIsLinked } from "@/lib/friends"
 import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
-import { keptApartFrom } from "@/lib/conversations"
+import { closedPairKeys, keptApartFrom } from "@/lib/conversations"
 import { BOARD } from "@/lib/constants"
 import { hidesTickets } from "@/lib/lobby"
 import { db } from "@/lib/db"
@@ -107,8 +107,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     /*
      * Whoever's post the asker's Lobby hides (`hiddenInRooms`): a block either
-     * way, a closed pair, somebody they reported, a friend (the owner's rule,
-     * D19). Someone you blocked must not be able to reach you either, and a
+     * way, somebody they reported, a friend (the owner's rule, D19). Not a closed
+     * pair: that ask is answered as a stranger's is, and silenced below (H1/H4). Someone you blocked must not be able to reach you either, and a
      * board request is a message to a stranger with a name attached at the
      * other end.
      *
@@ -116,7 +116,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * is not in their Lobby, and telling the asker why tells them a fact about
      * somebody else's decision, which is the one thing a block should not leak.
      */
-    if ((await hiddenInRooms(user.userId)).has(post.author_id)) {
+    const [hidden, closed] = await Promise.all([hiddenInRooms(user.userId), closedPairKeys(user.userId)])
+    if (hidden.has(post.author_id) && !closed.has(post.author_id)) {
       return notFoundResponse("That post is no longer in the Lobby")
     }
 

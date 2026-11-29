@@ -1002,7 +1002,7 @@ registry.registerPath({
     "waiting, declined, withdrawn or accepted — is a 409 \"You have already " +
     "asked — give them a moment\", the same sentence whatever became of it, so " +
     "the refusal never tells the asker they were declined. A post by somebody " +
-    "blocked either way, a closed pair, somebody you reported or a friend is the same 404 as a post that is gone. A `chat` post " +
+    "blocked either way, somebody you reported or a friend is the same 404 as a post that is gone (a closed pair's ask is taken and silenced). A `chat` post " +
     "takes no requests (422); an offer at `spacesLeft: 0` is 409 \"That offer " +
     "is full\". Closed once the doors open (403). A `message` " +
     "gets the post's moderation checks; a hit is a 422 and nothing is sent.",

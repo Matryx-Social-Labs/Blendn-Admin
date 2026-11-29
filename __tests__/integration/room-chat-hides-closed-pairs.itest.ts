@@ -236,7 +236,7 @@ describe("the Lobby: posts, one post, asks and the summary", () => {
     expect([toX.status, toX.body.error]).toEqual([toB.status, toB.body.error])
   })
 
-  it("an ask to a hidden author is the blocked author's answer; C's ask to V is not shown to V", async () => {
+  it("an ask to a hidden author is the blocked author's answer, a closed pair's is a stranger's; C's ask to V is not shown to V", async () => {
     // An open Lobby (before doors).
     const host = await person("rch-host2")
     const future = await liveEvent(host.id)
@@ -248,8 +248,15 @@ describe("the Lobby: posts, one post, asks and the summary", () => {
     const [ofV, ofC, ofB, ofX, ofS] = [await postBy(future.eventId, V), await postBy(future.eventId, C), await postBy(future.eventId, B), await postBy(future.eventId, X), await postBy(future.eventId, S)]
     const toB = await ask(V, ofB)
     expect(toB.status).toBe(404)
-    for (const res of [await ask(V, ofC), await ask(V, ofX), await ask(X, ofV)]) expect([res.status, res.body.error]).toEqual([toB.status, toB.body.error])
-    expect(await db.board_requests.count({ where: { event_id: future.eventId, OR: [{ from_user_id: V.id }, { from_user_id: X.id }] } })).toBe(0)
+    const toC = await ask(V, ofC)
+    expect([toC.status, toC.body.error]).toEqual([toB.status, toB.body.error])
+    expect(await db.board_requests.count({ where: { event_id: future.eventId, from_user_id: V.id, to_user_id: C.id } })).toBe(0)
+    // A closed pair's ask is answered as a stranger's (H1/H4, task 23): pending to the asker, silenced, never shown.
+    for (const [from, postId] of [[V, ofX], [X, ofV]] as const) {
+      const res = await ask(from, postId)
+      expect([res.status, res.body.data?.status]).toEqual([201, "pending"])
+      expect((await db.board_requests.findUniqueOrThrow({ where: { id: res.body.data.id } })).silenced_at).not.toBeNull()
+    }
 
     // One direction: C may ask on V's post and is answered as anybody is; it is
     // silenced, so V is never pushed or shown it. The stranger's ask is the control.
@@ -257,7 +264,7 @@ describe("the Lobby: posts, one post, asks and the summary", () => {
     expect(fromC.status).toBe(201)
     expect((await ask(S, ofV)).status).toBe(201)
     const rows = await db.board_requests.findMany({ where: { event_id: future.eventId, to_user_id: V.id }, select: { id: true, from_user_id: true, silenced_at: true } })
-    expect(rows.map((r) => [label.get(r.from_user_id), r.silenced_at !== null]).sort()).toEqual([["C", true], ["S", false]])
+    expect(rows.map((r) => [label.get(r.from_user_id), r.silenced_at !== null]).sort()).toEqual([["C", true], ["S", false], ["X", true]])
     const asks = await call(asksRoute.GET, "/api/mobile/board/requests", V)
     expect(asks.status).toBe(200)
     const shown = JSON.stringify(asks.body.data)
