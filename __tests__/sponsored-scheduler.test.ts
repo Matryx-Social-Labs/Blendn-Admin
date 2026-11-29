@@ -271,7 +271,10 @@ describe("the brand's name", () => {
     expect(stored().content).toBe("📣 [Sponsored]\nStay hydrated")
     expect(stored().metadata).not.toHaveProperty("sponsor_name")
     expect(live()).not.toHaveProperty("sponsorName")
+    // Not a rename: with no brand, or a name that cleans to nothing, there is nothing to warn about.
+    expect(nameWarnings()).toEqual([])
   })
+
   describe("is the name a reviewer approved", () => {
     it("reads the approved name off the revision it sends", async () => {
       await sweepSponsored(NOW)

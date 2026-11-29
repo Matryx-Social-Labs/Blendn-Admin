@@ -188,6 +188,11 @@ describe("a sponsored send names its brand only as a reviewer approved it", () =
     signIn(sponsor, "sponsor")
     await saveMyBrand({ name: renamed, website: "", logo_url: "" })
     expect(await db.sponsors.findUniqueOrThrow({ where: { id: sponsorId }, select: { name: true } })).toEqual({ name: renamed })
+    // The rename leaves the approval as it was: no re-queue, and the approved name is still the old one.
+    expect(await db.sponsored_creatives.findUniqueOrThrow({ where: { id: creativeId }, select: { moderation_status: true, approved_sponsor_name: true } })).toEqual({
+      moderation_status: "approved",
+      approved_sponsor_name: original,
+    })
 
     await sweepSponsored(new Date())
     const [first] = await sentRows(campaignId)

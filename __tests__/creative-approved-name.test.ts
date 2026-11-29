@@ -43,6 +43,8 @@ describe("approving a creative", () => {
   it("records the brand name in the same conditional write that records the approver", async () => {
     await decideCreative(CREATIVE, "approve", undefined, "Bira 91")
 
+    // The name compared is the brand's own, read with the creative.
+    expect(mockDb.sponsored_creatives.findUnique.mock.calls[0][0].select.message.select.sponsor).toEqual({ select: { name: true } })
     expect(tx.sponsored_creatives.updateMany).toHaveBeenCalledTimes(1)
     expect(written().where).toEqual({ id: CREATIVE, moderation_status: "pending" })
     expect(written().data).toMatchObject({ moderation_status: "approved", approved_by: "admin-1", approved_sponsor_name: "Bira 91" })

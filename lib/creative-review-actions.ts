@@ -116,6 +116,7 @@ export async function getCreativeQueue(): Promise<CreativeQueueRow[]> {
  * (`CreativeQueueRow.brandName`). An approval is of that name too: it is stored
  * as `approved_sponsor_name`, and a room names the brand only while it is still
  * called exactly that (`sendOne`, `lib/sponsored-scheduler.ts`; SCRUM-1540).
+ * The argument only refuses a stale card; what is stored is the name read here.
  */
 export async function decideCreative(
   creativeId: string,
