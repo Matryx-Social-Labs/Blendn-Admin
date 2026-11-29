@@ -2,7 +2,7 @@ import { test, expect, chromium, type Browser, type Page } from "@playwright/tes
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
-import { visibleNavFor } from "../lib/dashboard-nav"
+import { HELP_URL, visibleNavFor } from "../lib/dashboard-nav"
 import { ownsHeader } from "../lib/dashboard-route-content"
 import { ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
@@ -157,6 +157,15 @@ test.describe("the shell", () => {
       }
       await expect(page.locator('nav[aria-label="Breadcrumb"] li').first()).toHaveText(CARD[role].org)
 
+      // Help (SCRUM-1156): once for every host, at the sidebar's foot, out to the docs in a new tab; never for an admin.
+      const help = sidebar(page).locator(`a[href="${HELP_URL}"]`)
+      await expect(help).toHaveCount(role === "admin" ? 0 : 1)
+      if (role !== "admin") {
+        await expect(help).toBeVisible()
+        await expect(help).toHaveAttribute("target", "_blank")
+        await expect(help).toHaveAccessibleName("Help (opens in a new tab)")
+      }
+
       // Its headings, in order: the kit's for hosts, the six for an admin.
       if (role !== "outsider") {
         await expect(sidebar(page).locator('[data-slot="nav-group-label"]')).toHaveText(NAV_GROUPS[role])
@@ -257,6 +266,20 @@ test.describe("the shell", () => {
     await expect(page).toHaveURL(/\/dashboard\/attendees$/)
     await expect(sheet).toBeHidden()
     await assertHeading(page)
+
+    // Help opens the docs in a new tab, which leaves the pathname alone: the sheet still closes behind it.
+    await trigger(page).click()
+    await expect(sheet).toBeVisible()
+    const docs = sheet.locator(`a[href="${HELP_URL}"]`)
+    await expect(docs).toBeVisible()
+    await page.screenshot({ path: "test-results/screens/help-link-375-sheet.png", animations: "disabled" })
+    // The docs are never fetched: the new tab is answered here, so CI does not depend on the docs site.
+    await ctx.route(`${HELP_URL}**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "docs" }))
+    const [popup] = await Promise.all([ctx.waitForEvent("page"), docs.click()])
+    expect(popup.url()).toBe(HELP_URL)
+    await popup.close()
+    await expect(sheet).toBeHidden()
+    await expect(page).toHaveURL(/\/dashboard\/attendees$/)
 
     await trigger(page).click()
     await expect(sheet).toBeVisible()

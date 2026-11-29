@@ -3375,6 +3375,12 @@
       "mutation": "Each applied to a copy of the file and restored from it. (M1) lib/event-page.ts: loadEventPage lets through an actor with resolveSponsorGrant for the event. (M2) lib/socket-ops-auth.ts: eventOpsView lets through an actor with the grant. (M3) app/api/events/[id]/chat/messages/route.ts: the grant gives canOperate. (M4) lib/rbac.ts: eventPermissions gives role 'sponsor' the venue's row (the claim docs/LIVE-EVENT-INSIGHTS.md made).",
       "observed": "M1: 1 of 5 failing (the event page). M2: 1 of 5 (ops socket). M3: 1 of 5 (room feed). M4: 4 of 5 (all but the grant test). Restored each from a copy; 5 of 5 on blendn_t10 (migrate deploy).",
       "date": "2026-11-29"
+    },
+    "help-link-host-nav.test.tsx": {
+      "guards": "SCRUM-1156: each host role (organizer with a plan card, venue_owner and sponsor without) renders exactly one Help link to https://organizers.blendn.app/docs at the foot of the sidebar, with target=_blank, rel=\"noopener noreferrer\" and the name \"Help (opens in a new tab)\"; app_admin renders none; the docs URL is in no dashboardNav entry and mayReachRoute refuses it for every role (an external link is not a route); showsHelp fails closed for undefined, attendee and unknown roles; it sits above the organizer's plan card, which stays.",
+      "mutation": "Each applied to a copy of the file and restored from it. (M2404) components/app-sidebar.tsx: the HelpLink row removed from the footer. (M2405) lib/dashboard-nav.ts: showsHelp returns true for any role. (M2406) lib/dashboard-nav.ts: the docs URL added to dashboardNav as a host nav item. (M2407) components/app-sidebar.tsx: the plan card rendered only when Help is not.",
+      "observed": "M2404: 3 of 7 failing (organizer, venue_owner, sponsor see no Help). M2405: 2 of 7 (the admin sees Help; the fail-closed roles). M2406: 4 of 7 (each host sees it twice, and the route inventory holds it). M2407: 1 of 7 (the organizer's plan card gone). Restored each from a copy; 7 of 7 green.",
+      "date": "2026-11-29"
     }
   },
   "grandfathered": [

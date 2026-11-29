@@ -388,6 +388,20 @@ export const dashboardNav: DashboardNavItem[] = [
  */
 export const unlistedRoutes = ["/dashboard/settings", "/dashboard/venue-owners"] as const
 
+/**
+ * The organizer docs (SCRUM-1156), linked from the foot of a host's sidebar.
+ *
+ * Deliberately not a `dashboardNav` entry: that list is the route inventory (`mayReachRoute`, nav-routes-exist, the
+ * access matrix), and an external page is not a route here. A constant, not an env var: every environment links the
+ * same public docs.
+ */
+export const HELP_URL = "https://organizers.blendn.app/docs"
+
+/** Hosts get Help; an admin, an attendee or an unknown role does not. Reads the session's derived dashboard role. */
+export function showsHelp(role: string | undefined): boolean {
+  return role === "organizer" || role === "venue_owner" || role === "sponsor"
+}
+
 /** Fails closed: an unknown or absent role sees nothing. */
 export function visibleNavFor(role: string | undefined): DashboardNavItem[] {
   if (!role) return []

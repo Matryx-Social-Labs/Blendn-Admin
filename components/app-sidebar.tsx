@@ -3,12 +3,22 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { IconExternalLink, IconHelpCircle } from "@tabler/icons-react"
 
 import { BrandLogo } from "@/components/brand-logo"
 import { NavMain } from "@/components/nav-main"
 import { ProTag } from "@/components/dashboard/kit"
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, useSidebar } from "@/components/ui/sidebar"
-import { groupedNavFor } from "@/lib/dashboard-nav"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { groupedNavFor, HELP_URL, showsHelp } from "@/lib/dashboard-nav"
 import { initialsOf } from "@/lib/utils"
 
 const ROLE_LABELS: Record<string, string> = {
@@ -37,6 +47,11 @@ const ROLE_LABELS: Record<string, string> = {
  * gradient stripe every screen may carry besides its own. On Analytics it is
  * a single quiet line. Other roles have no plan here (venue plans are step 17).
  *
+ * ## Help (SCRUM-1156)
+ *
+ * Every host gets one Help row at the foot, pinned below the nav and above the plan card, opening the organizer
+ * docs in a new tab. It is the footer's own row, not part of the card, so a venue owner or sponsor (no card) has it.
+ *
  * Role, organisation and badges all come from the server layout, so the nav is
  * right on first paint; `useSession` has no session on its first render. Still
  * a client component: the nav items carry icon components and `isActive`
@@ -59,6 +74,7 @@ export function AppSidebar({
   plan?: { analytics: boolean; date: { word: "renews" | "until"; at: string } | null } | null
 }) {
   const groups = groupedNavFor(role)
+  const help = showsHelp(role)
 
   /*
    * Below 768 the nav is a modal sheet, and following a link in it used to
@@ -110,13 +126,42 @@ export function AppSidebar({
             />
           ))}
         </SidebarContent>
-        {plan ? (
-          <SidebarFooter className="px-3 pb-4">
-            <PlanCard analytics={plan.analytics} date={plan.date} />
+        {help || plan ? (
+          <SidebarFooter className="gap-2.5 px-3 pb-4">
+            {help ? <HelpLink /> : null}
+            {plan ? <PlanCard analytics={plan.analytics} date={plan.date} /> : null}
           </SidebarFooter>
         ) : null}
       </nav>
     </Sidebar>
+  )
+}
+
+/** The nav row's look, for the one row that leaves the dashboard: the trailing arrow and the name say so. */
+function HelpLink() {
+  // A new tab leaves the pathname alone, so the route effect would leave the phone's sheet open behind it.
+  const { setOpenMobile } = useSidebar()
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          asChild
+          className="h-9 gap-2.5 px-2.5 text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+        >
+          <a
+            href={HELP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Help (opens in a new tab)"
+            onClick={() => setOpenMobile(false)}
+          >
+            <IconHelpCircle aria-hidden />
+            <span className="flex-1 truncate text-[0.84375rem]">Help</span>
+            <IconExternalLink aria-hidden className="size-3.5! text-faint-foreground" />
+          </a>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   )
 }
 
