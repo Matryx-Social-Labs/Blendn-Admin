@@ -6,6 +6,8 @@
  *
  * The mutations each block is written against are in negative-controls.json.
  */
+// What this file proves is the erasure; who may delete (the re-auth proof) is deletion-reauth.itest.ts.
+jest.mock("@/lib/deletion-reauth", () => ({ deletionReauthRefusal: async () => null }))
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 let session: { user: { id: string; role: "app_admin" } } | null = null
 jest.mock("@/lib/auth", () => ({ getAuth: async () => { const s = await session; return s?.user ? { ...s, user: { signedInAt: Date.now(), ...s.user } } : s } }))
