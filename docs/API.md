@@ -4407,8 +4407,10 @@ Five consequences worth knowing about:
   `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
   request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
   and `GET /board/requests`, a crew's members and the invites it sends (whose
-  accept is the 404 of a crew that does not exist), the waves waiting in a room, the
-  add-friend offer on a match and the people to rate after one. `GET
+  accept is the 404 of a crew that does not exist), the waves waiting in a room,
+  the add-friend offer on a match and the people to rate after one. The counts
+  follow the lists: the app icon's badge (unread threads, message requests,
+  Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
   /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
   their own 404. A send into a conversation that already exists with it is
   `404` "Conversation not found", as for a closed conversation, and writes

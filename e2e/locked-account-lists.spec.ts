@@ -11,7 +11,7 @@ import { signAccessToken } from "../lib/mobile-auth"
  * friendship and a conversation with an account, which is then stamped as known
  * to be under 18 the way `scripts/under-18-accounts.ts --apply` writes it
  * (`profiles.under_18_since = now()` on a profile whose age is under 18). The
- * adult's friends list and inbox no longer show it; a send into the existing
+ * adult's friends list and inbox, read after the stamp, do not show it; a send into the existing
  * conversation answers exactly as a send to a peer erased through
  * `DELETE /api/mobile/account`, and writes nothing — the conversation's
  * `private_messages` count is read back before and after and printed
@@ -47,16 +47,19 @@ const messagesIn = async (conversationId: string) =>
   Number((await db.$queryRaw<{ count: bigint }[]>`SELECT count(*) FROM private_messages WHERE conversation_id = ${conversationId}::uuid`)[0].count)
 
 test.afterAll(async () => {
-  for (const c of contexts) await c.dispose()
-  const theirs = { OR: [{ user1_id: { in: users } }, { user2_id: { in: users } }] }
-  await db.private_messages.deleteMany({ where: { conversation: theirs } })
-  await db.private_conversations.deleteMany({ where: theirs })
-  await db.friendships.deleteMany({ where: theirs })
-  await db.audit_logs.deleteMany({ where: { OR: [{ resource_id: { in: users } }, { user_id: { in: users } }] } })
-  await db.deleted_account_records.deleteMany({ where: { user_id: { in: users } } }).catch(() => undefined)
-  await db.profiles.deleteMany({ where: { id: { in: users } } })
-  await db.user.deleteMany({ where: { id: { in: users } } })
-  await db.$disconnect()
+  try {
+    for (const c of contexts) await c.dispose()
+    const theirs = { OR: [{ user1_id: { in: users } }, { user2_id: { in: users } }] }
+    await db.private_messages.deleteMany({ where: { conversation: theirs } })
+    await db.private_conversations.deleteMany({ where: theirs })
+    await db.friendships.deleteMany({ where: theirs })
+    await db.audit_logs.deleteMany({ where: { OR: [{ resource_id: { in: users } }, { user_id: { in: users } }] } })
+    await db.deleted_account_records.deleteMany({ where: { user_id: { in: users } } })
+    await db.profiles.deleteMany({ where: { id: { in: users } } })
+    await db.user.deleteMany({ where: { id: { in: users } } })
+  } finally {
+    await db.$disconnect()
+  }
 })
 
 test("a stamped account leaves the adult's lists, and a send into their conversation is refused as for an erased peer", async ({ baseURL }) => {

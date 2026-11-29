@@ -3,13 +3,14 @@ import { Prisma } from "@prisma/client"
 import { lobbyState } from "./board"
 import { db } from "./db"
 import { hiddenAuthorsFor, hidesTickets } from "./lobby"
+import { reachableSql } from "./room-people"
 
 type NewsEvent = { id: string; start_time: Date; end_time: Date; ticketing_mode: string }
 
 /**
  * Going's "Lobby · N new" (SCRUM-1095, ROADMAP Going 6, owner pick L2): for each event whose Lobby is open, how many
  * live posts by others the caller's Lobby would show after their seen marker (`board_seen`, all of them when there is
- * none). Never the caller's own, never a hidden author's (`hiddenAuthorsFor`), never a spare ticket where the Lobby
+ * none). Never the caller's own, never a hidden author's (`hiddenAuthorsFor`) or one who cannot be reached (`reachableSql`), never a spare ticket where the Lobby
  * hides tickets (`livePostsWhere`'s rules). One grouped query for the page: no N+1.
  *
  * The marker is the newest post's `createdAt` as JSON carried it, to the millisecond, while `created_at` is `now()`'s
@@ -29,10 +30,7 @@ export async function lobbyNewCounts(viewerId: string, events: readonly NewsEven
      WHERE p.event_id = ANY(${open.map((e) => e.id)}::uuid[])
        AND p.deleted_at IS NULL
        AND p.author_id <> ${viewerId}
-       -- An author who can be reached, as livePostsWhere asks (REACHABLE): not deleted, suspended or locked.
-       AND EXISTS (
-         SELECT 1 FROM "User" u LEFT JOIN profiles pr ON pr.id = u.id
-          WHERE u.id = p.author_id AND u."deletedAt" IS NULL AND u.suspended_at IS NULL AND pr.under_18_since IS NULL)
+       AND ${reachableSql("p.author_id")}
        ${hidden.length ? Prisma.sql`AND NOT (p.author_id = ANY(${hidden}::text[]))` : Prisma.empty}
        AND (s.seen_at IS NULL OR date_trunc('milliseconds', p.created_at) > s.seen_at)
        AND NOT (p.event_id = ANY(${noTickets}::uuid[]) AND p.sub_kind IS NOT DISTINCT FROM 'ticket')

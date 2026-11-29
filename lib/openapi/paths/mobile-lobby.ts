@@ -229,7 +229,7 @@ registry.registerPath({
   summary: "\"From the Lobby\", for the room",
   description:
     LIFECYCLE.replace("Not saved and not RSVP'd: 403 `BOARD_NOT_COMMITTED`. ", "Neither saved, RSVP'd nor checked in: 403 `BOARD_NOT_COMMITTED`. ") +
-    "The rides and groups you are in through the Lobby (an ask of yours accepted, or one you accepted), each with its room when it has one and you are in it; how many asks are still waiting either way; the host's pinned post; and until when the Lobby can be read. " +
+    "The rides and groups you are in through the Lobby (an ask of yours accepted, or one you accepted), each with its room when it has one and you are in it; how many asks are still waiting either way (with somebody who can be reached, as `GET /board/requests` lists them: never a deleted, suspended or locked account); the host's pinned post; and until when the Lobby can be read. " +
     "Nothing to show is `hasContent: false` with no card fields at all: the room shows no card. A host note alone is content (the card is just the note).",
   security: bearerAuth,
   request: { params: eventParams },

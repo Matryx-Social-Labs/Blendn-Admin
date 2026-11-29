@@ -23,6 +23,8 @@ import { conversationPair } from "@/lib/conversations"
 import { acceptableInviteCrewIds } from "@/lib/crews/views"
 import { friendOffersFor } from "@/lib/friend-offer"
 import { inviteTokenFor } from "@/lib/friends"
+import { inboxCountsFor } from "@/lib/badge-count"
+import { boardWriteDenial } from "@/lib/board-access"
 import { livePostsWhere } from "@/lib/lobby"
 import { lobbyNewCounts } from "@/lib/lobby-news"
 import { decorateNotifications } from "@/lib/notification-display"
@@ -45,10 +47,21 @@ const conversationsRoute = require("@/app/api/mobile/conversations/route") as ty
 const messagesRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/messages/route")
 const boardRequestsRoute = require("@/app/api/mobile/board/requests/route") as typeof import("@/app/api/mobile/board/requests/route")
 const decideRoute = require("@/app/api/mobile/board/requests/[requestId]/route") as typeof import("@/app/api/mobile/board/requests/[requestId]/route")
+const summaryRoute = require("@/app/api/mobile/events/[eventId]/board/summary/route") as typeof import("@/app/api/mobile/events/[eventId]/board/summary/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+const categories: string[] = []
 
 afterAll(async () => {
   const users = world.users
+  await db.user_interests.deleteMany({ where: { user_id: { in: users } } })
+  await db.categories.deleteMany({ where: { id: { in: categories } } })
+  await db.event_rsvps.deleteMany({ where: { event_id: { in: world.events } } })
+  // A post with a room is never deleted (board_post_id ON DELETE RESTRICT): its room goes first.
+  const boardRooms = { chat_group: { board_post: { event_id: { in: world.events } } } }
+  await db.chat_messages.deleteMany({ where: boardRooms })
+  await db.chat_group_members.deleteMany({ where: boardRooms })
+  await db.chat_groups.deleteMany({ where: { board_post: { event_id: { in: world.events } } } })
   await db.board_requests.deleteMany({ where: { event_id: { in: world.events } } })
   await db.board_posts.deleteMany({ where: { event_id: { in: world.events } } })
   await db.event_waves.deleteMany({ where: { OR: [{ from_id: { in: users } }, { to_id: { in: users } }] } })
@@ -199,18 +212,37 @@ describe("lists show a stamped account as they show an erased one", () => {
     const fromMinor = await ask(viewerPost, c.minor, c.viewer)
     const toAdult = await ask(adultPost, c.viewer, c.adult)
     const toMinor = await ask(minorPost, c.viewer, c.minor)
+    // Settled asks, both ways: each list has its own slice for them.
+    const settled = async (id: string) => db.board_requests.update({ where: { id }, data: { status: "accepted", decided_at: new Date() } })
+    const settledFromMinor = await ask(await postBy(c.viewer), c.minor, c.viewer)
+    const settledToMinor = await ask(await postBy(c.minor), c.viewer, c.minor)
+    for (const id of [settledFromMinor, settledToMinor]) await settled(id)
+    // Lapsed asks, both ways: pending on a night that ended an hour ago, its Lobby still readable.
+    const { eventId: endedId } = await liveEvent(host)
+    const ago = (h: number) => new Date(Date.now() - h * 3600_000)
+    await db.events.update({ where: { id: endedId }, data: { start_time: ago(4), end_time: ago(1) } })
+    await db.event_occurrences.updateMany({ where: { event_id: endedId }, data: { start_time: ago(4), end_time: ago(1) } })
+    const endedPost = async (author: Person) =>
+      (await db.board_posts.create({ data: { event_id: endedId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })).id
+    const lapsed = async (post: string, from: Person, to: Person) =>
+      (await db.board_requests.create({ data: { post_id: post, event_id: endedId, from_user_id: from.id, to_user_id: to.id } })).id
+    const lapsedFromMinor = await lapsed(await endedPost(c.viewer), c.minor, c.viewer)
+    const lapsedToMinor = await lapsed(await endedPost(c.minor), c.viewer, c.minor)
+    const lapsedFromAdult = await lapsed(await endedPost(c.viewer), c.adult, c.viewer)
+    const minors = [fromMinor, toMinor, settledFromMinor, settledToMinor, lapsedFromMinor, lapsedToMinor]
+
     const posts = async () => (await db.board_posts.findMany({ where: livePostsWhere(event, []), select: { author_id: true } })).map((p) => p.author_id)
     const asks = async () => (await call(boardRequestsRoute.GET, "/api/mobile/board/requests", c.viewer)).body
     expect(await posts()).toContain(c.minor.id)
     const before = await asks()
-    for (const id of [fromMinor, toMinor]) expect(mentions(before, id)).toBe(true)
+    for (const id of minors) expect(mentions(before, id)).toBe(true)
     await stamp(c.minor)
 
     expect(await posts()).toContain(c.adult.id)
     expect(await posts()).not.toContain(c.minor.id)
     const after = await asks()
-    for (const id of [fromAdult, toAdult]) expect(mentions(after, id)).toBe(true)
-    for (const id of [fromMinor, toMinor]) expect(mentions(after, id)).toBe(false)
+    for (const id of [fromAdult, toAdult, lapsedFromAdult]) expect(mentions(after, id)).toBe(true)
+    for (const id of minors) expect(mentions(after, id)).toBe(false)
   })
 
   it("the Lobby's \"N new\" on Going", async () => {
@@ -224,10 +256,15 @@ describe("lists show a stamped account as they show an erased one", () => {
     await db.events.update({ where: { id: eventId }, data: { start_time: start, end_time: end } })
     await db.event_occurrences.updateMany({ where: { event_id: eventId }, data: { start_time: start, end_time: end } })
     const event = await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { id: true, start_time: true, end_time: true, ticketing_mode: true } })
-    for (const author of [c.adult, c.minor]) {
+    // A suspended and a deleted author are not news either: the same rule as the Lobby's list.
+    const [suspended, deleted] = [await person("ll-news-s"), await person("ll-news-x")]
+    for (const author of [c.adult, c.minor, suspended, deleted]) {
       await db.board_posts.create({ data: { event_id: eventId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
     }
     const news = async () => (await lobbyNewCounts(c.viewer.id, [event])).get(eventId)
+    expect(await news()).toBe(4)
+    await db.user.update({ where: { id: suspended.id }, data: { suspended_at: new Date() } })
+    await db.user.update({ where: { id: deleted.id }, data: { deletedAt: new Date() } })
     expect(await news()).toBe(2)
     await stamp(c.minor)
     expect(await news()).toBe(1)
@@ -291,6 +328,48 @@ describe("lists show a stamped account as they show an erased one", () => {
 
     expect(await canAdd()).toEqual([true, false])
     expect(await ratable()).toEqual([c.adult.id])
+  })
+})
+
+describe("the counts agree with the lists", () => {
+  it("the app's badge, the Lobby summary and the ask cap count no stamped account", async () => {
+    const c = await cast("ll-count")
+    const host = await makeUser(testId("ll-count-host"), "organizer")
+    world.users.push(host)
+    const { eventId, occurrenceId } = await liveEvent(host)
+    await arrive(eventId, occurrenceId, c.viewer)
+    await db.event_rsvps.create({ data: { event_id: eventId, user_id: c.viewer.id, status: "going" } })
+    // Everything the board asks of whoever asks: two interests and why they go out.
+    for (const slug of [testId("ll-int-a"), testId("ll-int-b")]) {
+      const { id } = await db.categories.create({ data: { name: slug, slug }, select: { id: true } })
+      categories.push(id)
+      await db.user_interests.create({ data: { user_id: c.viewer.id, category_id: id } })
+    }
+    await db.profiles.update({ where: { id: c.viewer.id }, data: { intent_default: ["friendship"] } })
+
+    const post = (author: Person) =>
+      db.board_posts.create({ data: { event_id: eventId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } }).then((p) => p.id)
+    const ask = (postId: string, from: Person, to: Person) =>
+      db.board_requests.create({ data: { post_id: postId, event_id: eventId, from_user_id: from.id, to_user_id: to.id } })
+    const viewerPost = await post(c.viewer)
+    for (const other of [c.adult, c.minor]) {
+      await db.message_requests.create({ data: { sender_id: other.id, recipient_id: c.viewer.id, status: "pending", message: "hi" } })
+      const conversation = await conversationOf(c.viewer, other)
+      await db.private_messages.create({ data: { conversation_id: conversation, sender_id: other.id, message_text: "unread" } })
+      await ask(viewerPost, other, c.viewer)
+    }
+    // Five asks out, one of them to the stamped account: the cap is reached until the stamp.
+    for (let i = 0; i < 4; i++) await ask(await post(c.adult), c.viewer, c.adult)
+    await ask(await post(c.minor), c.viewer, c.minor)
+
+    const counts = async () => {
+      const { threads, messageRequests, lobbyAsks } = (await inboxCountsFor([c.viewer.id])).get(c.viewer.id)!
+      const summary = await call(summaryRoute.GET, `/api/mobile/events/${eventId}/board/summary`, c.viewer, { params: { eventId } })
+      return { threads, messageRequests, lobbyAsks, asks: summary.body.data.asks, cap: await boardWriteDenial(eventId, c.viewer.id) }
+    }
+    expect(await counts()).toEqual({ threads: 2, messageRequests: 2, lobbyAsks: 2, asks: { yours: 5, waitingOnYou: 2 }, cap: "too_many_outstanding" })
+    await stamp(c.minor)
+    expect(await counts()).toEqual({ threads: 1, messageRequests: 1, lobbyAsks: 1, asks: { yours: 4, waitingOnYou: 1 }, cap: null })
   })
 })
 
@@ -373,6 +452,9 @@ describe("answering a stamped account's request", () => {
     expect(declineMinor).toEqual(await respond(randomUUID(), "decline"))
     expect((await db.message_requests.findUniqueOrThrow({ where: { id: ofMinor } })).status).toBe("pending")
     expect((await respond(ofAdult, "decline")).status).toBe(200)
+    // A block stays open to everyone.
+    expect((await respond(ofMinor, "block")).status).toBe(200)
+    expect((await db.message_requests.findUniqueOrThrow({ where: { id: ofMinor } })).status).toBe("blocked")
   })
 
   it("a Lobby ask: decline answers as accept does", async () => {
@@ -383,8 +465,11 @@ describe("answering a stamped account's request", () => {
     const post = await db.board_posts.create({ data: { event_id: eventId, author_id: c.viewer.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
     const askFrom = async (from: Person) =>
       (await db.board_requests.create({ data: { post_id: post.id, event_id: eventId, from_user_id: from.id, to_user_id: c.viewer.id } })).id
-    const [ofAdult, ofMinor] = [await askFrom(c.adult), await askFrom(c.minor)]
-    await stamp(c.minor)
+    const [ofAdult, ofMinor, ofGone] = [await askFrom(c.adult), await askFrom(c.minor), await askFrom(c.gone)]
+    // The viewer's own ask to the stamped account's post: withdrawing it stays open.
+    const theirPost = await db.board_posts.create({ data: { event_id: eventId, author_id: c.minor.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
+    const mine = (await db.board_requests.create({ data: { post_id: theirPost.id, event_id: eventId, from_user_id: c.viewer.id, to_user_id: c.minor.id } })).id
+    await lockAndErase(c)
     const decide = (requestId: string, action: string) =>
       call(decideRoute.PATCH, `/api/mobile/board/requests/${requestId}`, c.viewer, { method: "PATCH", body: { action }, params: { requestId } })
 
@@ -392,7 +477,25 @@ describe("answering a stamped account's request", () => {
     expect(declineMinor.status).toBe(404)
     expect(declineMinor).toEqual(acceptMinor)
     expect(declineMinor).toEqual(await decide(randomUUID(), "decline"))
+    expect(declineMinor).toEqual(await decide(ofGone, "decline"))
     expect((await db.board_requests.findUniqueOrThrow({ where: { id: ofMinor } })).status).toBe("pending")
     expect((await decide(ofAdult, "decline")).status).toBe(200)
+    expect((await decide(mine, "withdraw")).status).toBe(200)
+
+    // A ride the stamped account was accepted into before the stamp: the next accept seats the room without them.
+    const ride = await db.board_posts.create({ data: { event_id: eventId, author_id: c.viewer.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
+    // A room needs two accepted askers: another adult was accepted before the stamp too.
+    const earlier = await person("ll-decide-e")
+    for (const from of [c.minor, earlier]) {
+      await db.board_requests.create({
+        data: { post_id: ride.id, event_id: eventId, from_user_id: from.id, to_user_id: c.viewer.id, status: "accepted", decided_at: new Date() },
+      })
+    }
+    const adultAsk = await db.board_requests.create({ data: { post_id: ride.id, event_id: eventId, from_user_id: c.adult.id, to_user_id: c.viewer.id } })
+    expect((await decide(adultAsk.id, "accept")).status).toBe(200)
+    const room = await db.chat_groups.findUniqueOrThrow({ where: { board_post_id: ride.id }, select: { members: { select: { user_id: true } } } })
+    const seated = room.members.map((m) => m.user_id)
+    expect(seated).toEqual(expect.arrayContaining([c.viewer.id, c.adult.id, earlier.id]))
+    expect(seated).not.toContain(c.minor.id)
   })
 })

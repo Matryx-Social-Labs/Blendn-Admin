@@ -123,11 +123,6 @@ export function blockAccountNow(userId: string): void {
 }
 
 /**
- * Refused: the account was deleted or suspended, or its phones were signed out
- * at or after this token was issued (`issuedAt`, the JWT's `iat`, in seconds —
- * a tie goes to the sign-out, as in lib/session-revocation.ts).
- */
-/**
  * One refresh at a time, shared by the requests and the timer that ask for it;
  * a failure keeps the previous set rather than failing every request, and is
  * retried on the next.
@@ -164,8 +159,11 @@ export function startBlocklistRefresh(intervalMs: number = BLOCKLIST_REFRESH_MS)
     state.timer.unref?.()
   }
   const pass = async () => {
-    await refreshOnce()
-    if (state.loop === loop) schedule()
+    try {
+      await refreshOnce()
+    } finally {
+      if (state.loop === loop) schedule()
+    }
   }
   schedule()
 }
@@ -177,6 +175,11 @@ export function stopBlocklistRefresh(): void {
   state.loop = null
 }
 
+/**
+ * Refused: the account was deleted, suspended or locked as under 18, or its phones were signed out
+ * at or after this token was issued (`issuedAt`, the JWT's `iat`, in seconds —
+ * a tie goes to the sign-out, as in lib/session-revocation.ts).
+ */
 export async function recentlyBlocked(userId: string, issuedAt: number): Promise<boolean> {
   const age = Date.now() - state.fetchedAt
   if (age > BLOCKLIST_REFRESH_MS) {
