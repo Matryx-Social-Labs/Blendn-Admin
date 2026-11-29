@@ -16,7 +16,7 @@ import { z } from "zod"
  *
  * Strict: the default action here is erasure, so a body this route cannot read
  * (unknown keys, wrong types, not JSON) is a 400 and erases nothing. No body,
- * or `{}`, deletes as it always did.
+ * or `{}`, carries no proof: 403 REAUTH_REQUIRED (lib/deletion-reauth.ts).
  */
 const deleteAccountSchema = z
   .object({

@@ -6,6 +6,8 @@
  * account. The webhook's insert is slowed by a trigger so the erasure starts
  * inside it; whichever commits first, no Blendn+ row may outlive the account.
  */
+// What this file proves is the erasure; who may delete (the re-auth proof) is deletion-reauth.itest.ts.
+jest.mock("@/lib/deletion-reauth", () => ({ deletionReauthRefusal: async () => null }))
 import { randomUUID } from "crypto"
 import { NextRequest } from "next/server"
 

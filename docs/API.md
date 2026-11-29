@@ -4599,15 +4599,11 @@ Chat is unaffected: posting a message is its own choice to be seen.
 `folder` is `profile` or `chat`; anything else is `400`. Event media is uploaded
 from the dashboard (`POST /api/uploads/presigned-url`), never from the app.
 
-`size` is the file's byte length. When sent it is signed into the URL as
-`content-length`, so storage refuses a PUT of any other size; a `size` above the
-folder's ceiling (`maxSize` in the response) is `400`.
-
-**`size` is required** from app version **1.0.1** (`UPLOAD_SIZE_REQUIRED_FROM_VERSION`
-in `lib/mobile-gate.ts`, read from `X-App-Version`): omitting it is `400`. Older
-builds, and requests with no `X-App-Version`, still get an unbound URL until
-`MOBILE_MIN_APP_VERSION` is raised past them. The dashboard route
-(`POST /api/uploads/presigned-url`) always requires it.
+**`size` is required**: the file's byte length, signed into the URL as
+`content-length`, so storage refuses a PUT of any other size. Omitting it is
+`400` whatever the `X-App-Version` (SCRUM-1242), and a `size` above the folder's
+ceiling (`maxSize` in the response) is `400`. The dashboard route
+(`POST /api/uploads/presigned-url`) requires it too.
 
 PUT the file to `uploadUrl` with **exactly** the `Content-Type` you asked for.
 The type is signed into the URL, so any other type, or none, is refused by
@@ -4960,8 +4956,8 @@ motivated to take a post down is the one about to be reported for it.
 - **One report per person per post or ask while it is pending.** A second tap is
   the same `201` and no new row (a partial unique). Reports are limited to 20 a
   minute and **30 a day** per person, in total across every report door (one
-  `report-day` bucket, SCRUM-1050) — a queue showing the oldest hundred is
-  otherwise one script away from burying everybody else's.
+  `report-day` bucket, SCRUM-1050) — a queue showing a hundred of each kind,
+  most severe first, is otherwise one script away from burying everybody else's.
 - **The evidence is kept.** A report stores the words as they were when it was
   filed (`excerpt`), and stamps the post `moderation_status = "reported"`.
   Account erasure deletes only posts with no status, so a reported post is kept
@@ -5291,9 +5287,8 @@ not move the answer.
 is **403** `PASSWORD_INCORRECT`, counted in sign-in's own windows (they share one budget; over it, **429**
 `RATE_LIMITED`), and audited; a stale, unlinked or already-used token is **403** `REAUTH_REQUIRED` (a provider token
 is taken once). Apple accounts still send
-`appleAuthorizationCode` beside it for the revoke. A request with **no** proof deletes as before until
-`MOBILE_MIN_APP_VERSION` reaches 1.0.1 (`DELETION_REAUTH_FROM_VERSION`, the first build that sends one), and is then
-**403** `REAUTH_REQUIRED`: older builds must keep in-app deletion until they are retired.
+`appleAuthorizationCode` beside it for the revoke. A request with **no** proof is **403** `REAUTH_REQUIRED` whatever
+the app version (SCRUM-1242), audited as `account.delete_reauth_failed`, and deletes nothing.
 
 **Anonymises rather than hard-deletes.** `organized_events`, `chat_messages` and
 several other relations cascade on `User`, so removing the row would destroy

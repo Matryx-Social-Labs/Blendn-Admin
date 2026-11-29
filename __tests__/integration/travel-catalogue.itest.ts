@@ -1,3 +1,5 @@
+// What this file proves is the erasure; who may delete (the re-auth proof) is deletion-reauth.itest.ts.
+jest.mock("@/lib/deletion-reauth", () => ({ deletionReauthRefusal: async () => null }))
 import { NextRequest } from "next/server"
 
 process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"

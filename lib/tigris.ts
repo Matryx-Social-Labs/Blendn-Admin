@@ -199,9 +199,9 @@ export async function getPresignedUploadUrl(
    * type differs from a signed one (403, measured on staging). Every caller
    * already sends the type it asked for, so nothing honest changes.
    *
-   * The size is bound only when the client declares it (`opts.size`): the
-   * signature then carries `content-length`. A client that does not declare
-   * one (builds before this) still gets an unbound URL; what is attached is
+   * The size is bound when the caller passes `opts.size`: the signature then
+   * carries `content-length`. Both presign routes always do (SCRUM-1242); the
+   * sponsored grant binds a checksum instead, and what is attached is
    * measured by `sealUpload` either way.
    */
   const uploadUrl = await getSignedUrl(client, command, {
