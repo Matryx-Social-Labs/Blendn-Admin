@@ -177,6 +177,7 @@ confidence = 0.85 + (number_of_matched_keywords × 0.1)
 **Source file:** `lib/moderation/openai-moderation.ts`
 **Model:** `omni-moderation-latest`
 **When the API is slow or down:** the message is never treated as clean. An event room with more than 200 people checked in holds it for the verdict and refuses it if none comes; any other room delivers it, records it `unchecked` and re-checks it. See [When OpenAI is down](#when-openai-is-down-degraded-policy).
+**Measured:** every send that reaches the race (both send routes) logs one `logger.info("Room send moderation race", { inlineMs, outcome, route })`: `inlineMs` from the check's start, beside the write, to the race's end; `outcome` `verdict`, `timeout` (the 1 s timer won), `error` (the vendor failed, the breaker was open, or the check threw) or `no_key`; `route` `group` or `event`. A big room that waited for the late verdict adds `lateMs` and `lateOutcome`. No ids, no content, no categories (`lib/moderation/send-race-log.ts`). A send refused or hidden before the race (spam, keywords, contact details, the big room refused while the breaker is open) logs nothing.
 
 ### Categories scored
 
