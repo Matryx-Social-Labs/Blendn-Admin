@@ -19,7 +19,6 @@ import { performCheckout } from "./checkout"
  * revoked token would get a bare 401.
  */
 export async function stampUnder18(db: PrismaClient, ids: string[], now: Date): Promise<void> {
-  if (ids.length === 0) return
   await db.$transaction([
     db.profiles.updateMany({ where: { id: { in: ids }, under_18_since: null }, data: { under_18_since: now } }),
     db.profiles.updateMany({

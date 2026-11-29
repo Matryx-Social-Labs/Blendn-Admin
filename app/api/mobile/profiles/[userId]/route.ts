@@ -505,10 +505,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         : null
 
     // Stamped where this process has not heard of it yet: no age or birth date is written to a locked account.
-    if (existing?.under_18_since && (age !== undefined || dateOfBirth !== undefined)) {
-      blockAccountNow(userId)
-      return accountRefusal("under_18")
-    }
+    if (existing?.under_18_since && (age !== undefined || dateOfBirth !== undefined)) return await lockUnder18(userId)
 
     /*
      * Tier B (step 10 review H1; lib/tier-b.ts). Written by `writeTierB` below,

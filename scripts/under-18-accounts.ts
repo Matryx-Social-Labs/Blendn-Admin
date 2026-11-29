@@ -17,8 +17,8 @@ import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
  * A known age under 18 takes part nowhere (`participationDenial`, lib/age.ts).
  * `--apply` stamps `profiles.under_18_since = now()` on every live account with
  * a known age under 18 and no stamp, once: a stamp is never moved. It clears
- * the birth date and the push tokens with it (`stampUnder18`, the profile PUT's
- * lock too). A stamp
+ * the birth date, the orientation fields and the push tokens with it
+ * (`stampUnder18`, the profile PUT's lock too). A stamp
  * locks the account (`accountBlockReason`, lib/mobile-auth.ts). An account
  * with a staff role or an organisation membership is never stamped or erased
  * here: it is listed apart, for a person to look at. `--apply` then ends every stamped
