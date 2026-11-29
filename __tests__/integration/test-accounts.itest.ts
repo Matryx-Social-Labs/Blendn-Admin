@@ -6,6 +6,7 @@ import {
   ensureTestAccounts,
   environmentRefusal,
   skipReason,
+  STANDING_QA_ATTENDEES,
   TEST_ACCOUNTS,
   type TestAccountsWorld,
 } from "@/scripts/test-accounts"
@@ -101,6 +102,20 @@ describe("skipReason — when the pre-deploy step writes nothing", () => {
 
   it("runs on staging with a password", () => {
     expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", SEED_PASSWORD: PASSWORD })).toBeNull()
+  })
+})
+
+describe("STANDING_QA_ATTENDEES — the addresses staging's deploy actually matches", () => {
+  // The itest worlds bring their own, so a typo here would pass every case below and fix nothing on staging.
+  const standing = (email: string) =>
+    email.startsWith(STANDING_QA_ATTENDEES.startsWith) && email.endsWith(STANDING_QA_ATTENDEES.endsWith)
+
+  it("covers the device lanes' fixtures and nobody else", () => {
+    expect(standing("qa.auditfx.11@blendn.app")).toBe(true)
+    expect(standing("qa.auditfx.802@blendn.app")).toBe(true)
+    expect(standing("qa.rc.1@blendn.app")).toBe(false)
+    expect(standing("qa.auditfxx.1@blendn.app")).toBe(false)
+    expect(standing("qa.auditfx.1@gmail.com")).toBe(false)
   })
 })
 
