@@ -16,6 +16,7 @@ import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
 import { notChecked, type ModerationCheck } from "@/lib/moderation/openai-moderation"
 import { textCheckFor } from "@/lib/moderation/staging-override"
 import { discardAndRefuse, refuseBigRoomWhileDown, verdictForBigRoom } from "@/lib/moderation/degraded-room"
+import { raceTiming } from "@/lib/moderation/send-race-log"
 import {
   successResponse,
   errorResponse,
@@ -571,6 +572,7 @@ export async function POST(
     const refusedWhileDown = await refuseBigRoomWhileDown(roomEventId)
     if (refusedWhileDown) return refusedWhileDown
 
+    const timing = raceTiming("group")
     const pendingText = textCheckFor(user.userId, content)
     const blocked = keptApartFrom(user.userId)
     const namesPending = namesInRoom(chatGroup, parentAuthorId ? [user.userId, parentAuthorId] : [user.userId])
@@ -687,7 +689,9 @@ export async function POST(
        * No verdict in a big room: wait for the call in flight, and if it still
        * has none, take the row back and refuse. Nothing has been emitted.
        */
-      const outcome = await verdictForBigRoom(roomEventId, message.id, raced, pendingText)
+      timing.raced(raced)
+      const outcome = await verdictForBigRoom(roomEventId, message.id, raced, pendingText, timing.late)
+      timing.log()
       if (outcome.kind === "refuse") return discardAndRefuse(message.id)
       if (outcome.kind === "removed") {
         // Deleted during the wait by somebody else: never emitted, answered as removed.
@@ -735,6 +739,8 @@ export async function POST(
       }
     } catch {
       // OpenAI failed — fall back to async moderation
+      timing.raced()
+      timing.log()
       void moderateMessage(message.id, content, type, user.userId, chatGroupId, undefined, pendingText)
     }
 
