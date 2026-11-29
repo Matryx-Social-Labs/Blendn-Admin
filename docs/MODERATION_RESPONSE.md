@@ -20,14 +20,17 @@ Someone in danger now: emergency services first (112 in India, 911 in Canada).
 ## What arrives
 
 Staff alerts go to `STAFF_ALERT_SLACK_WEBHOOK_URL` and/or `STAFF_ALERT_EMAIL`.
+Pages (urgent reports and pulled sexual images) go to `STAFF_PAGE_WEBHOOK_URL`
+and/or `STAFF_PAGE_EMAIL`, or to the staff alert's channels when neither is set.
 Open the queues on the schedule in the on-call sheet as well.
 
 | Message | Do |
 |---|---|
 | `2 new reports, 1 severe flag; oldest pending 14 min.` and a dashboard link | Work the queues (**Act**) |
+| Page: `2 urgent reports (intimate image 1, under 18 1).` and a dashboard link | Open the queue now and take those reports first (**Act**) |
 | `3 hidden lines the model could not judge.` (at most every 15 minutes) | Open the queue and read those lines; check `OPENAI_API_KEY` on the service and the provider's status |
 | `Moderation degraded: …` | Check `OPENAI_API_KEY` on the service and the provider's status, or tell the engineer on call |
-| `Sexual image pulled (profile). A person must check it for a minor or a non-consensual image. key profile/… user …` | Go to **Suspected image** below. The pull is listed at `/dashboard/audit?action=moderation.sexual_image_hold`, not in the queues |
+| Page: `Sexual image pulled (profile). A person must check it for a minor or a non-consensual image.` and a link to `/dashboard/audit?action=moderation.sexual_image_hold` | Go to **Suspected image** below. The pull is in the audit log, not in the queues |
 | Mail to `grievance@blendn.app` | **Grievances and orders** below |
 
 ## Severity and clocks
@@ -76,9 +79,9 @@ the decision on the person.
 Never assume an image was machine-screened. Treat every reported or paged image
 as unreviewed. Until the lawyer answers SCRUM-1398:
 
-1. Do not delete it, download it or forward it. Share the key and user id with nobody but the grievance officer. **Remove message** and **Remove post** take content down and keep it: use them.
+1. Take the key and the user id from the `moderation.sexual_image_hold` row in the audit log (the page links to it; it carries neither). Do not delete it, download it or forward it. Share the key and user id with nobody but the grievance officer. **Remove message** and **Remove post** take content down and keep it: use them.
 2. Whether staff may open it to check waits on the lawyer. Until then `OWNER: name` decides: ask before you open it.
-3. Suspend the account (**Act**; if nobody reported them, "Suspend a person nobody reported").
+3. Suspend the account the audit row names (**Act**; if nobody reported them, "Suspend a person nobody reported").
 4. Open the incident ticket (below) with the time of the `moderation.sexual_image_hold` row and what you did. No key, no user id, no description of the image: the audit row holds the key.
 5. Tell the named reviewer now. They report it at cybercrime.gov.in the same day; it is preserved as "What is kept" below says. What is handed over and how: lawyer to confirm (SCRUM-1398).
 

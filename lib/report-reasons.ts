@@ -62,10 +62,15 @@ const reasonsOf = (severity: "S1" | "S2") =>
 /** What JavaScript's `trim()` strips: its white space and line terminators. */
 const JS_TRIMMED = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 
+/** A `reason` column in SQL, read as `reportReason` reads it (trimmed, any case). */
+export const REASON = Prisma.sql`lower(btrim(reason, ${JS_TRIMMED}))`
+
 /**
- * A `reason` column's severity in SQL, read as `reportReason` reads it: 1 for
- * S1, 2 for S2, 3 for the rest. The lists are bound parameters from the list
- * above, so a reason added there is ranked with no SQL edit.
+ * A `reason` column's severity in SQL: 1 for S1, 2 for S2, 3 for the rest. The
+ * lists are bound parameters from the list above, so a reason added there is
+ * ranked with no SQL edit.
  */
-const REASON = Prisma.sql`lower(btrim(reason, ${JS_TRIMMED}))`
 export const SEVERITY_RANK = Prisma.sql`CASE WHEN ${REASON} = ANY(${reasonsOf("S1")}) THEN 1 WHEN ${REASON} = ANY(${reasonsOf("S2")}) THEN 2 ELSE 3 END`
+
+/** The reasons that page a phone at once (D-032); the minute sweep counts them (lib/staff-alert.ts). */
+export const URGENT_REASONS = Object.entries(REPORT_REASONS).flatMap(([value, r]) => (r.urgent ? [value] : []))

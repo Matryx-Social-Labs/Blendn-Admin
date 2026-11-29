@@ -58,12 +58,17 @@ const envSchema = z.object({
   /// secret: anyone holding the URL can post to that channel.
   LEADS_SLACK_WEBHOOK_URL: z.string().url().optional(),
   /// Where staff hear about new reports and severe flags (`lib/staff-alert.ts`,
-  /// every minute: counts and a link; a pulled sexual image's page adds its storage
-  /// key and user id). Same two free channels as the lead alert, both optional:
+  /// every minute: counts and a link). Same two free channels as the lead alert, both optional:
   /// unset means a log line (an error in production), never a throw. The webhook
   /// URL is a bearer secret and is never logged.
   STAFF_ALERT_SLACK_WEBHOOK_URL: z.string().url().optional(),
   STAFF_ALERT_EMAIL: z.string().email().optional(),
+  /// Where staff are paged (`pageStaff`, lib/staff-alert.ts): reports with an urgent reason (D-032, the
+  /// `urgent` flag in lib/report-reasons.ts) as counts by reason and a link, and a pulled sexual image's page.
+  /// A pager service's webhook or email-to-page address, either or both; neither set, pages go to the staff
+  /// alert's channels. The webhook URL is a bearer secret and is never logged.
+  STAFF_PAGE_WEBHOOK_URL: z.string().url().optional(),
+  STAFF_PAGE_EMAIL: z.string().email().optional(),
   /// Where a reply to Blend'n mail goes (`reply_to`, lib/email.ts). Unset: no Reply-To, and a reply goes to
   /// `EMAIL_FROM`'s mailbox.
   EMAIL_REPLY_TO: z.string().email().optional(),

@@ -6,8 +6,9 @@ import { beat } from "./heartbeat"
 import { logger } from "./logger"
 import { SEVERE_CATEGORY_PREFIXES, UNJUDGED_KEY } from "./moderation/config"
 import { MODERATION_TIMEOUT_MS } from "./moderation/openai-moderation"
-import { channelsFrom, sendToChannels } from "./notify-channels"
+import { type Channels, channelsFrom, sendToChannels } from "./notify-channels"
 import { readMark, writeMark } from "./rate-limit-store"
+import { REASON, URGENT_REASONS } from "./report-reasons"
 
 /**
  * Staff hear about reports and severe flags (SCRUM-1161, launch gate 9).
@@ -21,10 +22,15 @@ import { readMark, writeMark } from "./rate-limit-store"
  * The message carries counts, the oldest pending age and a dashboard link only.
  * It leaves the platform: no names, no ids of people, no message content.
  *
+ * Reports with an urgent reason (`URGENT_REASONS`, lib/report-reasons.ts: D-032)
+ * also get ONE page per run on the page channel (`STAFF_PAGE_WEBHOOK_URL` and/or
+ * `STAFF_PAGE_EMAIL`, else the staff alert's): their count by reason and the
+ * link, nothing more.
+ *
  * "New" is a window: (the last run's upper bound, now - COMMIT_GRACE_MS]. The
- * mark advances only once the message went out (or there was nothing to say,
- * or no channel to say it on), so a failing channel repeats next minute and a
- * restart repeats at most one message. The mark is kept in Redis when there is
+ * mark advances only once the page and the message both went out (or there was
+ * nothing to say, or no channel to say it on), so a failing channel repeats
+ * both next minute and a restart repeats at most one run's sends. The mark is kept in Redis when there is
  * one, and in memory too (the later of the two wins, so a Redis write that
  * failed never re-announces an old window).
  */
@@ -57,18 +63,37 @@ const HOUR_MS = 60 * 60 * 1000
 
 export type StaffNotice = "sent" | "unconfigured" | "failed"
 
-/** Tell staff something now: the sweep's counts, or a pulled image's page (`moderation/sexual-image-hold.ts`). Never throws. */
+const staffChannels = () => channelsFrom("STAFF_ALERT_SLACK_WEBHOOK_URL", "STAFF_ALERT_EMAIL")
+
+/** Tell staff something: the sweep's counts. Never throws. */
 export async function notifyStaff(text: string): Promise<StaffNotice> {
-  const channels = channelsFrom("STAFF_ALERT_SLACK_WEBHOOK_URL", "STAFF_ALERT_EMAIL")
+  return tell(staffChannels(), "staff", "Blendn: moderation needs a look", text)
+}
+
+/**
+ * Page staff: a person must look now (D-032). The sweep's urgent reports, and a
+ * pulled sexual image (`moderation/sexual-image-hold.ts`). The page channel, or
+ * the staff alert's when no page channel is set. Never throws.
+ */
+export async function pageStaff(text: string): Promise<StaffNotice> {
+  const page = channelsFrom("STAFF_PAGE_WEBHOOK_URL", "STAFF_PAGE_EMAIL")
+  // Set but unable to deliver (an address without Resend): said every time, so a page channel nobody reads is not assumed.
+  if (!page && process.env.STAFF_PAGE_EMAIL) {
+    logger.error("Staff page channel set but cannot deliver; paged the staff alert's channels", { hint: "STAFF_PAGE_EMAIL needs RESEND_API_KEY and EMAIL_FROM" })
+  }
+  return tell(page ?? staffChannels(), "page", "Blendn: urgent, a person must look now", text)
+}
+
+async function tell(channels: Channels | null, alert: "staff" | "page", subject: string, text: string): Promise<StaffNotice> {
   if (!channels) {
     // An error in production, an info line elsewhere.
     const log = process.env.RAILWAY_ENVIRONMENT_NAME === "production" ? logger.error : logger.info
-    log("Staff alert not sent, no channel configured", {
-      hint: "set STAFF_ALERT_SLACK_WEBHOOK_URL, or STAFF_ALERT_EMAIL with RESEND_API_KEY and EMAIL_FROM",
+    log(`Staff ${alert === "page" ? "page" : "alert"} not sent, no channel configured`, {
+      hint: "set STAFF_PAGE_WEBHOOK_URL or STAFF_PAGE_EMAIL for pages, and STAFF_ALERT_SLACK_WEBHOOK_URL, or STAFF_ALERT_EMAIL with RESEND_API_KEY and EMAIL_FROM",
     })
     return "unconfigured"
   }
-  const sent = await sendToChannels(channels, { subject: "Blendn: moderation needs a look", text }, { alert: "staff" })
+  const sent = await sendToChannels(channels, { subject, text }, { alert })
   return sent ? "sent" : "failed"
 }
 
@@ -121,6 +146,18 @@ async function unjudgedHides(since: Date, until: Date): Promise<number> {
   return row?.n ?? 0
 }
 
+/** New pending reports with an urgent reason, in all three report tables, by reason (the list's value). */
+async function urgentReports(since: Date, until: Date): Promise<{ reason: string; n: number }[]> {
+  return db.$queryRaw<{ reason: string; n: number }[]>`
+    SELECT ${REASON} AS reason, count(*)::int AS n
+      FROM (SELECT reason FROM user_reports WHERE status = 'pending' AND created_at > ${since} AND created_at <= ${until}
+            UNION ALL SELECT reason FROM message_reports WHERE status = 'pending' AND created_at > ${since} AND created_at <= ${until}
+            UNION ALL SELECT reason FROM event_reports WHERE status = 'pending' AND created_at > ${since} AND created_at <= ${until}) r
+     WHERE ${REASON} = ANY(${URGENT_REASONS})
+     GROUP BY 1
+     ORDER BY 1`
+}
+
 /** The oldest thing waiting in either queue, asked only when there is something to say. */
 async function oldestPending(): Promise<Date | null> {
   const [row] = await db.$queryRaw<{ oldest: Date | null }[]>`
@@ -170,6 +207,15 @@ export async function runStaffAlertSweep(now: Date = new Date()): Promise<void> 
     ])
     const reports = users + messages + events
     const degraded = unchecked > DEGRADED_UNCHECKED_PER_HOUR
+    // Its own failure is its own: the ordinary message still goes out, and the mark stays so the page is asked again.
+    const urgent =
+      reports > 0
+        ? await urgentReports(since, until).catch((error) => {
+            logger.error("Staff alert: urgent report count failed", { error: error instanceof Error ? error.message : String(error) })
+            return null
+          })
+        : []
+    const sends: Promise<StaffNotice>[] = []
 
     if (reports > 0 || severe > 0 || unjudged > 0 || (degraded && !saidDegraded)) {
       const lines: string[] = []
@@ -183,8 +229,15 @@ export async function runStaffAlertSweep(now: Date = new Date()): Promise<void> 
       if (unjudged > 0) lines.push(`${plural(unjudged, "hidden line")} the model could not judge.`)
       if (degraded) lines.push(`Moderation degraded: ${plural(unchecked, "room line")} unchecked in the last hour.`)
       lines.push(`${dashboardUrl()}/dashboard/moderation`)
-      if ((await notifyStaff(lines.join("\n"))) === "failed") return
+      sends.push(notifyStaff(lines.join("\n")))
     }
+    if (urgent && urgent.length > 0) {
+      const total = urgent.reduce((sum, r) => sum + r.n, 0)
+      const byReason = urgent.map((r) => `${r.reason.replace(/_/g, " ")} ${r.n}`).join(", ")
+      sends.push(pageStaff(`${plural(total, "urgent report")} (${byReason}).\n${dashboardUrl()}/dashboard/moderation`))
+    }
+    // Both under way before either is awaited: one channel's failure never stops the other being tried.
+    if ((await Promise.all(sends)).includes("failed") || !urgent) return
 
     saidDegraded = degraded
     if (unjudged > 0) unjudgedSaidUntil = settled
