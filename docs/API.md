@@ -5046,7 +5046,7 @@ room message that fails is stored hidden and counted toward a mute (except a con
 no moderation queue, so a failing post is refused with **422** and never stored.
 Contact details say what was found (*"This looks like a phone number. Everyone in
 the Lobby goes by a nickname, so contact details can’t go in it."*). Anything else reads
-*"This can't go in the Lobby."*, which tells a poster nothing about the filter.
+*"This can’t go in the Lobby."*, which tells a poster nothing about the filter.
 
 If OpenAI doesn't answer inside the second, the post goes up, as a room message
 does. Then, as in the room, it is looked at again without the time limit, and

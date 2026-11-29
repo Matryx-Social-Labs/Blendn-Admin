@@ -98,7 +98,7 @@
       "date": "2026-11-27"
     },
     "nickname-wording.test.ts": {
-      "guards": "SCRUM-1577 (App Review 1.2): no string or template literal in lib/ or app/api/ says anonymous (anonym, anonymous, anonymously, anonymity, anonymised/anonymized as a word); OpenAPI, log calls, thrown Errors, import/export paths, comments and identifiers (anonymous_name, keepMeAnonymous) excepted. People in a room or the Lobby go by a nickname, as the app says (client noAnonymousWording.test.ts).",
+      "guards": "SCRUM-1577 (App Review 1.2): no string literal, template literal or JSX text in lib/, app/ (app/dashboard aside) or server.ts says anonymous (anonym, anonymous, anonymously, anonymity, anonymised/anonymized as a word); OpenAPI, log calls, import/export paths, comments and identifiers (anonymous_name, keepMeAnonymous) excepted. People in a room or the Lobby go by a nickname, as the app says (client noAnonymousWording.test.ts).",
       "mutation": "Pre-change: the guard on origin/dev 687e75e2 (both refusals and the participants fallback as they were). M1: the participants fallback in app/api/mobile/chat/groups/[chatGroupId]/participants/route.ts set back to \"Anonymous\".",
       "observed": "origin/dev: 1 failing, naming lib/board-access.ts:362, lib/moderation/contact-info.ts:258 and participants/route.ts:190 (and import paths of lib/anonymous-names, then excepted). M1: 1 failing, naming participants/route.ts:190 only. Restored from a copy; 1 of 1.",
       "date": "2026-11-30"

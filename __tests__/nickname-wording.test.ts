@@ -4,10 +4,10 @@
  * (client `noAnonymousWording.test.ts`), so no string the server writes for a
  * person to read may say "anonymous": a refusal, a fallback name, a push.
  *
- * Every string and template literal in `lib/` and `app/api/` is read with the
- * compiler, so comments and identifiers (`anonymous_name`, `keepMeAnonymous`)
- * never count. Left alone: the OpenAPI descriptions (developers read them),
- * log calls and thrown `Error`s, as `house-apostrophe.test.ts` leaves them.
+ * Every string, template literal and JSX text in `lib/`, `app/` (the dashboard
+ * aside) and `server.ts` is read with the compiler, so comments and identifiers (`anonymous_name`, `keepMeAnonymous`)
+ * never count. Left alone: the OpenAPI descriptions (developers read them)
+ * and log calls.
  */
 import fs from "fs"
 import path from "path"
@@ -19,15 +19,15 @@ const WORD = /\banonym(ous|ously|ity|ised|ized)?\b/i
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) return p.includes(path.join("lib", "openapi")) ? [] : walk(p)
+    // OpenAPI is read by developers; the dashboard's copy is design's (it says nothing of the kind today).
+    if (e.isDirectory()) return p.endsWith(path.join("lib", "openapi")) || p.endsWith(path.join("app", "dashboard")) ? [] : walk(p)
     return /\.tsx?$/.test(e.name) ? [p] : []
   })
 
-/** A module path (`@/lib/anonymous-names`), a log call or a thrown Error: not something a person reads. */
+/** A module path (`@/lib/anonymous-names`) or a log call: not something a person reads. A thrown Error is, on the dashboard (`lib/refusal.ts`). */
 function internal(node: ts.Node): boolean {
   if (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) return true
   for (let p = node.parent; p && !ts.isSourceFile(p); p = p.parent) {
-    if (ts.isNewExpression(p) && /Error$/.test(p.expression.getText())) return true
     if (ts.isCallExpression(p) && /^(logger|console)\.\w+$/.test(p.expression.getText())) return true
     if (ts.isFunctionLike(p) || ts.isBlock(p)) return false
   }
@@ -40,7 +40,7 @@ function saysAnonymous(files: string[]): string[] {
     const found: string[] = []
     const visit = (n: ts.Node) => {
       const literal =
-        ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)
+        ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n) || ts.isJsxText(n)
       if (literal && WORD.test(n.text) && !internal(n)) {
         found.push(`${path.relative(ROOT, file)}:${src.getLineAndCharacterOfPosition(n.getStart()).line + 1}`)
       }
@@ -51,6 +51,6 @@ function saysAnonymous(files: string[]): string[] {
   })
 }
 
-it("no string the server writes in lib/ or app/api/ says anonymous", () => {
-  expect(saysAnonymous([path.join(ROOT, "lib"), path.join(ROOT, "app", "api")].flatMap(walk))).toEqual([])
+it("no string the server writes in lib/, app/ (not the dashboard) or server.ts says anonymous", () => {
+  expect(saysAnonymous([...[path.join(ROOT, "lib"), path.join(ROOT, "app")].flatMap(walk), path.join(ROOT, "server.ts")])).toEqual([])
 })
