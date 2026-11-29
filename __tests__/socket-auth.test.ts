@@ -1,7 +1,7 @@
 const mockDb = {
   chat_group_members: { findUnique: jest.fn() },
   private_conversations: { findUnique: jest.fn() },
-  events: { findFirst: jest.fn() },
+  events: { findFirst: jest.fn(), findUnique: jest.fn() },
   event_rsvps: { findFirst: jest.fn() },
   user: { findUnique: jest.fn() },
   organisation_members: { findMany: jest.fn() },
@@ -9,7 +9,7 @@ const mockDb = {
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
 
-import { canJoinChat, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
+import { chatJoinDenial, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
 
 const USER = "user_self"
 const OTHER = "user_other"
@@ -24,36 +24,50 @@ beforeEach(() => {
   mockDb.organisation_members.findMany.mockResolvedValue([])
 })
 
-describe("canJoinChat", () => {
+describe("chatJoinDenial", () => {
   it("refuses the room of a hidden event, whatever the membership says (SCRUM-8)", async () => {
     // A suspended organiser's events flip to draft; a draft has no room.
-    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { status: "draft", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
-    await expect(canJoinChat(USER, CHAT_ID)).resolves.toBe(false)
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 1 }, status: "draft", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.not.toBeNull()
   })
 
   it("denies a non-member", async () => {
     mockDb.chat_group_members.findUnique.mockResolvedValue(null)
-    await expect(canJoinChat(USER, CHAT_ID)).resolves.toBe(false)
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.not.toBeNull()
   })
 
   it("allows an active member", async () => {
-    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
-    await expect(canJoinChat(USER, CHAT_ID)).resolves.toBe(true)
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toBeNull()
   })
 
   it("allows a muted member (muting blocks writes, not reads)", async () => {
-    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "muted", chat_group: { kind: "event", event: { status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
-    await expect(canJoinChat(USER, CHAT_ID)).resolves.toBe(true)
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "muted", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toBeNull()
   })
 
   it("denies a banned member", async () => {
-    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "banned", chat_group: { kind: "event", event: { status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
-    await expect(canJoinChat(USER, CHAT_ID)).resolves.toBe(false)
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "banned", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.not.toBeNull()
+  })
+
+  it("refuses a member row with no check-in behind it, saying why (D-064)", async () => {
+    // An RSVP wrote the row; nobody runs the event for this attendee.
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 0 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    mockDb.events.findUnique.mockResolvedValue({ kind: "event", organizer_org_id: "org-1", start_time: new Date(), venue: null })
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toBe("check_in_required")
+  })
+
+  it("lets in somebody who runs the event with no check-in", async () => {
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 0 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    mockDb.events.findUnique.mockResolvedValue({ kind: "event", organizer_org_id: "org-1", start_time: new Date(), venue: null })
+    mockDb.organisation_members.findMany.mockResolvedValue([{ org_id: "org-1", role: "staff" }])
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toBeNull()
   })
 
   it("scopes the lookup to the requesting user, not just the group", async () => {
-    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
-    await canJoinChat(USER, CHAT_ID)
+    mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 1 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
+    await chatJoinDenial(USER, CHAT_ID)
     expect(mockDb.chat_group_members.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -220,9 +234,9 @@ describe("malformed room IDs", () => {
   // it as "try again" (SCRUM-1402) rather than letting it crash the process.
   const prismaError = new Error("Inconsistent column data: Error creating UUID")
 
-  it("propagates the error from canJoinChat rather than resolving true", async () => {
+  it("propagates the error from chatJoinDenial rather than resolving null", async () => {
     mockDb.chat_group_members.findUnique.mockRejectedValue(prismaError)
-    await expect(canJoinChat(USER, "not-a-uuid")).rejects.toThrow()
+    await expect(chatJoinDenial(USER, "not-a-uuid")).rejects.toThrow()
   })
 
   it("propagates the error from canJoinConversation", async () => {

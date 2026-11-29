@@ -3,7 +3,7 @@ import { hereNow } from "@/lib/attendee-counts"
 import { lastMessagesOf, lobbyOthersOf, unreadAfterMarkers, unreadTotalsOf, type OtherMemberRow } from "@/lib/chat-list"
 import { chatClosesAt } from "@/lib/chat-window"
 import { db } from "@/lib/db"
-import { inRoomWhere, realEventsWhere } from "@/lib/event-kind"
+import { inRoomWhere, realEventsWhere, venueDaysWhere } from "@/lib/event-kind"
 import { namesInRoom } from "@/lib/identity"
 import { idForViewer } from "@/lib/room-handle"
 import { roomMuteState } from "@/lib/room-mute"
@@ -57,7 +57,7 @@ export const eventRoomWhere = (userId: string) => ({
   event: {
     deleted_at: null,
     status: { not: "draft" as const },
-    OR: [{ kind: "venue_day" as const }, { check_ins: { some: { user_id: userId, check_in_time: { not: null } } } }],
+    OR: [venueDaysWhere, { check_ins: { some: { user_id: userId, check_in_time: { not: null } } } }],
   },
 })
 

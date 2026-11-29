@@ -1,4 +1,4 @@
-import { canJoinChat, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
+import { chatJoinDenial, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
 /**
@@ -35,8 +35,8 @@ describe("canJoinChat against a real database", () => {
       data: { chat_group_id: group.id, user_id: member, status: "active" },
     })
 
-    await expect(canJoinChat(member, group.id)).resolves.toBe(true)
-    await expect(canJoinChat(stranger, group.id)).resolves.toBe(false)
+    await expect(chatJoinDenial(member, group.id)).resolves.toBeNull()
+    await expect(chatJoinDenial(stranger, group.id)).resolves.not.toBeNull()
   })
 
   it("denies a banned member but allows a muted one", async () => {
@@ -57,15 +57,15 @@ describe("canJoinChat against a real database", () => {
       ],
     })
 
-    await expect(canJoinChat(banned, group.id)).resolves.toBe(false)
-    await expect(canJoinChat(muted, group.id)).resolves.toBe(true)
+    await expect(chatJoinDenial(banned, group.id)).resolves.not.toBeNull()
+    await expect(chatJoinDenial(muted, group.id)).resolves.toBeNull()
   })
 
   it("rejects a malformed room id instead of returning a result", async () => {
     // chat_group_id is @db.Uuid. This must REJECT, never resolve true: guardJoin
     // refuses a non-uuid before asking, but any other caller relies on the
     // rejection to keep a malformed id out.
-    await expect(canJoinChat("someone", "not-a-uuid")).rejects.toThrow()
+    await expect(chatJoinDenial("someone", "not-a-uuid")).rejects.toThrow()
   })
 })
 

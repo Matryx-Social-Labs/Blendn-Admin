@@ -27,11 +27,7 @@ import { eventPermissionSelect, eventPermissions } from "./rbac"
  * event's asks for a check-in at it or a host (`admittedTo`, D-064), any other
  * its owner.
  */
-export async function canJoinChat(userId: string, chatGroupId: string): Promise<boolean> {
-  return (await chatJoinDenial(userId, chatGroupId)) === null
-}
-
-/** Why `join:chat` is refused, or null: `canJoinChat`, with the reason the socket's refusal names. */
+// Why `join:chat` is refused (the reason the socket's refusal names), or null: let in.
 export async function chatJoinDenial(userId: string, chatGroupId: string): Promise<ReadDenial | null> {
   const membership = await db.chat_group_members.findUnique({
     where: {

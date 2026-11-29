@@ -125,6 +125,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (membership.status === "banned") {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
+    // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way
+    // back, nor told it is in.
+    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
     if (membership.status === "active" || membership.status === "muted") {
       return successResponse({ chatGroupId: group.id, left: false })
     }
@@ -137,9 +140,6 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         reason === "locked" ? ErrorCode.CHAT_LOCKED : ErrorCode.CHAT_CLOSED
       )
     }
-
-    // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way back.
-    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
 
     await db.chat_group_members.updateMany({
       where: { id: membership.id, status: "left", left_at: { not: null } },

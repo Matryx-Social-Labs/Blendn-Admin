@@ -132,11 +132,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       if (!event || event.status === "draft") {
         return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
+      /*
+       * Not found, as before, for anybody the room would not admit: there is no
+       * room yet, so a 403 would only confirm the event to a stranger (an
+       * unlisted, private or preview-city one). The event page offers no room
+       * then (`chatGroup` is null), and once one exists the refusal says why.
+       */
       if (!(await mayOpenRoom(eventId, authUser.userId))) {
-        // A venue day's room is made by Go Live, never here: as before, not found.
-        return event.kind === "venue_day"
-          ? eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
-          : checkInRequiredResponse()
+        return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
 
       // The one room writer, which reads back a room somebody made a moment ago.
@@ -550,9 +553,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
       if (!(await mayOpenRoom(eventId, authUser.userId))) {
-        return event.kind === "venue_day"
-          ? eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
-          : checkInRequiredResponse()
+        return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
 
       const room = await createRoom(event, eventId)

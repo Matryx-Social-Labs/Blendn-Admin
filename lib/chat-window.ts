@@ -397,6 +397,9 @@ export function checkInCount(userId: string) {
   } satisfies Prisma.eventsSelect
 }
 
+/** An event read with `checkInCount`: what a door hands `admittedTo`. Derived, so the two cannot drift. */
+export type CheckInCounted = Prisma.eventsGetPayload<{ select: ReturnType<typeof checkInCount> }>
+
 /**
  * The people an event's room admits by check-in (D-064), as a `User` filter:
  * a check-in that happened at the event whose room this is. For the room's

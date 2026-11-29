@@ -76,13 +76,18 @@ describe("counting people, not rows", () => {
   it("has no `_count` on check-ins anywhere in lib/ or app/", () => {
     const offenders = files.filter((f) => {
       const src = code(f)
-      // Reading it back off the payload.
-      if (/_count\.(event_)?check_ins\b/.test(src)) return true
+      /*
+       * Reading it back off the payload. One reading is not a headcount: did
+       * ONE person check in here (`checkInCount`, the room's door, D-064), read
+       * as `> 0` or `=== 0`, never as a number.
+       */
+      if (/_count\.(event_)?check_ins\b(?!\s*(?:> 0|=== 0))/.test(src)) return true
       // Or selecting it in the first place. Brace-matched, not `[^}]*`: a
       // sibling like `rsvps: { where: { status: "going" } }` contains braces,
       // and a character-class version silently stops at the first one — which
       // is how the first draft of this guard passed against broken code.
-      return countBlocks(src).some((b) => /\b(event_)?check_ins\s*:/.test(b))
+      // A count scoped to one `user_id` is that person's existence test, not a count of people.
+      return countBlocks(src).some((b) => /\b(event_)?check_ins\s*:/.test(b) && !/\buser_id\s*:/.test(b))
     })
     expect(
       offenders

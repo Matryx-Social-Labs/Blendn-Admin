@@ -42,7 +42,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const message = err instanceof Error ? err.message : String(err)
     if (message === "Poll not found") return notFoundResponse(message)
     // An event room's one refusal for somebody it does not admit (D-064), as every other door answers it.
-    if (message === CHECK_IN_REQUIRED_MESSAGE) return checkInRequiredResponse()
+    if (err instanceof Refusal && message === CHECK_IN_REQUIRED_MESSAGE) return checkInRequiredResponse()
     // Not in the room, or removed from it: the room's own refusal (SCRUM-298).
     if (err instanceof Refusal) return forbiddenResponse(message)
     logger.error("Error reading poll", { error: message })

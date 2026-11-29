@@ -885,6 +885,13 @@
       "date": "2026-08-25",
       "source": "run-at-integration-merge"
     },
+    "room-needs-a-check-in.test.ts": {
+      "guards": "D-064 / SCRUM-1545: an event's room (not a venue day) admits a check-in at the event or somebody who runs it (`eventRoomAdmits`), and a member row alone is refused on read (`roomReadDenial` → check_in_required) and write (`mayWriteToRoom`), after a ban and before the window; the rsvp/interested tiers are gone; the refusal's code and sentence",
+      "mutation": "(a) delete `if (!membership.admitted && event.kind !== \"venue_day\") return \"check_in_required\"` from roomReadDenial in lib/chat-window.ts; (b) delete the same guard's `{ reason: \"check_in_required\" }` line from mayWriteToRoom. One at a time, run this file, revert",
+      "observed": "(a) 1 failing, 10 passing ('refuses an un-admitted row on read'). (b) 1 failing, 10 passing ('refuses an un-admitted row on write'). Green after each revert (cp of the saved file). The whole file was RED on dev (CI run on 935a5233: the exports did not exist)",
+      "reverted": true,
+      "date": "2026-11-29"
+    },
     "chat-write-path.test.ts": {
       "guards": "see the test's own docblock; the mutation below proves it is not vacuous",
       "mutation": "Replace app/api/mobile/events/[eventId]/chat/route.ts with an empty stub (`export {}`), run this suite, revert",
@@ -893,10 +900,10 @@
       "source": "run-at-integration-merge"
     },
     "count-people-boundary.test.ts": {
-      "guards": "see the test's own docblock; the mutation below proves it is not vacuous",
-      "mutation": "Replace app/dashboard/users/actions.ts with an empty stub (`export {}`), run this suite, revert",
-      "observed": "1 failing",
-      "date": "2026-08-25",
+      "guards": "see the test's own docblock; the mutation below proves it is not vacuous. Since SCRUM-1545 a `_count` of check-ins scoped to one `user_id` (the room door's `checkInCount`, an existence test read as `> 0` / `=== 0`) is not a headcount and is allowed",
+      "mutation": "Replace app/dashboard/users/actions.ts with an empty stub (`export {}`), run this suite, revert. SCRUM-1545: append `export const headcountMutation = { _count: { select: { check_ins: true } } }` to lib/chat-window.ts (an unscoped headcount beside the allowed per-person one), run, revert",
+      "observed": "1 failing. SCRUM-1545: 1 failing, 3 passing ('has no `_count` on check-ins', naming lib/chat-window.ts); green after revert (cp of the saved file)",
+      "date": "2026-11-29",
       "source": "run-at-integration-merge"
     },
     "counting-people-not-rows.test.ts": {

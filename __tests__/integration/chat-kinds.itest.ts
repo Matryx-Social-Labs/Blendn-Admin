@@ -34,7 +34,7 @@ import {
 } from "@/lib/socket-server"
 import { logger } from "@/lib/logger"
 import { stopSponsoredScheduler } from "@/lib/sponsored-scheduler"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { resolveUserRef, roomHandle, roomMemberFromRef, type RoomScope } from "@/lib/room-handle"
 import { sweepExpiredChats } from "@/lib/chat-lifecycle"
 import { cleanup, closeDb, db, makeEvent, makeUser, onboard, testId } from "./helpers"
@@ -444,7 +444,7 @@ describe("every caller × every operation on a board post's room (SEC-01)", () =
         unmute: (await o.unmute(who)).status,
         join: c === HANDSHAKE_REFUSED ? "handshake refused" : await joins(c, w.groupId),
         // The guard itself, as a dashboard socket's join:chat asks it.
-        door: await canJoinChat(who.id, w.groupId),
+        door: (await chatJoinDenial(who.id, w.groupId)) === null,
       }
     }
     const refused = { read: 403, roster: 403, send: 403, react: 403, reportMessage: 404, mute: 404, unmute: 404, join: false, door: false }
@@ -573,7 +573,7 @@ describe("a room its owner closes stops reaching the people in it (E3, E4)", () 
     expect(await joins(asker, w.groupId)).toBe(true)
     await db.blocked_users.create({ data: { blocker_id: w.people.accepted.id, blocked_id: w.people.author.id } })
     expect((await o.read(w.people.accepted)).status).toBe(404)
-    expect(await canJoinChat(w.people.accepted.id, w.groupId)).toBe(false)
+    expect(await chatJoinDenial(w.people.accepted.id, w.groupId)).not.toBeNull()
     const after = `after the block ${testId("k")}`
     expect((await o.send(w.people.author, after)).status).toBe(201)
     expect(await until(() => author.heard.message.some((m) => m.message.content === after))).toBe(true)

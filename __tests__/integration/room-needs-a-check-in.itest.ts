@@ -9,8 +9,9 @@ jest.mock("@/lib/push-notifications", () => ({
   notifyRoomReply: (input: { recipientId: string }) => notifyRoomReply(input),
 }))
 
+import { Prisma } from "@prisma/client"
 import { signAccessToken } from "@/lib/mobile-auth"
-import { getPollResults, castVote } from "@/lib/polls"
+import { idForViewer } from "@/lib/room-handle"
 import { roomAudience } from "@/lib/room-audience"
 import { hereNowFor } from "@/lib/attendee-counts"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, testId } from "./helpers"
@@ -30,6 +31,8 @@ const reactionsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messa
 const leaveRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/leave/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/leave/route")
 const listRoute = require("@/app/api/mobile/chat/groups/route") as typeof import("@/app/api/mobile/chat/groups/route")
 const decide = require("@/app/api/mobile/board/requests/[requestId]/route") as typeof import("@/app/api/mobile/board/requests/[requestId]/route")
+const pollRoute = require("@/app/api/mobile/events/[eventId]/polls/[pollId]/route") as typeof import("@/app/api/mobile/events/[eventId]/polls/[pollId]/route")
+const voteRoute = require("@/app/api/mobile/events/[eventId]/polls/[pollId]/vote/route") as typeof import("@/app/api/mobile/events/[eventId]/polls/[pollId]/vote/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
@@ -179,18 +182,27 @@ describe("a Going guest with no check-in", () => {
     expect(res.json.data?.chatGroup).toMatchObject({ id: n.roomId, checkInRequired: true })
   })
 
-  it("makes no room for an event that has none, and says so the same way", async () => {
+  it("makes no room for an event that has none, and confirms nothing about it: not found, as before", async () => {
     const bare = await makeEvent(n.owner.id)
     events.push(bare)
     await going(bare, guest)
-    expect(await roomGet(bare, guest)).toEqual({ status: 403, json: REFUSAL })
+    expect((await roomGet(bare, guest)).status).toBe(404)
+    expect((await roomPost(bare, guest)).status).toBe(404)
     expect(await db.chat_groups.count({ where: { event_id: bare } })).toBe(0)
   })
 
-  it("is refused the socket join with the same reason", async () => {
+  it("is refused the socket join, and typing from outside the room reaches nobody", async () => {
     const c = await sockets.online(guest)
+    // No member row: the generic refusal, which enumerates nothing.
     expect(await sockets.joins(c, n.roomId)).toBe(false)
-    expect(c.heard.refused.at(-1)).toEqual({ message: REFUSAL.error, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED" })
+    expect(c.heard.refused.at(-1)).toEqual({ message: "Not authorized to join this chat", code: "FORBIDDEN" })
+    const here = await person("rc-typing-witness")
+    expect((await checkIn(n.eventId, here)).status).toBe(200)
+    const witness = await sockets.online(here)
+    expect(await sockets.joins(witness, n.roomId)).toBe(true)
+    c.socket.emit("chat:startTyping", n.roomId)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(witness.heard.typing).toEqual([])
   })
 
   it("checks in for real and is in the room at once, through every door", async () => {
@@ -216,7 +228,7 @@ describe("a Going guest with no check-in", () => {
   })
 
   it("keeps the room once the check-in's point is forgotten", async () => {
-    await db.event_check_ins.updateMany({ where: { event_id: n.eventId, user_id: guest.id }, data: { latitude: null, longitude: null, device_info: undefined } })
+    await db.event_check_ins.updateMany({ where: { event_id: n.eventId, user_id: guest.id }, data: { latitude: null, longitude: null, device_info: Prisma.DbNull } })
     expect((await historyGet(n.roomId, guest)).status).toBe(200)
     expect((await groupPost(n.roomId, guest)).status).toBe(201)
   })
@@ -264,8 +276,10 @@ describe("an RSVP-only member row from before", () => {
     expect(await groupPost(n.roomId, old)).toEqual({ status: 403, json: REFUSAL })
     expect(await participants(n.roomId, old)).toEqual({ status: 403, json: REFUSAL })
     expect(await react(n.roomId, messageId, old)).toEqual({ status: 403, json: REFUSAL })
-    await expect(getPollResults(pollId, { userId: old.id, eventId: n.eventId })).rejects.toThrow(REFUSAL.error)
-    await expect(castVote(pollId, optionId, old.id, n.eventId)).rejects.toThrow(REFUSAL.error)
+    expect(await call(pollRoute.GET, `events/${n.eventId}/polls/${pollId}`, old, { eventId: n.eventId, pollId })).toEqual({ status: 403, json: REFUSAL })
+    expect(await call(voteRoute.POST, `events/${n.eventId}/polls/${pollId}/vote`, old, { eventId: n.eventId, pollId }, "POST", { optionId })).toEqual({ status: 403, json: REFUSAL })
+    expect(await db.chat_poll_votes.count({ where: { poll_id: pollId, user_id: old.id } })).toBe(0)
+    expect((await detail(n.eventId, old)).json.data?.chatGroup).toMatchObject({ checkInRequired: true })
     await db.chat_group_members.update({ where: { chat_group_id_user_id: { chat_group_id: n.roomId, user_id: old.id } }, data: { status: "left", left_at: new Date() } })
     expect(await rejoin(n.roomId, old)).toEqual({ status: 403, json: REFUSAL })
     expect(await rowOf(n.roomId, old)).toMatchObject({ status: "left" })
@@ -288,6 +302,8 @@ describe("an RSVP-only member row from before", () => {
     const theirs = await sockets.online(old)
     const sender = await sockets.online(here)
     expect(await sockets.joins(theirs, n.roomId)).toBe(false)
+    // A member row with no check-in behind it is told why (D-064).
+    expect(theirs.heard.refused.at(-1)).toEqual({ message: REFUSAL.error, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED" })
     expect(await sockets.joins(sender, n.roomId)).toBe(true)
     expect((await groupPost(n.roomId, here, { content: "only for the people here" })).status).toBe(201)
     expect(await until(() => sender.heard.message.length > 0 || theirs.heard.message.length > 0)).toBe(true)
@@ -313,11 +329,10 @@ describe("an RSVP-only member row from before", () => {
   })
 
   it("is not in the announcement's reach", async () => {
+    // In the room by check-in: `here` and the replier. Not the old row, which is still `active`.
+    expect(await rowOf(n.roomId, old)).toMatchObject({ status: "active" })
     const reach = await roomAudience(n.roomId)
-    const checkedIn = await db.chat_group_members.count({
-      where: { chat_group_id: n.roomId, status: { in: ["active", "muted"] }, user: { event_check_ins: { some: { event_id: n.eventId, check_in_time: { not: null } } } } },
-    })
-    expect(reach.members).toBe(checkedIn)
+    expect(reach.members).toBe(2)
   })
 
   it("is let in once its person checks in", async () => {
@@ -360,21 +375,25 @@ describe("the people running the night, with no check-in", () => {
     expect(row!.role).toBe("member")
     expect(row!.anonymous_name).toEqual(expect.any(String))
     expect(row!.anonymous_name).not.toContain("Test")
+    // What a guest is shown of the host's line: their handle and their pseudonym, never their id or name.
     const history = await historyGet(n.roomId, guest)
-    const names = ((history.json.data as { messages: { user: { name: string; id: string } }[] }).messages ?? []).map((m) => m.user)
-    expect(names.some((u) => u.id === n.owner.id)).toBe(false)
+    const ownerHandle = idForViewer(guest.id, n.eventId, n.owner.id)
+    const lines = ((history.json.data as { messages: { user: { name: string; id: string } }[] }).messages ?? []).map((m) => m.user)
+    expect(lines).toContainEqual(expect.objectContaining({ id: ownerHandle, name: row!.anonymous_name }))
+    expect(JSON.stringify(history.json)).not.toContain(n.owner.id)
   })
 
   it("never counts or lists them as here, and they are no wave target", async () => {
     expect((await hereNowFor(n.eventId)).hereCount).toBe(1)
+    const ownerHandle = idForViewer(guest.id, n.eventId, n.owner.id)
+    const ownerName = (await rowOf(n.roomId, n.owner))!.anonymous_name!
     const people = await call(peopleRoute.GET, `events/${n.eventId}/people`, guest, { eventId: n.eventId })
-    expect(JSON.stringify(people.json)).not.toContain(n.owner.id)
-    const history = await historyGet(n.roomId, guest)
-    const ownerLine = ((history.json.data as { messages: { content: string; isOwn: boolean; user: { id: string } }[] }).messages ?? [])
-      .find((m) => m.content === "hello room" && !m.isOwn)
-    expect(ownerLine).toBeDefined()
-    await call(wavesRoute.POST, `events/${n.eventId}/waves`, guest, { eventId: n.eventId }, "POST", { toUserId: ownerLine!.user.id })
-    expect(await db.event_waves.count({ where: { event_id: n.eventId, to_user_id: { in: [n.owner.id, n.staff.id] } } })).toBe(0)
+    expect(people.status).toBe(200)
+    const listed = JSON.stringify(people.json)
+    expect(listed).not.toContain(ownerHandle)
+    expect(listed).not.toContain(ownerName)
+    await call(wavesRoute.POST, `events/${n.eventId}/waves`, guest, { eventId: n.eventId }, "POST", { toUserId: ownerHandle })
+    expect(await db.event_waves.count({ where: { event_id: n.eventId, to_id: { in: [n.owner.id, n.staff.id] } } })).toBe(0)
   })
 
   it("admits nobody from another organisation", async () => {
@@ -445,8 +464,9 @@ describe("what the doors cost", () => {
       // The `_count` rides on the event's own SELECT: no statement reads this person's check-ins on its own.
       const ownCheckInReads = statements.filter((s) => /"event_check_ins"\."user_id"/.test(s) && !/FROM "public"\."events"/.test(s))
       expect(ownCheckInReads).toEqual([])
+      // And the check-in IS read: inside the events statement, as the `_count`.
+      expect(statements.some((s) => /FROM "public"\."events"/.test(s) && /"event_check_ins"/.test(s))).toBe(true)
       expect(statements.filter((s) => /"organisation_members"/.test(s))).toEqual([])
-      // eslint-disable-next-line no-console
       console.info(`group send by a checked-in guest: ${statements.length} statements`)
     } finally {
       await sql.stop()

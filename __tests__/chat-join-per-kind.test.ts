@@ -336,7 +336,7 @@ describe("handles are scoped per room", () => {
 describe("every door goes through the one rule (structural)", () => {
   it("the socket join asks roomReadDenialFor, and roomOwnerDenial switches on every kind", () => {
     const auth = read("lib/socket-auth.ts")
-    const canJoinChat = auth.slice(auth.indexOf("export async function canJoinChat"), auth.indexOf("export async function canJoinConversation"))
+    const canJoinChat = auth.slice(auth.indexOf("export async function chatJoinDenial"), auth.indexOf("export async function canJoinConversation"))
     expect(canJoinChat).toMatch(/roomReadDenialFor\(/)
     expect(canJoinChat).not.toMatch(/\broomReadDenial\(/)
     expect(read("lib/socket-server.ts")).toMatch(/"join:chat"[\s\S]{0,300}chatJoinDenial\(/)

@@ -11,6 +11,7 @@ import {
   mayWriteToRoom,
   roomReadDenial,
   type ChatWindowState,
+  type CheckInCounted,
   type ReadDenial,
   type WriteDenial,
 } from "./chat-window"
@@ -305,9 +306,11 @@ export async function withOwnerDoor<R extends { kind: chat_group_kind }>(
  */
 export async function admittedTo(
   userId: string,
-  room: { kind: chat_group_kind; event: { id: string; kind: event_kind; _count: { check_ins: number } } | null }
+  room: { kind: chat_group_kind; event: ({ id: string; kind: event_kind } & CheckInCounted) | null }
 ): Promise<boolean> {
-  if (room.kind !== "event" || !room.event) return true
+  if (room.kind !== "event") return true
+  // An event's room without its event loaded admits nobody (the read and write rules call it hidden).
+  if (!room.event) return false
   const checkedIn = room.event._count.check_ins > 0
   if (eventRoomAdmits(room.event, { checkedIn, operates: false })) return true
   return eventRoomAdmits(room.event, { checkedIn, operates: await operatesEvent(userId, room.event.id) })

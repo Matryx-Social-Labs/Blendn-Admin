@@ -41,7 +41,7 @@ import {
 } from "@/lib/presence-sweeper"
 import { roomHandle } from "@/lib/room-handle"
 import { preferredPseudonymFor } from "@/lib/anonymous-names"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { SYSTEM_USER_ID } from "@/lib/venue-day"
 
 import { signAccessToken } from "@/lib/mobile-auth"
@@ -320,7 +320,7 @@ describe("stay, against the sweeper", () => {
     }
     const member = await db.chat_group_members.findFirstOrThrow({ where: { user_id: me.id, chat_group: { event_id: dayId } } })
     expect(member.last_allowed_at?.toISOString()).toBe(cut?.toISOString())
-    expect(await canJoinChat(me.id, json.data.chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(me.id, json.data.chatGroupId)).not.toBeNull()
   })
 
   it("is carried on by an in-fence ping, and stops at its cap (PL-I07)", async () => {
@@ -392,7 +392,7 @@ describe("an event takes the venue over (PL-I10, D-x3)", () => {
     for (const p of people) {
       expect((await checkInOf(dayId, p.id)).status).toBe("checked_out")
       expect((await sessionOf(dayId, p.id)).departed_source).toBe("ended")
-      expect(await canJoinChat(p.id, groupId)).toBe(false)
+      expect(await chatJoinDenial(p.id, groupId)).not.toBeNull()
     }
     // A bell row for each; a push only where the person allows it.
     const notes = await db.notifications.findMany({ where: { user_id: { in: people.map((p) => p.id) } } })
@@ -520,8 +520,8 @@ describe("the daily reset, in the venue's clock (PL-I15, D-4, D-5)", () => {
       preferredPseudonymFor(night.json.data.venueDayId, a.id, "keyed")
     )
     // Yesterday's room: not to a day-two member, not to its own, and it takes no posts.
-    expect(await canJoinChat(b.id, night.json.data.chatGroupId)).toBe(false)
-    expect(await canJoinChat(a.id, night.json.data.chatGroupId)).toBe(false)
+    expect(await chatJoinDenial(b.id, night.json.data.chatGroupId)).not.toBeNull()
+    expect(await chatJoinDenial(a.id, night.json.data.chatGroupId)).not.toBeNull()
     const post = await routes.messages.POST(
       req(`/api/mobile/chat/groups/${night.json.data.chatGroupId}/messages`, tokenOf(a.id), "POST", { content: "still here?" }),
       groupParams(night.json.data.chatGroupId)

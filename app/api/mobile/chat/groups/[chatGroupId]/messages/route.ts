@@ -429,7 +429,9 @@ export async function POST(
     const owner = roomOwnerDenial(chatGroup, user.userId)
     if (owner === "not_member") return forbiddenResponse("You are not a member of this chat group")
     if (owner === "hidden") return errorResponse(chatClosedMessage("hidden"), 403, ErrorCode.CHAT_CLOSED)
-    // An event's room asks for a check-in or a host (D-064), also before the auto-unmute's write.
+    // An event's room asks for a check-in or a host (D-064), also before the auto-unmute's write. A ban is still
+    // named first: checking in does not lift it, so "check in" would be the wrong remedy.
+    if (membership.status === "banned") return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, "banned")
     const admitted = await admittedTo(user.userId, chatGroup)
     if (!admitted) return checkInRequiredResponse()
 

@@ -20,7 +20,7 @@ jest.mock("@/lib/tigris", () => ({
   withdrawFromPublic: jest.fn().mockResolvedValue(undefined),
 }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { canJoinChat } from "@/lib/socket-auth"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { cleanup, closeDb, db, makeEvent, makeUser, onboard, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const accountRoute = require("@/app/api/mobile/account/route") as typeof import("@/app/api/mobile/account/route")
@@ -86,7 +86,7 @@ it("keeps the room, the asker's messages and the flags when the author deletes t
   expect(kept.body).toBe("")
   expect(await db.board_posts.count({ where: { id: roomless.id } })).toBe(0)
   // And the door says hidden.
-  expect(await canJoinChat(asker, room.id)).toBe(false)
+  expect(await chatJoinDenial(asker, room.id)).not.toBeNull()
   const askerEmail = (await db.user.findUniqueOrThrow({ where: { id: asker }, select: { email: true } })).email
   const read = await messagesRoute.GET(
     new NextRequest(`http://localhost/api/mobile/chat/groups/${room.id}/messages`, {

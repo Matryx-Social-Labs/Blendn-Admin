@@ -159,7 +159,9 @@ describe("no pre-event room (SCRUM-1026)", () => {
     const guest = await person("opens-a-day-out")
     await db.event_rsvps.create({ data: { event_id: eventId, user_id: guest.id, status: "going" } })
 
-    expect(await ask("GET", eventId, guest)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+    // No room yet, and they may not make it: not found, as for anybody the room would not admit.
+    expect((await ask("GET", eventId, guest)).status).toBe(404)
+    expect(await db.chat_groups.count({ where: { event_id: eventId } })).toBe(0)
     expect(await memberRows(eventId)).toBe(0)
   })
 })
@@ -173,13 +175,13 @@ describe("the room inside its window", () => {
     await db.event_rsvps.create({ data: { event_id: eventId, user_id: going.id, status: "going" } })
     await putInRoom({ eventId, occurrenceId: await occurrenceOf(eventId), userId: here.id })
 
-    expect(await ask("GET", eventId, going)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
-    expect(await memberRows(eventId)).toBe(0)
-
     const res = await ask("GET", eventId, here)
     expect(res.status).toBe(200)
     expect(res.json.data.write.allowed).toBe(true)
     expect(res.json.opensAt).toBeUndefined()
+    expect(await memberRows(eventId)).toBe(1)
+
+    expect(await ask("GET", eventId, going)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
     expect(await memberRows(eventId)).toBe(1)
   })
 })
