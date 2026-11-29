@@ -93,6 +93,9 @@ export async function GET(request: NextRequest) {
         { user1_id: authUser.userId },
         { user2_id: authUser.userId },
       ],
+      // With somebody who can be reached (`REACHABLE`); the caller is, by being signed in.
+      user1: REACHABLE,
+      user2: REACHABLE,
     }
 
     const [totalCount, rows] = await Promise.all([

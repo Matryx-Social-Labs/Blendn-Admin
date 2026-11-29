@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 
 import { blockCounterparties, blockCounterpartiesMany, closedPairKeys, conversationPair } from "./conversations"
 import { blocksBetween } from "./crews/blocks"
@@ -43,6 +43,15 @@ export const REACHABLE = {
   suspended_at: null,
   NOT: { profile: { is: { under_18_since: { not: null } } } },
 } satisfies Prisma.UserWhereInput
+
+/**
+ * `REACHABLE` for a raw query whose count must agree with a list that reads
+ * it: the user whose id is in `idColumn` (a trusted column name, never input)
+ * is not deleted, not suspended and not locked. Keep the two in step.
+ */
+export const reachableSql = (idColumn: string): Prisma.Sql =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "User" ru LEFT JOIN profiles rp ON rp.id = ru.id
+    WHERE ru.id = ${Prisma.raw(idColumn)} AND ru."deletedAt" IS NULL AND ru.suspended_at IS NULL AND rp.under_18_since IS NULL)`
 
 type FriendReader = Pick<Prisma.TransactionClient, "friendships" | "ended_friendships">
 

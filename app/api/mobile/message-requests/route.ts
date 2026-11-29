@@ -351,20 +351,17 @@ export async function GET(request: NextRequest) {
       return errorResponse("Invalid status filter")
     }
 
-    // Get total count
-    const totalCount = await db.message_requests.count({
-      where: {
-        recipient_id: authUser.userId,
-        status: status as "pending" | "accepted" | "declined" | "blocked",
-      },
-    })
+    // From somebody who can be reached (`REACHABLE`): a deleted, suspended or locked sender's request is in no list.
+    const incoming = {
+      recipient_id: authUser.userId,
+      status: status as "pending" | "accepted" | "declined" | "blocked",
+      sender: REACHABLE,
+    }
+    const totalCount = await db.message_requests.count({ where: incoming })
 
     // Fetch incoming message requests
     const requests = await db.message_requests.findMany({
-      where: {
-        recipient_id: authUser.userId,
-        status: status as "pending" | "accepted" | "declined" | "blocked",
-      },
+      where: incoming,
       include: {
         sender: {
           select: {

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import { mayShowRealName } from "@/lib/conversation-identity"
+import { REACHABLE } from "@/lib/room-people"
 import { friendState, holdingPair, isRevealedMatch, revealedMatch, type FriendState } from "@/lib/friends"
 
 /**
@@ -62,7 +63,7 @@ export async function friendOffersFor(viewerId: string, conversations: Conversat
       },
       select: { blocker_id: true, blocked_id: true },
     }),
-    db.user.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } }),
+    db.user.findMany({ where: { id: { in: ids }, ...REACHABLE }, select: { id: true } }),
   ])
   const friends = new Set(friendships.flatMap((f) => [f.user1_id, f.user2_id]))
   const asked = new Set(requests.filter((r) => r.sender_id === viewerId).map((r) => r.recipient_id))

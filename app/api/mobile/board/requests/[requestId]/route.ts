@@ -110,9 +110,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!validation.success) return validationErrorResponse(validation.error)
     const { action, namesOnAccept } = validation.data
 
-    // Accepting seats the asker with the author: from somebody who cannot be reached (`REACHABLE`), there is no ask.
+    // From somebody who cannot be reached (`REACHABLE`) there is no ask to accept or decline; the asker may still withdraw.
     const boardRequest = await db.board_requests.findFirst({
-      where: { id: requestId, ...(action === "accept" && { from: REACHABLE }) },
+      where: { id: requestId, ...(action !== "withdraw" && { from: REACHABLE }) },
       select: {
         id: true,
         status: true,

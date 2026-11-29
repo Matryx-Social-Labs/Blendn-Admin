@@ -7,6 +7,7 @@ import { blockCounterparties } from "@/lib/conversations"
 import { personCard, personName, personSelect } from "@/lib/friends"
 import { friendNameWhere, parseFriendQuery } from "@/lib/friends-here"
 import { byName, parseFrom } from "@/lib/friends-by-name"
+import { REACHABLE } from "@/lib/room-people"
 import { errorResponse, successResponse, unauthorizedResponse, serverErrorResponse } from "@/lib/api-response"
 import {
   boundedInt,
@@ -67,8 +68,8 @@ export async function GET(request: NextRequest) {
     const blocked = await blockCounterparties(me)
     const mine = {
       OR: [
-        { user1_id: me, user2_id: { notIn: blocked }, user2: { deletedAt: null, ...named } },
-        { user2_id: me, user1_id: { notIn: blocked }, user1: { deletedAt: null, ...named } },
+        { user1_id: me, user2_id: { notIn: blocked }, user2: { ...REACHABLE, ...named } },
+        { user2_id: me, user1_id: { notIn: blocked }, user1: { ...REACHABLE, ...named } },
       ],
     }
 

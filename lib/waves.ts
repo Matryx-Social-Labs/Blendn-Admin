@@ -9,7 +9,7 @@ import { logCapHit } from "@/lib/rate-limit"
 import { hit } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
 import { notHostBannedFrom } from "@/lib/room-kind"
-import { LISTED_IN_ROSTER, hiddenInRooms } from "@/lib/room-people"
+import { LISTED_IN_ROSTER, REACHABLE, hiddenInRooms } from "@/lib/room-people"
 import { visibleInRoom } from "@/lib/identity"
 
 /**
@@ -244,7 +244,7 @@ function visibleWhere(viewerId: string, eventId: string, hidden: string[]): Pris
     to_id: viewerId,
     ...(hidden.length > 0 && { from_id: { notIn: hidden } }),
     from: {
-      suspended_at: null,
+      ...REACHABLE,
       ...LISTED_IN_ROSTER,
       // Banned from this room by its host is not in it, as on the roster.
       ...notHostBannedFrom({ event_id: eventId }),
