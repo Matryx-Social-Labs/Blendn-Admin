@@ -1,4 +1,4 @@
-import { isFreeProvider } from "./org-invites"
+import { isFreeProvider } from "./email-domain"
 import { isAggregatorSource, sourceDomain } from "./curation-sources"
 
 /**

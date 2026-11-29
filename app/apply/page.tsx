@@ -9,7 +9,7 @@ import { PublicChip, PublicFrame, PublicLockup } from "@/components/public-frame
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { onboardingTier } from "@/lib/org-invites"
+import { onboardingTier } from "@/lib/email-domain"
 import { refusalMessage } from "@/lib/refusal"
 
 import { Field } from "./field"
@@ -22,9 +22,9 @@ import { Field } from "./field"
  * and that is better shown as a live hint the moment the address is typed than
  * as a step someone reaches and is refused at.
  *
- * `lib/org-invites` is imported directly: it is pure, has no database import,
- * and reusing it here is what keeps the hint the client shows and the rule the
- * server enforces from drifting apart.
+ * `lib/email-domain` is imported directly: it is pure, has no database or Node
+ * import, and reusing it here is what keeps the hint the client shows and the
+ * rule the server enforces (lib/org-invites) from drifting apart.
  */
 
 type Role = "organizer" | "venue_owner"
