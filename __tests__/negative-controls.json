@@ -1723,15 +1723,15 @@
       "date": "2026-11-29"
     },
     "client-no-node-crypto.test.ts": {
-      "guards": "SCRUM-1534: no 'use client' file value-imports an @/lib module that imports Node's crypto (unless it is a 'use server' module), so no client bundle ships Next's Node polyfills (util's is-generator-function eval probe, reported by the enforced CSP via /login's prefetch of /apply). Type-only imports are skipped; the second test proves the scan reads a real crypto import.",
-      "mutation": "(NC) app/apply/page.tsx importing onboardingTier from @/lib/org-invites again (as on origin/dev ffbbbf7c). (R1) the first draft's import regex `[^;]*?from`, which ran across semicolon-free imports.",
-      "observed": "NC: 1 of 2 failing (\"app/apply/page.tsx -> lib/org-invites\"). Restored by copying the file back (cmp clean); 2 of 2. R1: 1 of 2 failing on a false positive (components/event-form/clip-check.tsx's `import type` of lib/media-clip), fixed by the one-clause regex.",
+      "guards": "SCRUM-1534: no 'use client' file reaches, by value imports (@/lib and relative, import and export-from) followed transitively through lib, a module that imports Node's crypto; the walk stops at 'use server' modules and skips type-only imports. So no client bundle ships Next's Node polyfills, whose util is-generator-function eval probe the enforced CSP reports. The second test fails on an empty scan (it must see app/apply -> lib/email-domain).",
+      "mutation": "(NC1) app/apply/page.tsx importing onboardingTier from @/lib/org-invites again (as on origin/dev ffbbbf7c). (NC2) lib/claim-flags.ts importing isFreeProvider from ./org-invites again (as on origin/dev; commit 4f345aca). (R1) the first draft's import regex `[^;]*?from`, which ran across semicolon-free imports.",
+      "observed": "NC1: 1 of 2 failing (\"app/apply/page.tsx -> lib/org-invites\"), restored by copying back (cmp clean). NC2: 1 of 2 failing locally and in CI run 46255891749 (\"app/dashboard/claims/event-claims-table.tsx -> lib/claim-flags.ts -> lib/org-invites.ts\"). R1: 1 of 2 failing on a false positive (clip-check.tsx's `import type`). Fixed; 2 of 2.",
       "date": "2026-11-29"
     },
     "csp-no-eval.spec.ts": {
-      "guards": "SCRUM-1534 against the production server's enforced CSP (no 'unsafe-eval'): /login and /dashboard/events/new file no securitypolicyviolation, listened for from before any page script; the header is asserted enforcing and eval-free so the spec cannot pass on a dev or report-only server.",
-      "mutation": "(NC) the spec on origin/dev ffbbbf7c with no zod config line (commit 7463bca9), CI e2e job 141311514173.",
-      "observed": "NC: 2 of 2 failing, each with one violation {blockedURI: eval, directive: script-src}: /login from chunk 1uc6-zg42vce-.js, the new-event form from 1gyxozx5_xyzv.js. With the zod line only (8a295941, CI run 46253176655): the form 0, /login still 1 from 1uc6-zg42vce-.js, the /apply prefetch's Node polyfills (lib/org-invites' crypto), fixed by lib/email-domain.ts.",
+      "guards": "SCRUM-1534 against the production server's enforced CSP (no 'unsafe-eval'): /login (after its /apply prefetch request, so a missing prefetch cannot pass), /dashboard/events/new and /dashboard/claims file no securitypolicyviolation, listened for from before any page script; each asserts the header is eval-free so the spec cannot pass on a dev or report-only server.",
+      "mutation": "(NC1) no zod config line, origin/dev ffbbbf7c (commit 7463bca9). (NC2) zod line only, apply still on lib/org-invites (8a295941). (NC3) apply fixed, lib/claim-flags still on ./org-invites (4f345aca).",
+      "observed": "NC1, CI run 46251814935: /login and the new-event form failing, one {eval, script-src} each (chunks 1uc6-zg42vce-.js, 1gyxozx5_xyzv.js). NC2, run 46253176655: the form passing, /login failing (1uc6-zg42vce-.js, /apply's Node polyfills). NC3, run 46255891749: /login and the form passing, /dashboard/claims failing (3g-xrdo4-tz2m.js). Fixed: see the PR's last CI run.",
       "date": "2026-11-29"
     },
     "save-as-venue.test.ts": {
