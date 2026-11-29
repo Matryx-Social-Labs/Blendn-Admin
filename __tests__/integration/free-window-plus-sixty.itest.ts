@@ -39,7 +39,7 @@ async function migrate() {
 }
 
 /** An organisation whose first free event ended `endedDaysAgo` days ago, with a window `spanDays` after that end. */
-async function windowOrg(label: string, endedDaysAgo: number, spanDays: number | null) {
+async function windowOrg(label: string, endedDaysAgo: number, spanDays: number) {
   const host = await makeUser(label, "organizer")
   users.push(host)
   const eventId = await endedEvent(host, endedDaysAgo)
@@ -48,8 +48,8 @@ async function windowOrg(label: string, endedDaysAgo: number, spanDays: number |
   const org = await db.organisations.create({
     data: {
       display_name: testId(label),
-      first_free_event_id: spanDays === null ? null : eventId,
-      analytics_free_until: spanDays === null ? null : new Date(end_time.getTime() + spanDays * DAY),
+      first_free_event_id: eventId,
+      analytics_free_until: new Date(end_time.getTime() + spanDays * DAY),
     },
   })
   orgs.push(org.id)
@@ -65,7 +65,8 @@ describe(MIGRATION, () => {
     const moved = await windowOrg("moved", 10, -19)
     // Ended 58 days ago: its 90 days run across a DST change in Toronto.
     const ninety = await windowOrg("ninety", 58, 90)
-    const none = await windowOrg("none", 20, null)
+    const none = await db.organisations.create({ data: { display_name: testId("none") } })
+    orgs.push(none.id)
     const gone = await db.organisations.create({
       data: { display_name: testId("gone"), first_free_event_id: crypto.randomUUID(), analytics_free_until: new Date(Date.now() - 5 * DAY) },
     })

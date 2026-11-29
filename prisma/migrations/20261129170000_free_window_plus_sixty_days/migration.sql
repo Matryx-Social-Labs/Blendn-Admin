@@ -1,9 +1,9 @@
 -- SCRUM-1269, register D-015: a window written under the 30-day rule gets the 60 days it is owed.
 --
--- #1059 made a new window FREE_WINDOW_DAYS (90) after its first free event's end, written once
--- (lib/analytics-access.ts). Windows written before it kept 30 days. This moves every window that is
--- not already 90 days from its event's end by 60 days. It adds, it does not re-derive: an event's end can
--- move after its window is written, and that window is still owed exactly 60 days. Replaces
+-- #1059 made a new window FREE_WINDOW_DAYS (90) after its first free event's end; windows written
+-- before it kept 30 days. This moves every window not already 90 days from its event's end by 60 days.
+-- It adds, it does not re-derive: an event's end can move after its window is written, and that window
+-- is still owed exactly 60 days. Replaces
 -- 20261126100000_free_window_ninety_days (taken off dev by #1115, applied nowhere), which moved every
 -- window, a 90-day one included.
 --
