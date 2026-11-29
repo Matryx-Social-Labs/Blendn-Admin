@@ -49,7 +49,7 @@ describe("bellRowFor(row, null)", () => {
         kind: "wave",
         title: "Someone at Jalnapuri Nights waved at you",
         body: "Someone at Jalnapuri Nights waved at you",
-        data: { type: "group_message", eventId: "e1", chatGroupId: "g1" },
+        data: { type: "group_message", kind: "wave", eventId: "e1", chatGroupId: "g1" },
       })
     }
     // The stored row is not touched.

@@ -1326,8 +1326,9 @@ anonymous conversation.
   recipient, counted from their `wave` bell rows; a later wave is stored, listed
   and pinged as ever, with no push and no bell row. Nothing for somebody whose
   `waves` switch is off. On the wire `data` is `{ type: "group_message",
-  chatGroupId, eventId, notificationId }`, which every installed build opens on
-  the event's room; the bell row's `kind` is `wave`, its `title` the body's
+  kind: "wave", chatGroupId, eventId, notificationId }`, which every installed
+  build opens on the event's room (it reads `kind` for crew and Blend rooms
+  only); a build that knows waves keys on `kind: "wave"`; the bell row's `kind` is `wave`, its `title` the body's
   sentence, and its `data` the same room shape. Android channel `messages`
   (`matches` on a Flow 9 build); quiet hours never hold it, since its recipient
   is checked in.

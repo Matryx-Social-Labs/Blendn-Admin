@@ -145,9 +145,9 @@ describe("a wave between two people inside", () => {
       body: sentence,
       sound: "default",
       channelId: "messages",
-      data: { type: "group_message", eventId, chatGroupId: groupId, notificationId: expect.any(String) },
+      data: { type: "group_message", kind: "wave", eventId, chatGroupId: groupId, notificationId: expect.any(String) },
     })
-    expect(Object.keys(push.data as object).sort()).toEqual(["chatGroupId", "eventId", "notificationId", "type"])
+    expect(Object.keys(push.data as object).sort()).toEqual(["chatGroupId", "eventId", "kind", "notificationId", "type"])
     // Nothing of the sender anywhere in what reaches the phone: id, room handle, pseudonym, name.
     const wire = JSON.stringify(push)
     for (const leak of [ana.id, roomHandle(eventId, ana.id), ana.pseudonym, "Test wp-ana"]) expect(wire).not.toContain(leak)
@@ -161,7 +161,7 @@ describe("a wave between two people inside", () => {
       new NextRequest("http://localhost/api/mobile/notifications", { headers: { authorization: `Bearer ${di.token}` } })
     )
     const [row] = (await res.json()).data.notifications
-    expect(row).toMatchObject({ kind: "wave", title: `Someone at ${eventTitle} waved at you`, data: { type: "group_message", eventId, chatGroupId: groupId } })
+    expect(row).toMatchObject({ kind: "wave", title: `Someone at ${eventTitle} waved at you`, data: { type: "group_message", kind: "wave", eventId, chatGroupId: groupId } })
   })
 })
 

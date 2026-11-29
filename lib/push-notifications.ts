@@ -188,7 +188,9 @@ function payloadFor(data: NotificationData | undefined, channelSet: number | nul
   if ((data?.type === "event_changed" || data?.type === "event_cancelled") && (channelSet ?? 0) < CHANNEL_SET_FLOW9) {
     return { ...data, type: "event_update" }
   }
-  if (data?.type === "wave") return { ...data, type: "group_message" }
+  // `kind: "wave"` is how a build that knows waves tells one from a reply (installed builds read `kind` for crew and
+  // Blend rooms only, so an event's room still opens).
+  if (data?.type === "wave") return { ...data, type: "group_message", kind: "wave" }
   return data
 }
 
