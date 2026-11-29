@@ -12,8 +12,9 @@ import type { ModerationCheck } from "./openai-moderation"
  *   logger.info("Room send moderation race", { inlineMs, outcome, route })
  *
  * `inlineMs` runs from the check's start (beside the write) to the race's end.
- * A big room that waited for the late verdict (`verdictForBigRoom`) adds
- * `lateMs` (race end to that verdict) and `lateOutcome`. Nothing else: no user,
+ * A race the timer won adds `lateMs` (race end to the check's own answer) and
+ * `lateOutcome`: a big room awaits that answer (`verdictForBigRoom`), and in any
+ * other room the line is written when the check settles, after the response. Nothing else: no user,
  * message, room or event id, no content, no categories (SCRUM-1512).
  *
  * Measurement only. It never throws into the route and never changes what the
@@ -31,6 +32,21 @@ export function raceTiming(route: "group" | "event") {
   let raceEndedAt = 0
   let line: Record<string, unknown> | undefined
   let logged = false
+  const late = (check: ModerationCheck) => {
+    // Called inside verdictForBigRoom's try, whose catch refuses the send: this must never throw either.
+    try {
+      if (line) line = { ...line, lateMs: Math.round(performance.now() - raceEndedAt), lateOutcome: outcomeOf(check) }
+    } catch {
+      // The late fields are lost; the send is not refused for it.
+    }
+  }
+  const write = () => {
+    try {
+      logger.info(ROOM_SEND_RACE_LOG, line)
+    } catch {
+      // A measurement that cannot be written is lost; the send it measured is not.
+    }
+  }
   return {
     /** The race settled with `check`, or threw (no argument). The first call counts. */
     raced(check?: ModerationCheck) {
@@ -38,24 +54,21 @@ export function raceTiming(route: "group" | "event") {
       raceEndedAt = performance.now()
       line = { inlineMs: Math.round(raceEndedAt - startedAt), outcome: check ? outcomeOf(check) : "error", route }
     },
-    /** A big room's awaited late verdict. */
-    late(check: ModerationCheck) {
-      // Called inside verdictForBigRoom's try, whose catch refuses the send: this must never throw either.
-      try {
-        if (line) line = { ...line, lateMs: Math.round(performance.now() - raceEndedAt), lateOutcome: outcomeOf(check) }
-      } catch {
-        // The late fields are lost; the send is not refused for it.
-      }
-    },
-    /** Once, and never into the caller. */
-    log() {
+    /** The late verdict: a big room's awaited one, or (via `log`) a small room's after the send. */
+    late,
+    /**
+     * Once, and never into the caller. A race the timer won with no late verdict yet (a room that is
+     * not big) is written when `pending` settles, with `lateMs`/`lateOutcome`: off the send, which
+     * neither awaits it nor waits for it. Everything else is written now.
+     */
+    log(pending?: Promise<ModerationCheck>) {
       if (!line || logged) return
       logged = true
-      try {
-        logger.info(ROOM_SEND_RACE_LOG, line)
-      } catch {
-        // A measurement that cannot be written is lost; the send it measured is not.
+      if (pending && line.outcome === "timeout" && !("lateMs" in line)) {
+        void pending.then(late, () => late({ checked: false, reason: "error" })).then(write)
+        return
       }
+      write()
     },
   }
 }
