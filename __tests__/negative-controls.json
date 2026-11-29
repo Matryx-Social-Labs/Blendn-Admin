@@ -3387,6 +3387,12 @@
       "mutation": "Each applied to a copy of the file and restored from it. (M2404) components/app-sidebar.tsx: the HelpLink row removed from the footer. (M2405) lib/dashboard-nav.ts: showsHelp returns true for any role. (M2406) lib/dashboard-nav.ts: the docs URL added to dashboardNav as a host nav item. (M2407) components/app-sidebar.tsx: the plan card rendered only when Help is not.",
       "observed": "M2404: 3 of 7 failing (organizer, venue_owner, sponsor see no Help). M2405: 2 of 7 (the admin sees Help; the fail-closed roles). M2406: 4 of 7 (each host sees it twice, and the route inventory holds it). M2407: 1 of 7 (the organizer's plan card gone). Restored each from a copy; 7 of 7 green.",
       "date": "2026-11-29"
+    },
+    "occupancy-hero-plural.test.tsx": {
+      "guards": "SCRUM-1539: the Live tab's occupancy hero agrees its noun with the number at 0, 1 and 2 guests: the split (\"1 guest\"), the fill line (\"fill 1% — 1 guest of capacity 150\"), the progressbar's aria-label and aria-valuetext say the same words; staff stays \"1 staff\" / \"2 staff\" and is hidden at 0; over capacity reads \"2 guests against capacity 1\"; a venue's held-back bucket keeps \"Under 5 guests\".",
+      "mutation": "Each applied in components/dashboard/occupancy-hero.tsx and restored with git checkout from a commit. (M2408) the split's {guestNoun(guestsInside)} back to the literal \"guests\". (M2409) aria-valuetext's noun back to \"guests\". (M2410) aria-label's noun back to \"guests\". (M2411) the fill line's noun back to \"guests\". (M2412) guestNoun returns \"guests\" for every n.",
+      "observed": "M2408: 1 of 11 failing (the 1-guest split). M2409, M2410, M2411, M2412: 2 of 11 each (the 1-guest phrases, and \"never reads 1 guests\"). Restored each; 11 of 11 green. The over-capacity line has no mutant: over capacity needs at least 2 guests, so its noun is always plural.",
+      "date": "2026-11-29"
     }
   },
   "grandfathered": [
