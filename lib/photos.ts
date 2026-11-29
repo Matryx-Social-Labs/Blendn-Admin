@@ -198,8 +198,9 @@ export async function moderateProfilePhoto(url: string, userId: string): Promise
       }
       return
     }
-    await recordPhotoCheck(url, userId, check.checked)
+    // Before the verdict is recorded: a delete that fails leaves the row unchecked, so the sweeper comes back.
     if (check.checked) await deleteIfRemoved(url, userId)
+    await recordPhotoCheck(url, userId, check.checked)
   } catch (error) {
     // Nothing above us: `after()` reports a rejection with a bare
     // console.error, which is not where this app's errors go. A photo that
@@ -286,19 +287,22 @@ async function withdraw(url: string, userId: string): Promise<void> {
 export async function deleteOwnPhoto(url: string, key: string, userId: string): Promise<void> {
   const check = await db.photo_checks.findUnique({ where: { url }, select: { checked: true, hidden: true } })
   if (check?.hidden) return withdrawFromPublic(key)
-  if (!check?.checked) return recordPhotoCheck(url, userId, false)
-  await deleteFile(key)
+  if (check?.checked) return deleteFile(key)
+  // Not `recordPhotoCheck`, which swallows a failure: without this row nothing judges the photo, so the app retries.
+  await db.photo_checks.upsert({ where: { url }, update: {}, create: { url, user_id: userId, checked: false } })
 }
 
 /** A photo its owner deleted while it waited for this clean verdict goes now, like a replaced blur (SCRUM-520). */
 async function deleteIfRemoved(url: string, userId: string): Promise<void> {
   const key = ownedPhotoKey(url, userId)
   if (!key) return
-  const [profile, user] = await Promise.all([
+  const [profile, user, pulled] = await Promise.all([
     db.profiles.findUnique({ where: { id: userId }, select: { photos: true, blur_photo: true } }),
     db.user.findUnique({ where: { id: userId }, select: { image: true } }),
+    // A concurrent check pulled it: the hold's private copy is made from this public object.
+    db.photo_checks.count({ where: { url, hidden: true } }),
   ])
-  if (profile?.photos.includes(url) || profile?.blur_photo === url || user?.image === url) return
+  if (pulled || profile?.photos.includes(url) || profile?.blur_photo === url || user?.image === url) return
   await deleteFile(key)
 }
 
