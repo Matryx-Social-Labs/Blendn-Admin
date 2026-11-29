@@ -10,7 +10,7 @@ process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
 import { db, testId } from "./helpers"
 import { api, arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, person, world, type Person } from "./crew-world"
-import { makeEvent } from "./helpers"
+import { attended, makeEvent } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const eventsRoute = require("@/app/api/mobile/events/route") as typeof import("@/app/api/mobile/events/route")
@@ -102,6 +102,8 @@ describe("GET /events/:id/chat: you.pseudonym (SCRUM-807, 808)", () => {
     const [host, me, them] = [await person("fc-h"), await person("fc-me"), await person("fc-t")]
     const { eventId } = await liveEvent(host.id)
     for (const p of [me, them]) await db.event_rsvps.create({ data: { event_id: eventId, user_id: p.id, status: "going" } })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(eventId, me.id, them.id)
     const open = (as: Person) => call(eventChat.GET, `/api/mobile/events/${eventId}/chat`, as, { params: { eventId } })
 
     const first = await open(me)

@@ -14,7 +14,7 @@ import { NextRequest } from "next/server"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const messages = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
 const reactions = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/[messageId]/reactions/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/[messageId]/reactions/route")
@@ -65,6 +65,8 @@ beforeAll(async () => {
   events.push(eventId)
   groupId = (await db.chat_groups.create({ data: { event_id: eventId, name: "room", status: "active" }, select: { id: true } })).id
   await db.chat_group_members.create({ data: { chat_group_id: groupId, user_id: memberId, status: "active", anonymous_name: testId("Heron") } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(eventId, memberId)
   hostMessage = (await db.chat_messages.create({ data: { chat_group_id: groupId, user_id: host, content: "doors at 7" }, select: { id: true } })).id
   const pollMessage = await db.chat_messages.create({ data: { chat_group_id: groupId, user_id: host, content: "Which talk?" }, select: { id: true } })
   const poll = await db.chat_polls.create({

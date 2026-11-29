@@ -4,7 +4,7 @@ process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-s
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
 import { signAccessToken, signRefreshToken, storeRefreshToken } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+import { attended, cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 
 /*
  * API L10 (security audit), two small ones:
@@ -62,6 +62,8 @@ it("a chat cursor from another room does not move this room's page", async () =>
     [ev1, ev2].map((event_id) => db.chat_groups.create({ data: { event_id, name: "room", status: "active" }, select: { id: true } }))
   )
   await db.chat_group_members.create({ data: { chat_group_id: g1.id, user_id: me.id, status: "active", anonymous_name: testId("Otter") } })
+  // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+  await attended(ev1, me.id)
   const t = (m: number) => new Date(Date.now() - m * 60_000)
   for (const m of [30, 20, 10]) {
     await db.chat_messages.create({ data: { chat_group_id: g1.id, user_id: host, content: `msg ${m}`, created_at: t(m) } })

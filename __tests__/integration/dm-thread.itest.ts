@@ -23,7 +23,7 @@ jest.mock("expo-server-sdk", () => ({
 import { randomUUID } from "crypto"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { emitPrivateDelivered } from "@/lib/socket-server"
-import { db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const dmRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as
@@ -199,9 +199,14 @@ describe("a retried send", () => {
       },
     })
     events.push(event.id)
+    await db.event_occurrences.create({
+      data: { event_id: event.id, occurs_on: new Date(event.start_time.toISOString().slice(0, 10)), start_time: event.start_time, end_time: event.end_time },
+    })
     const group = await db.chat_groups.create({ data: { event_id: event.id, name: "room", status: "active" } })
     const p = await person("dt_m")
     await db.chat_group_members.create({ data: { chat_group_id: group.id, user_id: p.id, anonymous_name: `P ${testId("x")}` } })
+    // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
+    await attended(event.id, p.id)
     const clientId = randomUUID()
     const post = () =>
       groupRoute.POST(
