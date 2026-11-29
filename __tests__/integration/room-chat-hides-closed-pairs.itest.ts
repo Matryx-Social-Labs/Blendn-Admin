@@ -246,8 +246,11 @@ describe("the Lobby: posts, one post, asks and the summary", () => {
       call(askRoute.POST, `/api/mobile/events/${future.eventId}/board/${postId}/requests`, as, { method: "POST", body: {}, params: { eventId: future.eventId, postId } })
 
     const [ofV, ofC, ofB, ofX, ofS] = [await postBy(future.eventId, V), await postBy(future.eventId, C), await postBy(future.eventId, B), await postBy(future.eventId, X), await postBy(future.eventId, S)]
+    // A block refuses even when the pair also closed a conversation: only a closed pair alone is a stranger's ask.
+    await closePair(V, B)
     const toB = await ask(V, ofB)
     expect(toB.status).toBe(404)
+    expect(await db.board_requests.count({ where: { event_id: future.eventId, from_user_id: V.id, to_user_id: B.id } })).toBe(0)
     const toC = await ask(V, ofC)
     expect([toC.status, toC.body.error]).toEqual([toB.status, toB.body.error])
     expect(await db.board_requests.count({ where: { event_id: future.eventId, from_user_id: V.id, to_user_id: C.id } })).toBe(0)

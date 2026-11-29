@@ -5,8 +5,8 @@ import { z } from "zod"
 import { ALREADY_ASKED, boardRefusal, lobbyState, lobbyStateRefusal } from "@/lib/board"
 import { asTheAskerSees, boardWriteDenial, checkBoardText } from "@/lib/board-access"
 import { lockPair, pairIsLinked } from "@/lib/friends"
-import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
-import { closedPairKeys, keptApartFrom } from "@/lib/conversations"
+import { hiddenInRooms, knownToEachOther, REACHABLE } from "@/lib/room-people"
+import { blockCounterparties, closedPairKeys, keptApartFrom } from "@/lib/conversations"
 import { BOARD } from "@/lib/constants"
 import { hidesTickets } from "@/lib/lobby"
 import { db } from "@/lib/db"
@@ -116,8 +116,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * is not in their Lobby, and telling the asker why tells them a fact about
      * somebody else's decision, which is the one thing a block should not leak.
      */
-    const [hidden, closed] = await Promise.all([hiddenInRooms(user.userId), closedPairKeys(user.userId)])
-    if (hidden.has(post.author_id) && !closed.has(post.author_id)) {
+    // A block or a friendship refuses whatever else holds; a closed pair alone does not.
+    const [blocked, friend, hidden, closed] = await Promise.all([
+      blockCounterparties(user.userId),
+      knownToEachOther(user.userId, post.author_id),
+      hiddenInRooms(user.userId),
+      closedPairKeys(user.userId),
+    ])
+    if (blocked.includes(post.author_id) || friend || (hidden.has(post.author_id) && !closed.has(post.author_id))) {
       return notFoundResponse("That post is no longer in the Lobby")
     }
 
