@@ -16,7 +16,7 @@ import { venueTypeLabel } from "@/lib/venue-types"
 import { reviewableUrl } from "@/lib/tigris"
 import { claimants, notifyClaimant } from "@/lib/claim-decision-notify"
 import { appUrl } from "@/lib/email"
-import { homeOrgIdFor } from "@/lib/event-ownership"
+import { homeOrgForWrite } from "@/lib/event-ownership"
 import { emailDomain, isFreeProvider, normaliseDomain } from "@/lib/org-invites"
 import { isUuid } from "@/lib/api-input"
 import { overClaimLimit } from "@/lib/claim-limit"
@@ -118,8 +118,8 @@ export async function fileVenueClaim(
     if (!result.valid) throw new Refusal(gstinMessage(result))
   }
 
-  // The same "my org" as everywhere else (SCRUM-148).
-  const orgId = await homeOrgIdFor(user)
+  // The same "my org" as everywhere else (SCRUM-148); staff claim for none (SCRUM-1428).
+  const orgId = await homeOrgForWrite(user)
   if (!orgId) throw new Refusal("Your account is not attached to an organisation yet.")
   const membership = { org_id: orgId }
 

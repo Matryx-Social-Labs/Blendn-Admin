@@ -1487,8 +1487,8 @@
     },
     "private-events-not-on-offer.test.ts": {
       "guards": "Private is not on offer — the form has no Private item, both write schemas refuse it with a sentence, the editor opens a legacy row as unlisted, the door reads visibility; and 'my org' is one deterministic resolver used by every picker (SCRUM-147, SCRUM-148)",
-      "mutation": "Put `<SelectItem value=\"private\">` back in capacity-settings-section.tsx.",
-      "observed": "1 failing: the form offers Private again.",
+      "mutation": "Put `<SelectItem value=\"private\">` back in capacity-settings-section.tsx. (SCRUM-1428) fileSponsorClaim's homeOrgForWrite(user) put back to (await actorFor(user)).orgIds[0], after the picker list gained sponsor-actions.ts and sponsor-claim-actions.ts and the pattern homeOrgForWrite(.",
+      "observed": "1 failing: the form offers Private again. (SCRUM-1428) 1 of 5 failing (every picker goes through it); restored, 5 of 5.",
       "date": "2026-09-18"
     },
     "integration/mobile-organiser-routes.itest.ts": {
@@ -1747,6 +1747,12 @@
       "guards": "SCRUM-1534: no 'use client' file reaches, by value imports (@/lib and relative, import and export-from) followed transitively through lib, a module that imports Node's crypto; the walk stops at 'use server' modules and skips type-only imports. So no client bundle ships Next's Node polyfills, whose util is-generator-function eval probe the enforced CSP reports. The second test fails on an empty scan (it must see app/apply -> lib/email-domain).",
       "mutation": "(NC1) app/apply/page.tsx importing onboardingTier from @/lib/org-invites again (as on origin/dev ffbbbf7c). (NC2) lib/claim-flags.ts importing isFreeProvider from ./org-invites again (as on origin/dev; commit 4f345aca). (R1) the first draft's import regex `[^;]*?from`, which ran across semicolon-free imports.",
       "observed": "NC1: 1 of 2 failing (\"app/apply/page.tsx -> lib/org-invites\"), restored by copying back (cmp clean). NC2: 1 of 2 failing locally and in CI run 46255891749 (\"app/dashboard/claims/event-claims-table.tsx -> lib/claim-flags.ts -> lib/org-invites.ts\"). R1: 1 of 2 failing on a false positive (clip-check.tsx's `import type`). Fixed; 2 of 2.",
+      "date": "2026-11-29"
+    },
+    "org-staff-no-org-level-writes.itest.ts": {
+      "guards": "SCRUM-1428 on a db:migrate database: an org's staff member makes no org-level write and the same org's owner and admin still do. Staff are refused with nothing written on saveMyBrand (sponsors unchanged), decidePlacement accept and decline (event_sponsors stays proposed, decided_by null), the campaign POST and PATCH (403, event_sponsored_messages unchanged), fileSponsorClaim and fileVenueClaim (no claim row), createVenue (no venues row), updateVenue/setVenueHours/setVenueAmenities/setVenueOpenOnBlendn/retireVenue on the org's claimed venue and updateVenue on an unclaimed venue the org added (row unchanged), and confirmVenueLink/disputeVenueLink (venue_link_status stays auto_linked). A person who is staff at their home org and owner of a newer one is refused the brand and the claim (home org decides). A person who is staff of the brand org and owner of another org is refused its placement and its campaign (the edit right reaches only the org it is in). Owner and admin rows write theirs, read back.",
+      "mutation": "(RED) the suite on origin/dev 33e977cb + the campaign and venue-link rows on origin/dev's org-membership.ts and venue-link-actions.ts. (N1) homeOrgForWrite's staff refusal removed. (N2) venueForWrite's staff refusal removed. (N3b) resolveSponsorGrant back on orgIds (both the early return and the WHERE). (N4) refuseUnlessVenueSpeaks's editOrgIds line removed. (N5a) decidePlacement's editOrgIds guard removed. (N5b) the guard removed and its WHERE back on orgIds. (N3c) resolveSponsorGrant's WHERE alone back on orgIds. (N5c) decidePlacement's WHERE alone back on orgIds.",
+      "observed": "RED: 8 of 8 failing (each staff write resolved), then 2 of 10 for the two later rows. N1: 5 of 10 failing (brand, brand claim, home-org row, venue claim, venue create). N2: 2 (owned venue, unclaimed added venue). N3b: 1 (campaign). N4: 1 (venue link). N5a: 1 (placement: refused as not found, not with the staff sentence). N5b: 1. N3 with only the WHERE reverted passed: the early editOrgIds return also holds staff, so both are reverted for the control. After review added the two-org rows and the amenities and Open on Blendn calls: N3c: 1 (campaign, two-org). N5c: 1 (placement, two-org). N2 again: 2. Restored each (cp from a copy); 10 of 10 on blendn_t24.",
       "date": "2026-11-29"
     },
     "csp-no-eval.spec.ts": {

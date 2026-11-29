@@ -83,7 +83,7 @@ describe("an organisation id that is not an id is refused before any query", () 
 
 describe("resolveSponsorGrant: the event a grant is for must be one event", () => {
   it("an object event id holds no grant, and asks nothing", async () => {
-    const grant = await resolveSponsorGrant({ role: "organizer", orgIds: [ORG] }, ANY_OTHER_ORG)
+    const grant = await resolveSponsorGrant({ role: "organizer", editOrgIds: [ORG] }, ANY_OTHER_ORG)
     expect(grant).toBeNull()
     expect(mockDb.organisations.findFirst).not.toHaveBeenCalled()
   })

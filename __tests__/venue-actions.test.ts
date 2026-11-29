@@ -55,7 +55,7 @@ function signIn(role: string) {
 beforeEach(() => {
   jest.clearAllMocks()
   mockOverLimit.mockResolvedValue(false)
-  mockDb.organisation_members.findFirst.mockResolvedValue({ org_id: MY_ORG })
+  mockDb.organisation_members.findFirst.mockResolvedValue({ org_id: MY_ORG, role: "admin" })
   mockDb.venues.create.mockResolvedValue({ id: "venue_new" })
   mockDb.$queryRaw.mockResolvedValue([])
   mockDb.venues.findUnique.mockResolvedValue({
