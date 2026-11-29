@@ -42,6 +42,7 @@ import { checkImageContent } from "@/lib/moderation/openai-moderation"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { moderateProfilePhoto } from "@/lib/photos"
 import { deleteFile, withdrawFromPublic } from "@/lib/tigris"
+import { db as appDb } from "@/lib/db"
 import { db, closeDb, makeUser, onboard } from "./helpers"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -214,6 +215,29 @@ describe("the verdict on a photo its owner removed", () => {
     expect(await checkOf(photo)).toEqual({ checked: true, hidden: true })
   })
 
+  it("compares by object, not by spelling: a ?query variant of a pulled photo never deletes it", async () => {
+    const { id, url, remove } = await person()
+    const photo = url("pulled-variant.jpg")
+    // Pulled, and its withdrawal failed: the public object is still the only copy.
+    await db.photo_checks.create({ data: { url: photo, user_id: id, checked: true, hidden: true } })
+    const variant = `${photo}?x=1`
+
+    expect((await remove(variant)).status).toBe(200)
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await moderateProfilePhoto(variant, id)
+
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
+  it("compares by object, not by spelling: a ?query variant of a photo the profile shows never deletes it", async () => {
+    const { id, kept } = await person()
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+
+    await moderateProfilePhoto(`${kept}?x=1`, id)
+
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
   it("leaves a clean photo that is still the blur", async () => {
     const { id, url } = await person()
     const photo = url("blur.jpg")
@@ -283,12 +307,16 @@ describe("a save that fails after sealing its photo", () => {
 
     expect(refused.status).toBe(429)
     const sealedKey = `profile/${id}/sealed-${mockSealedSources.size}-1790641297767-cfg6ta-raw-upload.jpg`
+    const sealedUrl = `${bucketHost}/${sealedKey}`
     expect(JSON.stringify(await refused.json())).not.toContain("sealed-")
     expect((await db.profiles.findUniqueOrThrow({ where: { id }, select: { photos: true } })).photos).toEqual([kept])
+    // The save recorded it unchecked before it was refused: the sweeper would come to the same verdict.
+    expect(await checkOf(sealedUrl)).toEqual({ checked: false, hidden: false })
 
     ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
     await runAfter()
     expect(deleteFile).toHaveBeenCalledWith(sealedKey)
+    expect(await checkOf(sealedUrl)).toEqual({ checked: true, hidden: false })
 
     // The app's retry of the same URL fails today, before and after this change: its source went at the seal.
     jest.clearAllMocks()
@@ -300,6 +328,39 @@ describe("a save that fails after sealing its photo", () => {
     expect(fresh.status).toBe(200)
     const saved = (await db.profiles.findUniqueOrThrow({ where: { id }, select: { photos: true } })).photos
     expect(saved).toHaveLength(2)
+    expect(after).toHaveBeenCalled()
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await runAfter()
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+})
+
+describe("a save that throws after sealing its photo (a 500 from the profile write)", () => {
+  it("deletes the copy nothing names on the clean verdict", async () => {
+    const { id, kept, url, put } = await person()
+    const raw = url("thrown.jpg").replace("/sealed-1790641297767-cfg6ta-", "/1790641297767-cfg6ta-")
+    const write = jest.spyOn(appDb.profiles, "upsert").mockRejectedValueOnce(new Error("write failed"))
+
+    expect((await put({ photos: [kept, raw] })).status).toBe(500)
+    write.mockRestore()
+    const sealedKey = `profile/${id}/sealed-${mockSealedSources.size}-1790641297767-cfg6ta-thrown.jpg`
+
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    await runAfter()
+    expect(deleteFile).toHaveBeenCalledWith(sealedKey)
+  })
+
+  it("keeps it when the write got as far as mirroring it to User.image: something still shows it", async () => {
+    const { id, kept, url, put } = await person()
+    const raw = url("thrown-primary.jpg").replace("/sealed-1790641297767-cfg6ta-", "/1790641297767-cfg6ta-")
+    const write = jest.spyOn(appDb.profiles, "upsert").mockRejectedValueOnce(new Error("write failed"))
+
+    expect((await put({ photos: [raw, kept] })).status).toBe(500)
+    write.mockRestore()
+    const sealedKey = `profile/${id}/sealed-${mockSealedSources.size}-1790641297767-cfg6ta-thrown-primary.jpg`
+    expect((await db.user.findUniqueOrThrow({ where: { id }, select: { image: true } })).image).toBe(`${bucketHost}/${sealedKey}`)
+    expect(after).toHaveBeenCalled()
+
     ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
     await runAfter()
     expect(deleteFile).not.toHaveBeenCalled()
