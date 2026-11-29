@@ -38,6 +38,7 @@ function worldFor(label: string): TestAccountsWorld {
     orgNames: { events: `${tag} events`, venues: `${tag} venues`, brands: `${tag} brands` },
     retired: [`${tag}-retired@itest.invalid`],
     personas: [`${tag}-attendee@itest.invalid`, `${tag}-absent@itest.invalid`],
+    standingAttendees: { startsWith: `${tag}-qa.auditfx.`, endsWith: "@itest.invalid" },
   }
 }
 
@@ -106,6 +107,10 @@ describe("skipReason — when the pre-deploy step writes nothing", () => {
 describe("ensureTestAccounts", () => {
   it("refuses from every caller on production, not only the deploy step", async () => {
     const world = worldFor("prod")
+    const standingEmail = `${world.standingAttendees.startsWith}1${world.standingAttendees.endsWith}`
+    await db.user.create({
+      data: { email: standingEmail, role: "attendee", password: await bcrypt.hash("the-fixture-days-password", 4) },
+    })
     const saved = process.env.RAILWAY_ENVIRONMENT_NAME
     process.env.RAILWAY_ENVIRONMENT_NAME = "production"
     try {
@@ -117,6 +122,8 @@ describe("ensureTestAccounts", () => {
 
     const written = await db.user.count({ where: { email: { in: world.accounts.map((a) => a.email) } } })
     expect(written).toBe(0)
+    const standing = await db.user.findUniqueOrThrow({ where: { email: standingEmail } })
+    expect(await bcrypt.compare(PASSWORD, standing.password ?? "")).toBe(false)
   })
 
   it("refuses a password the product would refuse, before writing anything", async () => {
@@ -286,6 +293,47 @@ describe("ensureTestAccounts", () => {
     expect(after.role).toBe("attendee")
     // Making people is seed-qa's job, with the profile that makes them usable.
     expect(await db.user.count({ where: { email: absent } })).toBe(0)
+  })
+
+  it("puts the password back on the standing QA attendees that exist, and on nobody else", async () => {
+    // 2026-11-29: qa.auditfx.11/.12, written once by seed-audit-fixtures, kept that day's password through a
+    // rotation and answered 401 on every device lane.
+    const world = worldFor("standing")
+    const { startsWith, endsWith } = world.standingAttendees
+    const old = await bcrypt.hash("the-fixture-days-password", 4)
+    const suspendedAt = new Date("2026-11-20T12:00:00Z")
+    const deletedAt = new Date("2026-11-21T12:00:00Z")
+    const row = (email: string, extra: Record<string, unknown> = {}) =>
+      db.user.create({ data: { email, role: "attendee", password: old, ...extra } })
+    const stale = `${startsWith}11${endsWith}`
+    const suspended = `${startsWith}12${endsWith}`
+    const deleted = `${startsWith}13${endsWith}`
+    // Negative controls: a sign-up throwaway with its own password, the namespace on another domain, a non-attendee.
+    const throwaway = `${world.standingAttendees.startsWith.replace("qa.auditfx.", "qa.rc.")}1${endsWith}`
+    const otherDomain = `${startsWith}14@other.invalid`
+    const organiser = `${startsWith}15${endsWith}`
+    await row(stale)
+    await row(suspended, { suspended_at: suspendedAt })
+    await row(deleted, { deletedAt, password: null })
+    await row(throwaway)
+    await row(otherDomain)
+    await row(organiser, { role: "organizer" })
+    const before = await db.user.count({ where: { email: { startsWith } } })
+
+    await ensureTestAccounts(db, PASSWORD, world)
+
+    const read = (email: string) => db.user.findUniqueOrThrow({ where: { email } })
+    expect(await bcrypt.compare(PASSWORD, (await read(stale)).password ?? "")).toBe(true)
+    const afterSuspended = await read(suspended)
+    expect(await bcrypt.compare(PASSWORD, afterSuspended.password ?? "")).toBe(true)
+    expect(afterSuspended.suspended_at).toEqual(suspendedAt)
+    // Deleted on purpose: no credential comes back to it.
+    const afterDeleted = await read(deleted)
+    expect(afterDeleted.deletedAt).toEqual(deletedAt)
+    expect(afterDeleted.password).toBeNull()
+    for (const email of [throwaway, otherDomain, organiser]) expect((await read(email)).password).toBe(old)
+    // Creates nobody: fixtures are seed-audit-fixtures' to make.
+    expect(await db.user.count({ where: { email: { startsWith } } })).toBe(before)
   })
 
   it("moves every account to a new password when the variable changes", async () => {
