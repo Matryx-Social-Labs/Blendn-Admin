@@ -671,8 +671,8 @@ GET /api/mobile/me/rsvps?page=1&limit=20
   correlation, in the future tense.
 - **`lobby`** (additive, SCRUM-1095): `{ newCount }` while the event's Lobby is
   open (before the doors), `null` from the doors on. `newCount` is the live posts
-  by others your Lobby would show (blocked people and friends left out, as in
-  the list; no spare tickets where the Lobby hides them) created after your
+  by others your Lobby would show (the people the list leaves out, left out
+  here too: *Who a room's lists leave out*; no spare tickets where the Lobby hides them) created after your
   seen marker (`POST /events/:eventId/board/seen`), or all of them if you never
   sent one. Your own posts never count. `0` is sent, not omitted: the app draws
   "Lobby · N new" only for `newCount > 0`. One grouped query for the page.
@@ -1465,6 +1465,20 @@ list minus another names anybody. Each list's total (`pagination.totalCount`,
 which stays the one public headcount. The live `event:checkin` /
 `event:room:checkin` / `event:checkout` copies follow the same rule
 (docs/SOCKET_EVENTS.md).
+
+**A room's chat and the Lobby hide the same people, friends aside** (SCRUM-1476).
+In every kind of room, the history (`GET /chat/groups/:id/messages`,
+`GET /events/:eventId/chat`, whose `pagination.totalCount` counts the lines you
+can read), live `chat:message`, `chat:typing`, `chat:memberLeft`, the reply
+push, and the rooms list's `lastMessage` and `unreadCount` leave out anybody in
+a block with you, anybody you closed a conversation with, and anybody you
+reported. A friend under a pseudonym stays visible in chat. One direction for a
+report: the person you reported still reads, hears and sees you type. The
+Lobby (the list, one post, the preview, the room's card, `lobby.newCount`)
+leaves out the same people plus friends, as the lists above; an ask to such a
+post is the 404 of a post that is gone, and `GET /board/requests`, the room
+card's counts and the ask cap leave out asks from anybody your chat hides.
+Nobody is told.
 
 ### A member a host banned from the room
 
@@ -2404,8 +2418,9 @@ banned from is never put back. **Nobody is seated beside somebody they are kept
 apart from** — a block either way or a closed conversation, between any two
 people in it: in accept order, such an asker is accepted 1:1 as usual and
 silently not seated. A suspended or erased asker is not seated. In a Lobby
-post's room the history, live delivery, typing and roster also leave out
-anybody you closed a conversation with, as they do anybody in a block. In a Lobby post's room the roster (`/participants`) lists only the
+post's room, as in every room, the history, live delivery, typing and roster
+leave out anybody you closed a conversation with or reported, as they do
+anybody in a block (*Who a room's lists leave out*). In a Lobby post's room the roster (`/participants`) lists only the
 people its owner admits, an asker in a block with the author is out, writes
 stop 12 hours after the event ends (`CHAT_CLOSED`), and a withdrawn or
 taken-down post closes the room (404). To block or report somebody there, use
@@ -2458,10 +2473,11 @@ name or photo. `lastMessage.user.name` is the sender's pseudonym in that room.
 The others are read in one statement for every room on the list. The ride's
 place and time are not separate fields: the post's words carry them, as `name`.
 
-**Nothing in a row comes from somebody in a block with you.** On every row,
-`groups` and `rooms` alike, `lastMessage` and `unreadCount` leave out messages
-from anybody you blocked or who blocked you — the same filter the room's
-history applies — so a blocked person's line is never previewed, named or
+**Nothing in a row comes from somebody the room's history hides.** On every
+row, `groups` and `rooms` alike, `lastMessage` and `unreadCount` leave out
+messages from anybody in a block with you either way, anybody you closed a
+conversation with, and anybody you reported — the same filter the room's
+history applies (SCRUM-1476) — so such a line is never previewed, named or
 counted. Your own messages are never unread. **`unreadCount` stops at 10** on
 every row (SCRUM-1223): the app says "9+" above 9, and a capped count reads at
 most ten rows a room however long its history, a room with a read marker only
@@ -4773,7 +4789,7 @@ screens call it the Lobby (SCRUM-1026).
 
 | Method | Endpoint | Gate |
 |--------|----------|------|
-| GET | `/events/:eventId/board` | RSVP'd (any committed status) **or** saved; until the room closes. Posts by anybody blocked either way, or a friend, are left out |
+| GET | `/events/:eventId/board` | RSVP'd (any committed status) **or** saved; until the room closes. Posts by anybody blocked either way, a closed pair, anybody you reported, or a friend, are left out |
 | POST | `/events/:eventId/board` | RSVP'd **going**, complete profile, under both caps, before doors; the text passes moderation |
 | GET | `/events/:eventId/board/:postId` | The list's gate: one post, for a post link |
 | DELETE | `/events/:eventId/board/:postId` | Your own post (anyone else's is a 404) |
@@ -4781,7 +4797,7 @@ screens call it the Lobby (SCRUM-1026).
 | GET | `/events/:eventId/board/summary` | A reader, or anybody checked in: "From the Lobby" for the room |
 | GET, PUT | `/events/:eventId/board/alerts` | A reader: your three alert switches for this event |
 | POST | `/events/:eventId/board/seen` | A reader: `{ at? }`, the newest post's `createdAt` on the page you were shown; moves your seen marker forward (never back; a future time is now; none is now). Answers `{ seenAt }`. Read by `lobby.newCount` on `GET /me/rsvps` |
-| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus not blocked, not a `chat` post, not a full offer, and not asked before |
+| POST | `/events/:eventId/board/:postId/requests` | Same as posting, plus an author your Lobby shows (not blocked either way, a closed pair, somebody you reported or a friend: the 404 of a post that is gone), not a `chat` post, not a full offer, and not asked before |
 | GET | `/board/requests` | Yours, both directions |
 | PATCH | `/board/requests/:requestId` | `{ action: accept \| decline \| withdraw }` |
 
@@ -4938,7 +4954,7 @@ never the bell:
 
 | Switch | Push `type` | Sent when |
 |---|---|---|
-| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never across a block or a friendship |
+| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never across a block, a closed conversation or a friendship, nor to somebody who reported the offerer |
 | `replies` | — | gates nothing since 2026-11-06; stored and returned so an installed build's PUT still works |
 | `hostPosts` | `board_host_post` (push only) | the host's pinned post goes up or its words change |
 

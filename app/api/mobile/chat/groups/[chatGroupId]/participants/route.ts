@@ -97,8 +97,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * one list (`hiddenInRooms`) — blocks, closed pairs, the people the viewer
      * reported, friends — and "Show online status" off is "counted, not listed"
      * (SCRUM-141). Anything less and this list minus the deck names the person
-     * the viewer unmatched or reported. Other kinds keep `keptApartIn` (blocks;
-     * a board post's room, closed pairs too, step 10 review H2): a crew's
+     * the viewer unmatched or reported. Other kinds keep `keptApartIn` (blocks,
+     * closed pairs, the reported: SCRUM-1476), without the friends: a crew's
      * members ARE friends, and its room is named.
      */
     const hidden =
