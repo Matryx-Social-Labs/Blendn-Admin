@@ -1,16 +1,19 @@
 import { test, expect, type Page } from "@playwright/test"
 
 /**
- * The enforced CSP files no report on the pages that build zod schemas
- * (SCRUM-1534, Sentry BLENDN-ADMIN-R).
+ * The enforced CSP files no report on /login and the event form (SCRUM-1534,
+ * Sentry BLENDN-ADMIN-R).
  *
  * The policy on /login and /dashboard forbids eval (next.config.ts; this lane
  * runs the production server, so it is the real header). zod v4 probes
  * `new Function("")` the first time an object schema is built; the throw is
  * caught and the form works, but the browser still reports the violation, once
- * per page load and on every sign-in. `instrumentation-client.ts` turns the
- * probe off. This spec listens for `securitypolicyviolation` from before any
- * page script runs, so it fails on any blocked eval, from zod or anything else.
+ * per page load. `instrumentation-client.ts` turns that probe off. /login's
+ * reports were a second probe: it prefetches /apply, whose bundle carried Node
+ * polyfills (util's is-generator-function) while that page imported `crypto`
+ * (now lib/email-domain.ts). /apply itself is report-only WITH 'unsafe-eval',
+ * so only this prefetch can show it. The listener is in place before any page
+ * script runs, so this fails on any blocked eval, from zod or anything else.
  *
  * No form is submitted: the sign-in budget belongs to sign-in.spec.ts.
  */
