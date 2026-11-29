@@ -4,6 +4,7 @@ exports[`the chat list's response is what the snapshot says, for a world with ev
 {
   "groups": [
     {
+      "earlierCount": 0,
       "event": {
         "coverImageUrl": null,
         "id": "id3",
@@ -42,6 +43,7 @@ exports[`the chat list's response is what the snapshot says, for a world with ev
       "unreadCount": 2,
     },
     {
+      "earlierCount": 0,
       "event": {
         "coverImageUrl": null,
         "id": "id6",
@@ -80,6 +82,7 @@ exports[`the chat list's response is what the snapshot says, for a world with ev
       "unreadCount": 2,
     },
     {
+      "earlierCount": 0,
       "event": {
         "coverImageUrl": null,
         "id": "id8",
