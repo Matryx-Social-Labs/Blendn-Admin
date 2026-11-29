@@ -586,6 +586,7 @@
         "push_enabled",
         "push_matches",
         "push_night",
+        "push_waves",
         "read_receipts",
         "reveal_by_default",
         "share_location",
