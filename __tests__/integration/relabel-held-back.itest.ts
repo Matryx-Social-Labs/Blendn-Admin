@@ -206,6 +206,19 @@ describe("the action's own doors", () => {
     await expect(tries(praise[0], "negative", "parking" as never)).rejects.toThrow("Could not correct the label")
     expect(await label(praise[0])).toEqual({ sentiment: "positive", category: "other", source: "lexicon" })
     expect(await audited(praise[0])).toEqual([])
+    await expect(tries("not-a-row", "neutral", "other")).rejects.toThrow("Feedback not found")
+  })
+
+  it("refuses the host's staff, who are shown the venue's view with no quote, as it refuses anybody without canEdit", async () => {
+    const { praise } = await night()
+    const org = (await db.organisation_members.findFirstOrThrow({ where: { user_id: session!.user.id }, select: { org_id: true } })).org_id
+    const staff = await makeUser(testId("rl-staff"), "organizer")
+    users.push(staff)
+    await db.organisation_members.create({ data: { org_id: org, user_id: staff, role: "staff" } })
+    session = { user: { id: staff, role: "organizer" } }
+    await expect(tries(praise[0], "neutral", "other")).rejects.toThrow("Not authorised to correct this label")
+    expect(await label(praise[0])).toEqual({ sentiment: "positive", category: "other", source: "lexicon" })
+    expect(await audited(praise[0])).toEqual([])
   })
 
   it("refuses an organizer of another organisation before anything is judged or audited", async () => {

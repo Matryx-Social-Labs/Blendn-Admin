@@ -4,6 +4,7 @@ import { Refusal } from "@/lib/refusal"
 import { revalidatePath } from "next/cache"
 import type { feedback_sentiment, issue_category } from "@prisma/client"
 
+import { isUuid } from "@/lib/api-input"
 import { auditInTx } from "@/lib/audit-log"
 import { getAuth } from "@/lib/auth"
 import { db } from "@/lib/db"
@@ -36,6 +37,7 @@ export async function correctFeedbackLabel(
   if (!session?.user) throw new Refusal("Not authenticated")
   // A server action is a public endpoint: the label is checked before it is judged or written.
   if (!isSentiment(sentiment) || !isIssueCategory(category)) throw new Refusal(REFUSED)
+  if (!isUuid(feedbackId)) throw new Refusal("Feedback not found")
 
   const row = await db.event_feedback.findUnique({
     where: { id: feedbackId },
@@ -45,7 +47,9 @@ export async function correctFeedbackLabel(
     },
   })
   if (!row) throw new Refusal("Feedback not found")
-  if (!eventPermissions(await actorFor(session.user), row.event).canOperate) {
+  // Whoever is shown the quotes: the Feedback tab gives everyone without `canEdit` (a venue, the host's staff) the
+  // venue's view, with no quote to correct, and the check below judges the host's view only (SCRUM-1494).
+  if (!eventPermissions(await actorFor(session.user), row.event).canEdit) {
     throw new Refusal("Not authorised to correct this label")
   }
 
