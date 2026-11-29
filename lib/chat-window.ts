@@ -249,14 +249,15 @@ export function mayWriteToRoom(
 ): WriteDenial | null {
   if (membership.status === "banned") return { reason: "banned" }
   if (membership.status === "muted") return { reason: "muted" }
-  // A member row is not a check-in (`eventRoomAdmits`): the rows an RSVP wrote are refused until their person checks in.
-  if (!membership.admitted && event.kind !== "venue_day") return { reason: "check_in_required" }
   // Before the window: after the reset nobody is live in yesterday's room, and
   // "go live to join today's" is the true remedy (see `liveInVenueDay`).
   if (!eventHidesRoom(event) && !liveInVenueDay(event, membership, now)) return { reason: "not_live" }
 
   const window = chatWindowState(event, group, now)
   if (!window.open) return { reason: window.reason }
+  // A member row is not a check-in (`eventRoomAdmits`): the rows an RSVP wrote are refused until their person checks
+  // in. After the window, so a closed room says it is closed: a check-in would not open it.
+  if (!membership.admitted && event.kind !== "venue_day") return { reason: "check_in_required" }
 
   /*
    * After the window, so a member the sweeper released from an archived room

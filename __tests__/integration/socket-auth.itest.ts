@@ -1,5 +1,5 @@
 import { chatJoinDenial, canJoinConversation, canJoinEvent } from "@/lib/socket-auth"
-import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
+import { attended, db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
 /**
  * The unit version of these tests mocks `@/lib/db` and asserts on the mock's
@@ -34,6 +34,8 @@ describe("canJoinChat against a real database", () => {
     await db.chat_group_members.create({
       data: { chat_group_id: group.id, user_id: member, status: "active" },
     })
+    // Somebody who was there (D-064): a member row alone does not open an event's room.
+    await attended(eventId, member)
 
     await expect(chatJoinDenial(member, group.id)).resolves.toBeNull()
     await expect(chatJoinDenial(stranger, group.id)).resolves.not.toBeNull()
@@ -56,6 +58,7 @@ describe("canJoinChat against a real database", () => {
         { chat_group_id: group.id, user_id: muted, status: "muted" },
       ],
     })
+    await attended(eventId, banned, muted)
 
     await expect(chatJoinDenial(banned, group.id)).resolves.not.toBeNull()
     await expect(chatJoinDenial(muted, group.id)).resolves.toBeNull()
@@ -163,7 +166,7 @@ describe("schema assumptions the app depends on", () => {
       data: { chat_group_id: group.id, user_id: member, status: "active" },
     })
 
-    // canJoinChat uses findUnique on the compound key, which requires this.
+    // chatJoinDenial uses findUnique on the compound key, which requires this.
     await expect(
       db.chat_group_members.create({
         data: { chat_group_id: group.id, user_id: member, status: "active" },

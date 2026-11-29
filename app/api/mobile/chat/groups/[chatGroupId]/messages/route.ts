@@ -429,15 +429,15 @@ export async function POST(
     const owner = roomOwnerDenial(chatGroup, user.userId)
     if (owner === "not_member") return forbiddenResponse("You are not a member of this chat group")
     if (owner === "hidden") return errorResponse(chatClosedMessage("hidden"), 403, ErrorCode.CHAT_CLOSED)
-    // An event's room asks for a check-in or a host (D-064), also before the auto-unmute's write. A ban is still
-    // named first: checking in does not lift it, so "check in" would be the wrong remedy.
-    if (membership.status === "banned") return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, "banned")
+    // An event's room asks for a check-in or a host (D-064): `mayWriteToRoomFor` below says so in its order (a ban,
+    // a mute, a closed window first).
     const admitted = await admittedTo(user.userId, chatGroup)
-    if (!admitted) return checkInRequiredResponse()
 
     // Check if user is muted or banned
     let effectiveStatus: string = membership.status
     if (membership.status === "muted") {
+      // No auto-unmute write for somebody the room does not admit.
+      if (!admitted) return checkInRequiredResponse()
       // Check if the auto-mute window has expired (1 hour)
       const wasUnmuted = await checkAndAutoUnmute(user.userId, chatGroupId)
       if (wasUnmuted) effectiveStatus = "active"
@@ -466,6 +466,7 @@ export async function POST(
       user.userId
     )
     if (denial) {
+      if (denial.reason === "check_in_required") return checkInRequiredResponse()
       if (denial.reason === "not_member") {
         return errorResponse("You are not a member of this chat group", 403, undefined, denial.reason)
       }
