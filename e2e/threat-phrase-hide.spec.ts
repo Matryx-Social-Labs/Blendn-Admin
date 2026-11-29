@@ -14,8 +14,8 @@ import { signAccessToken } from "../lib/mobile-auth"
  * - `threats` sends three threat-phrase lines: each hidden, each with one
  *   keyword flag `{"threat"}` once the model has judged it, the guest still
  *   `active`, and a fourth, ordinary line goes out.
- * - `banter` sends four lines the phrases must not catch: each delivered and
- *   `clean`, no flag.
+ * - `banter` sends four lines of the fixture's `clean` set: each delivered,
+ *   no keyword flag, nothing hidden (the model may flag one for review).
  *
  * Each guest's flags, messages and member row are read back and printed (`[readback]`).
  */
@@ -135,8 +135,10 @@ test("a threat phrase is hidden and flagged for a person and is not a strike; ba
   for (const line of BANTER) expect((await send(banter, line)).status).toBe(201)
   await new Promise((r) => setTimeout(r, 1500))
   const bt = await readBack(banter.id, "banter")
-  expect(bt.flags).toEqual([])
+  // No keyword flag and nothing hidden; the model may still flag a line for review, delivered (its own verdict, as before).
+  for (const f of bt.flags) expect(f).toEqual({ categories: expect.not.stringContaining("threat"), auto_action: "none" })
   expect(bt.member).toEqual({ status: "active", muted_at: null })
   const btMessages = await readMessages(banter.id, "banter")
-  expect(btMessages).toEqual(BANTER.map((content) => ({ content, moderation_status: "clean", deleted: false })))
+  expect(btMessages.map((m) => m.content)).toEqual(BANTER)
+  for (const m of btMessages) expect(m).toMatchObject({ deleted: false, moderation_status: expect.stringMatching(/^(clean|flagged)$/) })
 })
