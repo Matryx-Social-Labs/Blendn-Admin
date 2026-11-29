@@ -150,6 +150,8 @@ const KINDS: Array<[NotificationData["type"], { eventId?: boolean }, "rings" | "
   ["crew_invite", {}, "held", "held"],
   ["blend", {}, "held", "held"],
   ["venue_offer", {}, "held", "held"],
+  // A wave (SCRUM-1527) has no exemption of its own: it is only ever sent to somebody inside, and an open check-in rings.
+  ["wave", { eventId: true }, "held", "rings"],
 ]
 
 async function outcome(kind: NotificationData["type"], withEvent: boolean): Promise<"rings" | "held" | "dropped"> {
@@ -169,6 +171,7 @@ describe("the decision, kind by kind, at 01:00 IST", () => {
       reveal_request: true, reveal: true, board_request: true, board_request_accepted: true, board_match: true,
       board_host_post: true, friend_request: true, friend_accepted: true, rating_request: true, crew_invite: true,
       crew_here: true, blend: true, venue_offer: true, event_changed: true, report_actioned: true, board_post_removed: true,
+      wave: true,
     }
     expect(KINDS.map(([k]) => k).sort()).toEqual(Object.keys(named).sort())
   })
