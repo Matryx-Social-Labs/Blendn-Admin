@@ -33,6 +33,9 @@ jest.mock("@/lib/auth", () => ({ getAuth: () => mockAuth() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 jest.mock("@/lib/audit-log", () => ({ auditLog: jest.fn() }))
 jest.mock("@/lib/socket-server", () => ({ emitChatMessage: jest.fn() }))
+// The event page's gate, asked only of somebody with no member row (SCRUM-1560); by default it names nothing.
+const checkInDoorFor = jest.fn(async (): Promise<string | null> => null)
+jest.mock("@/lib/event-door", () => ({ checkInDoorFor: () => checkInDoorFor() }))
 
 mockDb.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(mockDb))
 
@@ -308,7 +311,7 @@ describe("voting", () => {
       },
       ...over,
     })
-    mockDb.chat_group_members.findFirst.mockResolvedValue({ id: "member-1" })
+    mockDb.chat_group_members.findFirst.mockResolvedValue({ status: "active", last_allowed_at: null })
   }
 
   it("upserts, so one person cannot stack votes", async () => {
@@ -350,13 +353,29 @@ describe("voting", () => {
   })
 
   it("counts a muted member as present, and somebody who left as absent", async () => {
-    votable()
-    await castVote(POLL, "option-0", USER, EVENT)
-
-    const where = mockDb.chat_group_members.findFirst.mock.calls[0][0].where
     // A muted member still reads the room, and a poll is not speech. Someone who
     // left is not a participant — their row is kept only for the pseudonym.
-    expect(where.status).toEqual({ in: ["active", "muted"] })
+    votable()
+    mockDb.chat_group_members.findFirst.mockResolvedValue({ status: "muted", last_allowed_at: null })
+    await castVote(POLL, "option-0", USER, EVENT)
+    expect(mockDb.chat_poll_votes.upsert).toHaveBeenCalledTimes(1)
+
+    mockDb.chat_poll_votes.upsert.mockClear()
+    for (const status of ["left", "banned"]) {
+      mockDb.chat_group_members.findFirst.mockResolvedValue({ status, last_allowed_at: null })
+      await expect(castVote(POLL, "option-0", USER, EVENT)).rejects.toThrow(/not in this chatroom/i)
+    }
+    expect(mockDb.chat_poll_votes.upsert).not.toHaveBeenCalled()
+    // A row of any kind keeps its own answer: the event page's gate is asked only when there is none (SCRUM-1560).
+    expect(checkInDoorFor).not.toHaveBeenCalled()
+  })
+
+  it("tells somebody with no row whom the event page opens for to check in (SCRUM-1560)", async () => {
+    votable()
+    mockDb.chat_group_members.findFirst.mockResolvedValue(null)
+    checkInDoorFor.mockResolvedValueOnce(EVENT)
+    await expect(castVote(POLL, "option-0", USER, EVENT)).rejects.toThrow("Check in at the venue to open the room.")
+    expect(mockDb.chat_poll_votes.upsert).not.toHaveBeenCalled()
   })
 
   it("refuses a vote on a deleted message", async () => {

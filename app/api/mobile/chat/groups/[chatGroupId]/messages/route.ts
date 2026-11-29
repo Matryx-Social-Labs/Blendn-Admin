@@ -32,6 +32,7 @@ import {
 import { broadcastAuthorSelect, roomSenderName } from "@/lib/broadcast-author"
 import { answerRoomRetry, findRoomSend, replayRoomRetry } from "@/lib/room-retry"
 import { chatClosedMessage, checkInCount, LEFT_ROOM_MESSAGE, NOT_LIVE_MESSAGE } from "@/lib/chat-window"
+import { checkInDoorFor } from "@/lib/event-access"
 import { admittedTo, withOwnerDoor, mayWriteToRoomFor, roomOwnerDenial, roomReadDenialFor, roomScope } from "@/lib/room-kind"
 import { markRoomRead } from "@/lib/chat-list"
 import { replyCounts } from "@/lib/reply-counts"
@@ -112,9 +113,13 @@ export async function GET(
         { status: 404 }
       )
     }
-    if (denial === "not_member") return forbiddenResponse("You are not a member of this chat group")
+    if (denial === "not_member") {
+      // No row at an event's room its event page opens for them: told to check in, and which event (SCRUM-1560).
+      const eventId = membership ? null : await checkInDoorFor(user.userId, chatGroup)
+      return eventId ? checkInRequiredResponse(eventId) : forbiddenResponse("You are not a member of this chat group")
+    }
     if (denial === "banned") return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
-    if (denial === "check_in_required") return checkInRequiredResponse()
+    if (denial === "check_in_required") return checkInRequiredResponse(chatGroup.event?.id)
     if (denial === "not_live") return errorResponse(NOT_LIVE_MESSAGE, 403, ErrorCode.NOT_LIVE)
 
     // Build query for messages — include moderation-hidden messages
@@ -420,7 +425,9 @@ export async function POST(
     // Check if user is a member
     const membership = chatGroup.members[0]
     if (!membership) {
-      return forbiddenResponse("You are not a member of this chat group")
+      // As the history read (SCRUM-1560).
+      const eventId = await checkInDoorFor(user.userId, chatGroup)
+      return eventId ? checkInRequiredResponse(eventId) : forbiddenResponse("You are not a member of this chat group")
     }
     /*
      * The owner's door before anything with a side effect: the auto-unmute
@@ -438,7 +445,7 @@ export async function POST(
     let effectiveStatus: string = membership.status
     if (membership.status === "muted") {
       // No auto-unmute write for somebody the room does not admit.
-      if (!admitted) return checkInRequiredResponse()
+      if (!admitted) return checkInRequiredResponse(chatGroup.event?.id)
       // Check if the auto-mute window has expired (1 hour)
       const wasUnmuted = await checkAndAutoUnmute(user.userId, chatGroupId)
       if (wasUnmuted) effectiveStatus = "active"
@@ -467,7 +474,7 @@ export async function POST(
       user.userId
     )
     if (denial) {
-      if (denial.reason === "check_in_required") return checkInRequiredResponse()
+      if (denial.reason === "check_in_required") return checkInRequiredResponse(chatGroup.event?.id)
       if (denial.reason === "not_member") {
         return errorResponse("You are not a member of this chat group", 403, undefined, denial.reason)
       }

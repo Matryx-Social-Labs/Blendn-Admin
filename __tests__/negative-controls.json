@@ -1343,7 +1343,21 @@
       "mutation": "(a) lib/room-kind.ts admittedTo's first line made `if (room.kind !== \"event\" || room) return true` (a member row is enough again); (b) the `OR: [venueDaysWhere, { check_ins: … }]` line deleted from eventRoomWhere in lib/chat-group-rows.ts. One at a time, run this file on a db:migrate database, revert",
       "observed": "(a) 10 failing, 13 passing. (b) 1 failing, 22 passing (the RSVP-only row is listed). Green after each revert (cp of the saved file): 23 passed",
       "reverted": true,
-      "date": "2026-11-29"
+      "date": "2026-11-29",
+      "00p-2b": {
+        "guards": "SCRUM-1560: a caller with NO member row at an event's room whom the event page opens for gets 403 FORBIDDEN + CHECK_IN_REQUIRED + eventId on history, send, participants, reactions, poll read and vote, rejoin and the socket join, with nothing written; anyone the event page refuses (private, preview city), a deleted event, a closed room, a missing room, a ban and a Lobby post's room keep today's answers byte for byte; every CHECK_IN_REQUIRED carries eventId; a checked-in guest's group send stays 12 statements",
+        "mutation": "In lib/event-door.ts checkInDoorFor: (a) the last line made `return null` (never names the event); (b) made `return event.id` (no event-page gate); (c) the first guard made `if (!event) return null` (no venue-day or open-room check). One at a time, run this file on a db:migrate database, revert",
+        "observed": "RED on dev 5e8d1d73 (bf826e14): 9 failing, 23 passing (the unchanged answers already held). (a) 3 failing, 29 passing. (b) 2 failing, 30 passing (private and preview city leak the reason). (c) 1 failing, 31 passing (a closed room says check in). Green after each revert (cp of the saved file): 32 passed",
+        "reverted": true,
+        "date": "2026-11-30"
+      }
+    },
+    "room-check-in-door.test.ts": {
+      "guards": "SCRUM-1560: checkInDoorFor names the event only for an open event room whose event page opens for the caller; a venue day, Lobby post, crew or Blend room, a missing, deleted or draft event and a closed room are answered without asking the gate",
+      "mutation": "the same three mutations of checkInDoorFor in lib/event-door.ts as integration/room-needs-a-check-in.itest.ts's 00p-2b entry",
+      "observed": "RED on dev (bf826e14): checkInDoorFor is not a function. (a) 1 failing, 9 passing. (b) 1 failing, 9 passing. (c) 4 failing, 6 passing. Green after each revert: 10 passed",
+      "reverted": true,
+      "date": "2026-11-30"
     },
     "integration/banned-cannot-read-the-room.itest.ts": {
       "guards": "messages GET, participants GET and the event-chat GET all refuse a banned member with the true sentence, still serve active, muted and left members, 404 a draft event's room, and never create a room row for a draft event (SCRUM-205)",

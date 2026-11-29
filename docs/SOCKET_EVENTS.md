@@ -72,16 +72,21 @@ malformed ID, and a room you simply lack access to all return the same
 
 **One refusal says why: an event's room that needs a check-in** (D-064,
 SCRUM-1545). A member row with no check-in at the event behind it (the rows an
-RSVP wrote before) is refused with the REST routes' reason beside the code:
+RSVP wrote before) is refused with the REST routes' reason beside the code, and
+the room's event:
 
 ```js
-socket.on("error", ({ message, code, reasonCode }) => {
-  // message === "Check in at the venue to open the room.", code === "FORBIDDEN", reasonCode === "CHECK_IN_REQUIRED"
+socket.on("error", ({ message, code, reasonCode, eventId }) => {
+  // message === "Check in at the venue to open the room.", code === "FORBIDDEN", reasonCode === "CHECK_IN_REQUIRED",
+  // eventId === the room's event
 })
 ```
 
-Only somebody with a member row in that room hears it, so it enumerates
-nothing. Installed builds log an `error` and stay out, which is the right
+So does somebody with no member row at all whom the event's own page opens for
+(`GET /events/:id` would answer 200; SCRUM-1560): they can read the room's id
+on that page already. Anybody else, and a room that does not exist, gets the
+plain `{ message: "Not authorized to join this chat", code: "FORBIDDEN" }`, so
+it enumerates nothing. Installed builds log an `error` and stay out, which is the right
 outcome. Typing and every delivery to `chat:{id}` follow the join: a socket the
 join refused hears nothing from the room, and the deploy that brought this rule
 dropped every socket that had joined under the old one.
