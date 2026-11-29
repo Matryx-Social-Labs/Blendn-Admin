@@ -23,7 +23,14 @@ const mockUpsert = jest.fn(async (args: unknown) => args)
 jest.mock("@/lib/mobile-auth", () => ({ getAuthenticatedUser: async () => ({ userId: "user-1" }) }))
 jest.mock("@/lib/rate-limit", () => ({ rateLimit: async () => null, userLimit: () => ({}) }))
 jest.mock("@/lib/db", () => ({
-  db: { photo_checks: { findUnique: async () => mockCheck, upsert: (args: unknown) => mockUpsert(args) } },
+  db: {
+    photo_checks: {
+      findUnique: async () => mockCheck,
+      // The caller's pulled rows: the one photo, when it is pulled.
+      findMany: async () => (mockCheck?.hidden ? [{ url: "https://blendn-media.fly.storage.tigris.dev/profile/user-1/1-a.jpg" }] : []),
+      upsert: (args: unknown) => mockUpsert(args),
+    },
+  },
 }))
 jest.mock("@/lib/tigris", () => ({
   ...jest.requireActual("@/lib/tigris"),

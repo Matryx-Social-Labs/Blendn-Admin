@@ -285,11 +285,17 @@ async function withdraw(url: string, userId: string): Promise<void> {
  * would put it out of the sweeper's reach, which reads the public bucket only.
  */
 export async function deleteOwnPhoto(url: string, key: string, userId: string): Promise<void> {
-  const check = await db.photo_checks.findUnique({ where: { url }, select: { checked: true, hidden: true } })
-  if (check?.hidden) return withdrawFromPublic(key)
+  if (await isPulled(key, userId)) return withdrawFromPublic(key)
+  const check = await db.photo_checks.findUnique({ where: { url }, select: { checked: true } })
   if (check?.checked) return deleteFile(key)
   // Not `recordPhotoCheck`, which swallows a failure: without this row nothing judges the photo, so the app retries.
   await db.photo_checks.upsert({ where: { url }, update: {}, create: { url, user_id: userId, checked: false } })
+}
+
+/** Moderation pulled this object under any spelling of its URL: `photo_checks` rows are per spelling, the object is one. */
+async function isPulled(key: string, userId: string): Promise<boolean> {
+  const rows = await db.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } })
+  return rows.some((r) => ownedPhotoKey(r.url, userId) === key)
 }
 
 /** A photo its owner deleted while it waited for this clean verdict goes now, like a replaced blur (SCRUM-520). */
@@ -300,11 +306,11 @@ async function deleteIfRemoved(url: string, userId: string): Promise<void> {
     db.profiles.findUnique({ where: { id: userId }, select: { photos: true, blur_photo: true } }),
     db.user.findUnique({ where: { id: userId }, select: { image: true } }),
     // A concurrent check pulled it: the hold's private copy is made from this public object.
-    db.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } }),
+    isPulled(key, userId),
   ])
   // By object, not spelling: a `?query` variant of the URL names the same key.
   const names = (u: string | null | undefined) => !!u && ownedPhotoKey(u, userId) === key
-  if (pulled.some((r) => names(r.url)) || profile?.photos.some(names) || names(profile?.blur_photo) || names(user?.image)) return
+  if (pulled || profile?.photos.some(names) || names(profile?.blur_photo) || names(user?.image)) return
   await deleteFile(key)
 }
 
