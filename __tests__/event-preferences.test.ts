@@ -73,6 +73,9 @@ const checkIn = (userId: string, at: Date, status = "checked_in") => ({
   user_id: userId,
   status,
   check_in_time: at,
+  // Seen just now, as every door stamps it (here now is a ping in 30 minutes, D-065); no Go Live window.
+  last_seen_at: new Date(),
+  expires_at: null,
   user: {
     name: "Real Name",
     image: null,

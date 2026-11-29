@@ -128,7 +128,8 @@ describe("hereCount is the people seen within the window; earlierCount the rest 
     await w.seat(c, minutesAgo(60), minutesAgo(45))
     await w.seat(d, minutesAgo(60), minutesAgo(45))
     await db.user.update({ where: { id: d }, data: { suspended_at: new Date() } })
-    // A has sent no ping yet: here by the door's own stamp at arrival.
+    // A has sent no ping yet: here by the arrival stamp (the fixture writes what every door writes;
+    // the door's own stamp is pinned in presence-weak-or-lone-fix.itest.ts).
     viewer = a
   }, 60_000)
 

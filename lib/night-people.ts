@@ -183,7 +183,8 @@ export async function nightPeople(
 
   const rows = await db.$queryRaw<Row[]>`
     -- Here now (D-065): checked in and seen within the window; false is "Was here". Real events only (above).
-    SELECT c.user_id, ${FIRST_IN} AS first_in, bool_or(c.status = 'checked_in' AND c.last_seen_at > ${seenSince(now)}) AS inside_now
+    -- COALESCE: a NULL last_seen_at makes the AND NULL, and bool_or of only NULLs is NULL, never a boolean.
+    SELECT c.user_id, ${FIRST_IN} AS first_in, COALESCE(bool_or(c.status = 'checked_in' AND c.last_seen_at > ${seenSince(now)}), false) AS inside_now
     ${attendees}
        AND ${listable}
      GROUP BY c.user_id

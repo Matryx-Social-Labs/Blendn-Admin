@@ -16,6 +16,7 @@ import { closeDb, db, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
+const checkoutRoute = require("@/app/api/mobile/events/[eventId]/checkout/route") as typeof import("@/app/api/mobile/events/[eventId]/checkout/route")
 const presenceRoute = require("@/app/api/mobile/events/[eventId]/presence/route") as typeof import("@/app/api/mobile/events/[eventId]/presence/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -112,7 +113,7 @@ async function guest(label: string) {
 }
 
 describe("a weak fix (worse than the door accepts) never starts or advances the outside clock", () => {
-  it("leaves left_area_at alone, does not move the check-in's last_seen_at, and answers unknown", async () => {
+  it("leaves left_area_at alone and answers unknown (last_seen_at unmoved here only because the 5-minute write throttle holds it)", async () => {
     const g = await guest("wf-weak")
     const before = await g.row()
     const res = await g.ping(OUTSIDE, WEAK)
@@ -139,17 +140,40 @@ describe("a weak fix (worse than the door accepts) never starts or advances the 
   it("does not stand in for the second outside reading after a lone good one", async () => {
     const g = await guest("wf-weak-second")
     expect((await g.ping(OUTSIDE, GOOD)).status).toBe("outside")
-    await g.shift({ left_area_at: DEPARTURE_ALLOWANCE_MINUTES + 5, last_seen_at: DEPARTURE_ALLOWANCE_MINUTES + 5 })
+    await g.shift({ left_area_at: CONFIRMED_WINDOW_MINUTES + 1, last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
     const shifted = await g.row()
     // Pocketed indoors: blurry fixes only from here on. Past the write throttle, so the route writes this one.
     expect((await g.ping(OUTSIDE, WEAK)).status).toBe("unknown")
     // The check-in's last_seen_at must not move (it would pass for the second outside reading)...
     expect((await g.row()).last_seen_at).toEqual(shifted.last_seen_at)
+    // ...so after an outside reading weak fixes do not keep a silent guest here now (the accepted hole, D-065).
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0, earlierCount: 1 })
     // ...while the session's heartbeat does: the phone is alive.
     const session = await db.presence_sessions.findFirstOrThrow({ where: { event_id: g.eventId, departed_at: null }, select: { last_seen_at: true } })
     expect(Date.now() - session.last_seen_at!.getTime()).toBeLessThan(60_000)
     await sweepPresence(later(1))
     expect((await g.row()).status).toBe("checked_in")
+  })
+})
+
+describe("here now through the real door and the real ping (D-065)", () => {
+  it("a good ping from inside returns a guest silent for 31 minutes", async () => {
+    const g = await guest("hn-good-back")
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0, earlierCount: 1 })
+    expect((await g.ping(VENUE, GOOD)).status).toBe("inside")
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+  })
+
+  it("a check-in stamps last_seen_at, and so does a check-in again after a checkout", async () => {
+    const g = await guest("hn-again")
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+    const out = await post(checkoutRoute as unknown as typeof checkinRoute, "checkout", g.eventId, g.token, {})
+    expect(out.status).toBe(200)
+    await g.shift({ last_seen_at: 120 })
+    const back = await post(checkinRoute, "checkin", g.eventId, g.token, { latitude: VENUE.lat, longitude: VENUE.lng, deviceInfo: { gpsAccuracy: GOOD } })
+    expect(back.status).toBe(200)
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
   })
 })
 

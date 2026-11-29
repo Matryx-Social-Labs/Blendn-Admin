@@ -161,6 +161,11 @@ describe("count equals list: 3 pinged, 2 silent for 31 minutes, 1 checked out", 
   beforeAll(async () => {
     w = await world6()
   }, 120_000)
+  // Every test starts from the world's 3 and 2, whatever the one before it moved.
+  beforeEach(async () => {
+    for (const p of [w.V, w.P1, w.P2]) await ping(w.eventId, p.id)
+    for (const p of [w.S1, w.S2]) await age(w.eventId, p.id, SILENT)
+  })
 
   it("hereCount 3 and earlierCount 2 everywhere; the roster, participants, the deck's and the people list's insideNow say the same 3", async () => {
     // People and the deck keep everyone who attended (5 besides the viewer); only 3 of them are inside now.
@@ -180,6 +185,31 @@ describe("count equals list: 3 pinged, 2 silent for 31 minutes, 1 checked out", 
     } finally {
       // Back to the world's 3 and 2 for the tests below, pass or fail.
       await age(w.eventId, w.S1.id, SILENT)
+    }
+  })
+
+  it("a check-in never seen (last_seen_at NULL, from before every door stamped it) is false on the people list, never null", async () => {
+    await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: w.S2.id }, data: { last_seen_at: null } })
+    try {
+      const people = (await call(r.people.GET, `/api/mobile/events/${w.eventId}/people?limit=50`, w.O, { params: { eventId: w.eventId } })).body.data
+        .people as { insideNow: unknown }[]
+      expect(people.map((p) => typeof p.insideNow)).toEqual(Array(5).fill("boolean"))
+      expect(people.filter((p) => p.insideNow === true)).toHaveLength(3)
+    } finally {
+      await age(w.eventId, w.S2.id, SILENT)
+    }
+  })
+
+  it("a suspended guest who pinged is in neither number nor in participants", async () => {
+    await db.user.update({ where: { id: w.P1.id }, data: { suspended_at: new Date() } })
+    try {
+      const seen = await everything(w, w.O)
+      expect(seen.helper).toEqual({ here: 2, earlier: 2, confirmed: 2 })
+      expect(seen.prisma).toBe(2)
+      expect(seen.participants).toBe(2 + 1)
+      // The roster has never had a suspension rule (dev 023e8bd5): a follow-up, not D-065's.
+    } finally {
+      await db.user.update({ where: { id: w.P1.id }, data: { suspended_at: null } })
     }
   })
 
@@ -222,6 +252,20 @@ describe("a silent guest keeps everything of their own (no deadlock)", () => {
     const theirs = ((await call(r.groups.GET, "/api/mobile/chat/groups", w.O)).body.data.groups as { id: string; isCheckedIn: boolean }[]).find((g) => g.id === w.roomId)
     expect(theirs?.isCheckedIn).toBe(false)
     expect((await call(r.active.GET, "/api/mobile/checkins/active", w.O)).body.data.checkIns).toEqual([])
+  })
+
+  it("their own event page still says checked in, and their own room's lists open to them", async () => {
+    const e = { eventId: w.eventId }
+    const detail = (await call(r.detail.GET, `/api/mobile/events/${w.eventId}`, w.S1, { params: e })).body.data
+    expect(detail.userStatus).toMatchObject({ isCheckedIn: true, checkInStatus: "checked_in" })
+    for (const [handler, path, params] of [
+      [r.roster.GET, `/api/mobile/events/${w.eventId}/checkins`, e],
+      [r.people.GET, `/api/mobile/events/${w.eventId}/people`, e],
+      [r.matches.GET, `/api/mobile/events/${w.eventId}/matches`, e],
+      [r.friendsHere.GET, `/api/mobile/events/${w.eventId}/friends-here`, e],
+      [r.participants.GET, `/api/mobile/chat/groups/${w.roomId}/participants`, { chatGroupId: w.roomId }],
+    ] as const)
+      expect([path, (await call(handler, path, w.S1, { params })).status]).toEqual([path, 200])
   })
 
   it("sends a line (201) and may join the room's socket", async () => {

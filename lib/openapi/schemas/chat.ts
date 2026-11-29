@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { FriendOfferSchema, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
+import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
 
 // Request schemas
 export const SendMessageRequestSchema = z
@@ -173,12 +173,12 @@ export const ChatGroupSchema = z
       .number()
       .int()
       .nullable()
-      .openapi({ deprecated: true, description: "Deprecated: always equals `hereCount` since SCRUM-1573; kept so installed apps parse. Read `hereCount` and `earlierCount`. Null with it." }),
+      .openapi({ ...HERE_CONFIRMED_DEPRECATED, description: `${HERE_CONFIRMED_DEPRECATED.description} Null with it.` }),
     earlierCount: z
       .number()
       .int()
       .nullable()
-      .describe("Still checked in, not seen (no ping) for more than 30 minutes: \"here earlier\" (D-065, SCRUM-1573). Exact, the same people rules as `hereCount`; `hereCount + earlierCount` is everyone checked in. Never checked out for the silence; back in `hereCount` with their next ping. Always 0 at a venue day. Null for a venue day's room, with `hereCount`."),
+      .describe(`${EARLIER_COUNT_DESCRIPTION} Null for a venue day's room, with \`hereCount\`.`),
     memberCount: z
       .number()
       .nullable()

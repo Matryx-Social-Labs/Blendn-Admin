@@ -3351,7 +3351,8 @@ already is: counted in the headcount, listed nowhere.
 - **Friends here:** `GET /events/:id/friends-here?order=recent|name&limit&cursor&q`
   → `{ friends: [{ userId, name, photo }], total, nextCursor }`. Your friends
   here now at the event (checked in and seen within the last 30 minutes,
-  SCRUM-1573) who turned on "Friends can see I'm here"
+  SCRUM-1573; nothing is sent when a friend crosses the 30 minutes, the next
+  read has it) who turned on "Friends can see I'm here"
   (`friends_see_me_in_rooms`) and have "Show online status" on, by REAL id (open
   the DM with `POST /friends/:userId/conversation`). Not reciprocal (it is the
   friend's consent). Not listed: staff, suspended, checked out, a match still

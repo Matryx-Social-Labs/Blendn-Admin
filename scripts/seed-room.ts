@@ -480,6 +480,9 @@ async function main() {
     }
 
     const arrived = new Date(start.getTime() + person.arrivedAfterMin * 60 * 1000)
+    // Seen now, not at the arrival (D-065): here for the first 30 minutes after seeding, then "here earlier"
+    // (seeded people never ping). A last_seen_at of `arrived` (an hour ago) read the room as empty at once.
+    const seenAt = new Date()
 
     await leaveOtherRooms(db, id, occurrence.id, arrived)
     await db.event_check_ins.upsert({
@@ -490,7 +493,7 @@ async function main() {
         status: "checked_in",
         check_in_time: arrived,
         check_out_time: null,
-        last_seen_at: arrived,
+        last_seen_at: seenAt,
         left_area_at: null,
         departure_prompted_at: null,
       },
@@ -501,7 +504,7 @@ async function main() {
         kind: "attendee",
         status: "checked_in",
         check_in_time: arrived,
-        last_seen_at: arrived,
+        last_seen_at: seenAt,
         latitude: CITY.latitude,
         longitude: CITY.longitude,
       },

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { BadgeSchema, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema, RoomPersonFactsFields, StoredLocationSchema } from "./common"
+import { BadgeSchema, EARLIER_COUNT_DESCRIPTION, HERE_CONFIRMED_DEPRECATED, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema, RoomPersonFactsFields, StoredLocationSchema } from "./common"
 import { EventTicketingSchema } from "./tickets"
 
 /** Likes and waves name somebody only by this event's handle (SCRUM-371). */
@@ -266,8 +266,8 @@ export const RowCategorySchema = z.object({
 const EventStatsSchema = z.object({
   checkInCount: z.number().openapi({ description: "People who checked in, including those who have since left (came, not here now)." }),
   hereCount: z.number().openapi({ description: "People here right now: checked in and seen within the last 30 minutes (D-065), guests only, the Room's count. Use this for \"here now\"." }),
-  earlierCount: z.number().int().openapi({ description: "Still checked in, not seen (no ping) for more than 30 minutes: \"here earlier\" (D-065, SCRUM-1573). Exact, the same people rules as `hereCount`; `hereCount + earlierCount` is everyone checked in. Never checked out for the silence; back in `hereCount` with their next ping. Always 0 at a venue day." }),
-  hereConfirmed: z.number().int().openapi({ deprecated: true, description: "Deprecated: always equals `hereCount` since SCRUM-1573; kept so installed apps parse. Read `hereCount` and `earlierCount`." }),
+  earlierCount: z.number().int().openapi({ description: EARLIER_COUNT_DESCRIPTION }),
+  hereConfirmed: z.number().int().openapi(HERE_CONFIRMED_DEPRECATED),
   favoriteCount: z.number(),
   ratingCount: z.number(),
   rsvpCount: z.number().openapi({ description: "RSVPs with status `going`." }),
@@ -807,8 +807,8 @@ export const RoomPreviewResponseSchema = z
   .object({
     /** Distinct people here right now (seen within 30 minutes, D-065) — the socket's `hereCount`. */
     hereCount: z.number().int(),
-    earlierCount: z.number().int().describe("Still checked in, not seen (no ping) for more than 30 minutes: \"here earlier\" (D-065, SCRUM-1573). Exact, the same people rules as `hereCount`; `hereCount + earlierCount` is everyone checked in. Never checked out for the silence; back in `hereCount` with their next ping. Always 0 at a venue day."),
-    hereConfirmed: z.number().int().openapi({ deprecated: true, description: "Deprecated: always equals `hereCount` since SCRUM-1573; kept so installed apps parse. Read `hereCount` and `earlierCount`." }),
+    earlierCount: z.number().int().describe(EARLIER_COUNT_DESCRIPTION),
+    hereConfirmed: z.number().int().openapi(HERE_CONFIRMED_DEPRECATED),
     /**
      * A bucket's floor, never the count: 3 (three to nine inside now share an
      * interest with you), 10 (ten or more), or null (fewer than three share, or
