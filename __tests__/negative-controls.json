@@ -3351,9 +3351,9 @@
       "date": "2026-11-29"
     },
     "help-link-host-nav.test.tsx": {
-      "guards": "SCRUM-1156: each host role (organizer with a plan card, venue_owner and sponsor without) renders exactly one Help link to https://organizers.blendn.app/docs at the foot of the sidebar, with target=_blank, rel=\"noopener noreferrer\" and the name \"Help (opens in a new tab)\"; app_admin renders none; the docs URL is in no dashboardNav entry and mayReachRoute refuses it for every role (an external link is not a route).",
-      "mutation": "Each applied to a copy of the file and restored from it. (M2404) components/app-sidebar.tsx: the HelpLink row removed from the footer. (M2405) lib/dashboard-nav.ts: showsHelp returns true for any role. (M2406) lib/dashboard-nav.ts: the docs URL added to dashboardNav as a host nav item.",
-      "observed": "M2404: 3 of 5 failing (organizer, venue_owner, sponsor see no Help). M2405: 1 of 5 (the admin sees Help). M2406: 4 of 5 (each host sees it twice, and the route inventory holds it). Restored each from a copy; 5 of 5 green.",
+      "guards": "SCRUM-1156: each host role (organizer with a plan card, venue_owner and sponsor without) renders exactly one Help link to https://organizers.blendn.app/docs at the foot of the sidebar, with target=_blank, rel=\"noopener noreferrer\" and the name \"Help (opens in a new tab)\"; app_admin renders none; the docs URL is in no dashboardNav entry and mayReachRoute refuses it for every role (an external link is not a route); showsHelp fails closed for undefined, attendee and unknown roles; it sits above the organizer's plan card, which stays.",
+      "mutation": "Each applied to a copy of the file and restored from it. (M2404) components/app-sidebar.tsx: the HelpLink row removed from the footer. (M2405) lib/dashboard-nav.ts: showsHelp returns true for any role. (M2406) lib/dashboard-nav.ts: the docs URL added to dashboardNav as a host nav item. (M2407) components/app-sidebar.tsx: the plan card rendered only when Help is not.",
+      "observed": "M2404: 3 of 7 failing (organizer, venue_owner, sponsor see no Help). M2405: 2 of 7 (the admin sees Help; the fail-closed roles). M2406: 4 of 7 (each host sees it twice, and the route inventory holds it). M2407: 1 of 7 (the organizer's plan card gone). Restored each from a copy; 7 of 7 green.",
       "date": "2026-11-29"
     }
   },

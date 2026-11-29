@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { dashboardNav, mayReachRoute } from "@/lib/dashboard-nav"
+import { dashboardNav, mayReachRoute, showsHelp } from "@/lib/dashboard-nav"
 
 /*
  * Hosts reach the organizer docs in one click from any dashboard page (SCRUM-1156).
@@ -42,6 +42,16 @@ describe("Help in the host sidebar", () => {
 
   it("is not shown to a platform admin", () => {
     expect(helpLinks(sidebar("app_admin"))).toEqual([])
+  })
+
+  it("fails closed for anyone who is not a host", () => {
+    for (const role of [undefined, "attendee", "app_admin", "something_new"]) expect(showsHelp(role)).toBe(false)
+  })
+
+  it("sits above the organizer's plan card, which stays", () => {
+    const html = sidebar("organizer", FREE_PLAN)
+    expect(html).toContain('data-slot="plan-card"')
+    expect(html.indexOf(DOCS)).toBeLessThan(html.indexOf('data-slot="plan-card"'))
   })
 
   it("is not a route: the route inventory and its gate never see it", () => {

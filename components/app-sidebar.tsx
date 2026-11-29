@@ -139,6 +139,8 @@ export function AppSidebar({
 
 /** The nav row's look, for the one row that leaves the dashboard: the trailing arrow and the name say so. */
 function HelpLink() {
+  // A new tab leaves the pathname alone, so the route effect would leave the phone's sheet open behind it.
+  const { setOpenMobile } = useSidebar()
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -146,7 +148,13 @@ function HelpLink() {
           asChild
           className="h-9 gap-2.5 px-2.5 text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
         >
-          <a href={HELP_URL} target="_blank" rel="noopener noreferrer" aria-label="Help (opens in a new tab)">
+          <a
+            href={HELP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Help (opens in a new tab)"
+            onClick={() => setOpenMobile(false)}
+          >
             <IconHelpCircle aria-hidden />
             <span className="flex-1 truncate text-[0.84375rem]">Help</span>
             <IconExternalLink aria-hidden className="size-3.5! text-faint-foreground" />
