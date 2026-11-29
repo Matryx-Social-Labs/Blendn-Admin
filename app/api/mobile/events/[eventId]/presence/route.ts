@@ -11,6 +11,7 @@ import { performCheckout } from "@/lib/checkout"
 import {
   evaluatePresence,
   shouldPersistPing,
+  type PresenceDecision,
   DEPARTURE_ALLOWANCE_MINUTES,
   PING_INTERVAL_MINUTES,
   type PresenceState,
@@ -51,7 +52,7 @@ export async function POST(
   const limited = await rateLimit(request, userLimit("write", "presence", authUser.userId))
   if (limited) return limited
 
-  let body: { latitude?: number; longitude?: number; accuracy?: number | null }
+  let body: { latitude?: unknown; longitude?: unknown; accuracy?: number | null; heartbeat?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -59,8 +60,15 @@ export async function POST(
   }
 
   // JSON `null` parses fine and cannot be destructured (SCRUM-653): a body that is not an object is the same 400.
-  const { latitude, longitude } = body ?? {}
-  if (typeof latitude !== "number" || typeof longitude !== "number") {
+  const { latitude, longitude, heartbeat } = body ?? {}
+  /*
+   * A heartbeat (SCRUM-1579): the app is open and has no location to send (the
+   * permission is off, or no fix came). Only the literal flag with neither
+   * coordinate: `{}` or a half body stays a 400, so a client that drops its
+   * coordinates by mistake is still loud. With both numbers it is a ping.
+   */
+  const isHeartbeat = heartbeat === true && latitude === undefined && longitude === undefined
+  if (!isHeartbeat && (typeof latitude !== "number" || typeof longitude !== "number")) {
     return errorResponse("latitude and longitude are required", 400)
   }
 
@@ -117,10 +125,46 @@ export async function POST(
     return successResponse({ status: "checked_out", reason: "expired" })
   }
 
+  const state: PresenceState = {
+    kind: checkIn.kind,
+    leftAreaAt: checkIn.left_area_at,
+    lastSeenAt: checkIn.last_seen_at,
+  }
+
+  /*
+   * Written only when something changed, or when the last write is older than
+   * the ping interval. The session's heartbeat rides the same branch as the
+   * check-in's, so the two stores cannot drift apart between pings.
+   * `stampCheckIn` says whether the check-in's `last_seen_at` may move.
+   */
+  const persist = async (decision: PresenceDecision, stampCheckIn: boolean) => {
+    if (!shouldPersistPing(decision, state, now)) return
+    await touchSession(checkIn.occurrence.id, authUser.userId, now)
+    if (!stampCheckIn) return
+    await db.event_check_ins.update({
+      where: { id: checkIn.id },
+      data: {
+        last_seen_at: now,
+        ...(decision.action === "record_departure" ? { left_area_at: now } : {}),
+        ...(decision.action === "clear_departure" ? { left_area_at: null, departure_prompted_at: null } : {}),
+      },
+    })
+  }
+
+  /*
+   * A sign of life that places nobody (a heartbeat, or any ping where there is
+   * no fence) keeps a guest here now (D-065) and moves `last_seen_at` only while
+   * no outside reading is on record: after one, it would pass for the second
+   * outside reading that lets the departure clock run on silence (D-001,
+   * `evaluatePresence`'s `outTwice`, which the sweeper reads too).
+   */
+  const mayStampSilence = checkIn.left_area_at === null
+
   const fence = resolveFence(checkIn.event)
   if (!fence) {
     // Genuinely nothing to judge against -- no fence, no venue fence, and no
     // coordinates. Say so rather than guessing them out of the room.
+    await persist({ action: "stay", reason: "no_signal" }, mayStampSilence)
     return successResponse({ status: "inside", reason: "no_geofence" })
   }
 
@@ -130,17 +174,15 @@ export async function POST(
    * later. Judged as if at the fence's centre; what is stored stays the real fix.
    */
   const reviewCentre =
-    checkIn.event.review_demo && (await isReviewAccount(authUser.userId)) ? fenceCentre(fence) : null
+    !isHeartbeat && checkIn.event.review_demo && (await isReviewAccount(authUser.userId)) ? fenceCentre(fence) : null
   if (reviewCentre) recordReviewBypass(authUser.userId, "geofence", { eventId, at: "presence" })
-  const judged = reviewCentre
-    ? { point: reviewCentre, accuracy: null }
-    : { point: { lat: latitude, lng: longitude }, accuracy: body.accuracy ?? null }
+  // A heartbeat is judged as silence: no position, so it neither starts nor clears a departure clock.
+  const judged = isHeartbeat
+    ? null
+    : reviewCentre
+      ? { point: reviewCentre, accuracy: null }
+      : { point: { lat: latitude as number, lng: longitude as number }, accuracy: body.accuracy ?? null }
 
-  const state: PresenceState = {
-    kind: checkIn.kind,
-    leftAreaAt: checkIn.left_area_at,
-    lastSeenAt: checkIn.last_seen_at,
-  }
   const decision = evaluatePresence(
     state,
     judged,
@@ -158,33 +200,14 @@ export async function POST(
     return successResponse({ status: "checked_out", reason: decision.reason })
   }
 
-  if (shouldPersistPing(decision, state, now)) {
-    // The session's heartbeat rides the same branch as the check-in's, so the
-    // two stores cannot drift apart between pings.
-    await touchSession(checkIn.occurrence.id, authUser.userId, now)
-    /*
-     * A weak fix (`no_signal`, SCRUM-1326) is no reading: after a firm outside
-     * reading (`left_area_at` set) its check-in `last_seen_at` would pass for
-     * the second one that lets the departure clock run on silence
-     * (`evaluatePresence`). With no outside reading on record it is only a
-     * phone that is alive and open, and it keeps the guest here now (D-065):
-     * `evaluatePresence` reads `lastSeenAt` only while `leftAreaAt` is set, and
-     * the first firm outside reading writes both to the same instant below.
-     * The session's heartbeat above shows the phone is alive either way.
-     */
-    if (decision.reason !== "no_signal" || checkIn.left_area_at === null) {
-      await db.event_check_ins.update({
-        where: { id: checkIn.id },
-        data: {
-          last_seen_at: now,
-          ...(decision.action === "record_departure" ? { left_area_at: now } : {}),
-          ...(decision.action === "clear_departure"
-            ? { left_area_at: null, departure_prompted_at: null }
-            : {}),
-        },
-      })
-    }
-  }
+  /*
+   * A weak fix (`no_signal`, SCRUM-1326) is no reading either: with no outside
+   * reading on record it is a phone that is alive and open, and it keeps the
+   * guest here now (D-065); after one it stamps nothing (`mayStampSilence`). A
+   * heartbeat is held to that rule whatever the decision: on a guest already out
+   * twice it says `grace_expired`, and a stamp then would read as here now.
+   */
+  await persist(decision, isHeartbeat || decision.reason === "no_signal" ? mayStampSilence : true)
 
   /*
    * "Stay": a ping that puts them inside the fence carries the window on
@@ -197,6 +220,7 @@ export async function POST(
     // Staff skip the fence in `evaluatePresence` (never auto-checked-out), so
     // their "stay" asks it here.
     (decision.reason === "staff_exempt" &&
+      judged !== null &&
       evaluateCheckIn(judged.point, fence, judged.accuracy).ok)
   /*
    * And only while they may still stay: if Blendn+ lapsed mid-stay in a gated

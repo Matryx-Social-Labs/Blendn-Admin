@@ -200,9 +200,11 @@ export function evaluatePresence(
    * the way back in is one reading, and must not check anybody out (P-7). The
    * second is `last_seen_at`, which moves while `left_area_at` is set only on a
    * persisted outside reading (an inside one clears it; the ping route never
-   * writes it for a weak fix once `left_area_at` is set — before that, a weak
-   * fix keeps the guest here now, D-065, and cannot be a second reading because
-   * there is no first). Otherwise the day ending closes them.
+   * writes it for a weak fix or a heartbeat with no coordinates once
+   * `left_area_at` is set — before that, either keeps the guest here now,
+   * D-065, SCRUM-1579, and cannot be a second reading because there is no
+   * first). A heartbeat reaches here as `ping` null. Otherwise the day ending
+   * closes them.
    */
   const weak = ping?.accuracy != null && ping.accuracy > MAX_GPS_ACCURACY_METERS
   if (verdict === null || weak) {

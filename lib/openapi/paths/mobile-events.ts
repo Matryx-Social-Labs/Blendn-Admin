@@ -420,20 +420,29 @@ registry.registerPath({
     "a fix worse than the door's 150 m reading outside (status `unknown`), never checks " +
     "anyone out. Silence alone never checks anyone out " +
     "— a basement with no signal is not an empty room. Staff are never checked out " +
-    "automatically.",
+    "automatically. A heartbeat (SCRUM-1579), `{ \"heartbeat\": true }` with neither coordinate, is for a phone with " +
+    "no location to send (permission off, no fix): it is judged as silence, keeps a guest here now (D-065) by moving " +
+    "`last_seen_at` under the same 5-minute write throttle while no outside reading is on record, and never starts, " +
+    "advances or clears a departure clock or carries a Go Live window on. At a fenced event it answers `unknown` / " +
+    "`no_signal`. `{}` or a half body is a 400; with both coordinates the flag is ignored.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
     body: {
       content: {
         "application/json": {
-          schema: z.object({
-            latitude: z.number(),
-            longitude: z.number(),
-            accuracy: z.number().nullable().optional().openapi({
-              description: "Metres, as the device reports it. Omit if unknown.",
+          schema: z.union([
+            z.object({
+              latitude: z.number(),
+              longitude: z.number(),
+              accuracy: z.number().nullable().optional().openapi({
+                description: "Metres, as the device reports it. Omit if unknown.",
+              }),
             }),
-          }),
+            z
+              .object({ heartbeat: z.literal(true) })
+              .describe("No location to send: the app is open. Judged as silence (SCRUM-1579)."),
+          ]),
         },
       },
     },
