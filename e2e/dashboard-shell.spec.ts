@@ -272,7 +272,7 @@ test.describe("the shell", () => {
     await expect(sheet).toBeVisible()
     const docs = sheet.locator(`a[href="${HELP_URL}"]`)
     await expect(docs).toBeVisible()
-    await page.screenshot({ path: "test-results/screens/help-link-375-sheet.png" })
+    await page.screenshot({ path: "test-results/screens/help-link-375-sheet.png", animations: "disabled" })
     // The docs are never fetched: the new tab is answered here, so CI does not depend on the docs site.
     await ctx.route(`${HELP_URL}**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "docs" }))
     const [popup] = await Promise.all([ctx.waitForEvent("page"), docs.click()])
