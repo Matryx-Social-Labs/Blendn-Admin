@@ -7,6 +7,9 @@ import { mayOpenCity } from "./browse-scope"
 import { ageFrom, minAgeRefusal, participationDenial, participationSelect } from "./age"
 import { db } from "./db"
 import { canJoinEvent } from "./socket-auth"
+import { roomReadDenial } from "./chat-window"
+import { isUuid } from "./api-input"
+import type { chat_group_kind } from "@prisma/client"
 
 /** The same string as the `ORGANISER_SUSPENDED` code in lib/api-response.ts, here so this file needs nothing from next/server. */
 export const ORGANISER_SUSPENDED = "ORGANISER_SUSPENDED" as const
@@ -165,4 +168,44 @@ async function hasStakeInSuspendedEvent(userId: string, eventId: string, organiz
 export async function participationRefusal(userId: string): Promise<ReturnType<typeof participationDenial>> {
   const profile = await db.profiles.findUnique({ where: { id: userId }, select: participationSelect })
   return participationDenial(profile)
+}
+
+type RefusedRoom = {
+  kind: chat_group_kind
+  event: ({ id: string } & Parameters<typeof roomReadDenial>[1]) | null
+}
+
+/**
+ * The event a caller with no member row in this room is sent to, or null
+ * (SCRUM-1560). A room opened by its link alone knows no event; refused as
+ * "not a member", the app showed a Rejoin that did nothing. So an event's room
+ * that is open (not hidden, not closed, not a venue day's) names its event, with
+ * `CHECK_IN_REQUIRED`, to exactly the people its event page opens for
+ * (`attendeeEventAccess` "view"): they can read the room's id on that page
+ * already. Anyone that page refuses gets the answer they got before, which
+ * names nothing. Asked on the refusal path only; an admitted caller never pays it.
+ */
+export async function checkInDoorFor(userId: string, room: RefusedRoom): Promise<string | null> {
+  const event = room.kind === "event" ? room.event : null
+  if (!event || event.kind === "venue_day" || roomReadDenial(null, event) !== "not_member") return null
+  return (await attendeeEventAccess(userId, event.id, "view")) ? null : event.id
+}
+
+/**
+ * `checkInDoorFor` for a door that has not read the room (the socket join, the
+ * rejoin): one statement, then the same rule. A caller with any member row gets
+ * null, so a ban, a leave or a closed room keeps its own answer.
+ */
+export async function checkInDoorOf(userId: string, chatGroupId: string): Promise<string | null> {
+  if (!isUuid(chatGroupId)) return null
+  const room = await db.chat_groups.findUnique({
+    where: { id: chatGroupId },
+    select: {
+      kind: true,
+      event: { select: { id: true, kind: true, status: true, deleted_at: true, end_time: true } },
+      members: { where: { user_id: userId }, select: { id: true } },
+    },
+  })
+  if (!room) return null
+  return room.members.length > 0 ? null : checkInDoorFor(userId, room)
 }

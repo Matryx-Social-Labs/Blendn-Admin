@@ -4,8 +4,10 @@ import { Prisma } from "@prisma/client"
  * Every report reason, in one list (D-027, D-032).
  *
  * `severity` is the order a reviewer takes reports in (S1 first). `urgent`
- * marks the four reasons D-032 names: an intimate image shared without consent,
- * impersonation, somebody under 18, and child safety. `suspension` is what a
+ * pages a phone at once: the four reasons D-032 names (an intimate image shared
+ * without consent, impersonation, somebody under 18, child safety) for their
+ * legal clocks, and a threat, because both people may be at the same event at
+ * that moment. `suspension` is what a
  * person suspended on a report of this reason reads after "Reason:"
  * (`SUSPENSION_CATEGORIES`, lib/suspension.ts); null reads as breaking our
  * community guidelines.
@@ -27,7 +29,7 @@ export const REPORT_REASONS = {
   intimate_image: { severity: "S1", urgent: true, suspension: null },
   under_18: { severity: "S1", urgent: true, suspension: null },
   impersonation: { severity: "S1", urgent: true, suspension: null },
-  threat: { severity: "S1", urgent: false, suspension: null },
+  threat: { severity: "S1", urgent: true, suspension: null },
   unsafe: { severity: "S1", urgent: false, suspension: null },
   harassment: { severity: "S2", urgent: false, suspension: "harassment" },
   hate_speech: { severity: "S2", urgent: false, suspension: "hate speech" },

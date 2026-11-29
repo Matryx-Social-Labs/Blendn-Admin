@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { chatClosedMessage, checkInCount, LEFT_ROOM_MESSAGE } from "@/lib/chat-window"
+import { checkInDoorFor } from "@/lib/event-access"
 import { admittedTo, mayWriteToRoomFor, withOwnerDoor } from "@/lib/room-kind"
 import { bannedRefusal } from "@/lib/moderation/actions"
 import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
@@ -90,7 +91,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!found) return notFoundResponse("Chat group not found")
 
     const membership = found.members[0]
-    if (!membership) return forbiddenResponse("You are not a member of this chat group")
+    if (!membership) {
+      // As the history read (SCRUM-1560).
+      const eventId = await checkInDoorFor(user.userId, found)
+      return eventId ? checkInRequiredResponse(eventId) : forbiddenResponse("You are not a member of this chat group")
+    }
     // The owner's door, for this room's kind alone (`withOwnerDoor`).
     const chatGroup = await withOwnerDoor(chatGroupId, user.userId, found)
 
@@ -104,7 +109,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // An event's room asks for a check-in or a host (D-064): a member row alone is not enough.
     const denial = mayWriteToRoomFor(chatGroup, { ...membership, admitted: await admittedTo(user.userId, chatGroup) }, user.userId)
     if (denial) {
-      if (denial.reason === "check_in_required") return checkInRequiredResponse()
+      if (denial.reason === "check_in_required") return checkInRequiredResponse(chatGroup.event?.id)
       if (denial.reason === "not_member") return errorResponse("You are not a member of this chat group", 403, undefined, denial.reason)
       if (denial.reason === "banned") {
         return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED, denial.reason)

@@ -1,5 +1,14 @@
 // Confidence thresholds for moderation actions
 export const AUTO_HIDE_THRESHOLD = 0.7
+/**
+ * A line hidden for a listed swear word, which the model scores as `harassment`
+ * and nothing else, is hidden and flagged and is a strike toward the automatic
+ * mute only at this score or above (`abuseHiddenCount`). It separates the word
+ * said of nothing in particular (the model's highest, 0.81) from an insult with
+ * the word added (its lowest, 0.96); the evidence is the model's recorded scores
+ * in `__tests__/fixtures/moderation-model-scores.json`.
+ */
+export const SWEAR_LINE_STRIKE_SCORE = 0.88
 export const FLAG_THRESHOLD = 0.4
 
 // Spam detection
@@ -25,5 +34,8 @@ export function displayCategories<T>(categories: T): T {
   if (!categories || typeof categories !== "object" || Array.isArray(categories) || !(UNJUDGED_KEY in categories)) return categories
   return Object.fromEntries(Object.entries(categories).filter(([key]) => key !== UNJUDGED_KEY)) as T
 }
-/** Category keys (OpenAI's, and their sub-keys) that make a pending flag severe at any confidence (`lib/staff-alert.ts`). */
-export const SEVERE_CATEGORY_PREFIXES = ["violence", "self-harm", "sexual/minors", "harassment/threatening"]
+/**
+ * Category keys (OpenAI's, and their sub-keys, and the keyword list's `threat`)
+ * that make a pending flag severe at any confidence (`lib/staff-alert.ts`).
+ */
+export const SEVERE_CATEGORY_PREFIXES = ["violence", "self-harm", "sexual/minors", "harassment/threatening", "threat"]

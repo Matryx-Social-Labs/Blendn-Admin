@@ -167,6 +167,7 @@ below was read back with `psql`.
 | Venue owner edits capacity | dashboard | `venues.capacity` 300→320→300, `venue.updated` |
 | Organisation invite | dashboard | `organisation_invites` staff, expires +7d, `org.invite` |
 | Feedback label correction | dashboard | `event_feedback sentiment=neutral source=human corrected_at`, `feedback.label_corrected` |
+| Feedback label correction into a held category (SCRUM-1494) | dashboard (CI e2e `complaint-dominance.spec.ts`) | refused "Could not correct the label"; `event_feedback` counts by category unchanged; `feedback.label_correction_refused` |
 | Category rename, amenity add | dashboard | `categories.name`, `category.renamed`; duplicate amenity refused (**SCRUM-85**) |
 | Users: deleted filter | dashboard | 46 accounts / 1 deleted; row has no menu, no chips |
 | Reports export | dashboard | 200, 2 rows, `report.exported` with the window |

@@ -6,6 +6,7 @@ import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { keptApartFrom } from "@/lib/conversations"
 import { bannedRefusal, chatClosedMessage, leftByChoice } from "@/lib/chat-window"
 import { roomForMember } from "@/lib/room-membership"
+import { checkInDoorOf } from "@/lib/event-access"
 import { admittedTo, roomScope } from "@/lib/room-kind"
 import { emitChatMemberLeft } from "@/lib/socket-server"
 import {
@@ -119,7 +120,11 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     const { chatGroupId } = await params
     const room = await roomForMember(chatGroupId, authUser.userId)
-    if (!room) return notFound()
+    if (!room) {
+      // No row at an event's room its event page opens for them: told to check in, and which event (SCRUM-1560).
+      const eventId = await checkInDoorOf(authUser.userId, chatGroupId)
+      return eventId ? checkInRequiredResponse(eventId) : notFound()
+    }
     const { group, membership, window } = room
 
     if (membership.status === "banned") {
@@ -127,7 +132,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
     // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way
     // back, nor told it is in.
-    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
+    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse(group.event?.id)
     if (membership.status === "active" || membership.status === "muted") {
       return successResponse({ chatGroupId: group.id, left: false })
     }

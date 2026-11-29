@@ -456,7 +456,7 @@ so it is never related to session or login state.
 | `EMAIL_FROM` | No | Sender, `"Blend'n" <hello@blendn.app>`. Quote the display name — the apostrophe is legal unquoted per RFC 5322 but quoting is free. Required alongside `RESEND_API_KEY`; email is off unless both are set |
 | `STAFF_ALERT_SLACK_WEBHOOK_URL` | No | Where staff alerts are sent: a Slack (or Discord-compatible) incoming webhook for new reports and severe flags: counts, the oldest pending age and a dashboard link (`lib/staff-alert.ts`, SCRUM-1161); also where pages go when no `STAFF_PAGE_*` channel is set. A bearer secret, never logged |
 | `STAFF_ALERT_EMAIL` | No | An address or alias for the same staff alert, sent through Resend (needs `RESEND_API_KEY` and `EMAIL_FROM`; outside production also `EMAIL_ALLOWLIST` or one of our domains). Set either or both |
-| `STAFF_PAGE_WEBHOOK_URL` | No | Where staff are paged: a pager service's (or Slack-compatible) incoming webhook for reports with an urgent reason (intimate image, impersonation, under 18, child safety: counts by reason and a dashboard link) and for pulled sexual images (a sentence and a link to the audit log: no storage key, no user id). Neither this nor `STAFF_PAGE_EMAIL` set: pages go to the staff alert's channels (`lib/staff-alert.ts` `pageStaff`, D-032). A bearer secret, never logged |
+| `STAFF_PAGE_WEBHOOK_URL` | No | Where staff are paged: a pager service's (or Slack-compatible) incoming webhook for reports with an urgent reason (intimate image, impersonation, under 18, child safety, threat: counts by reason and a dashboard link) and for pulled sexual images (a sentence and a link to the audit log: no storage key, no user id). Neither this nor `STAFF_PAGE_EMAIL` set: pages go to the staff alert's channels (`lib/staff-alert.ts` `pageStaff`, D-032). A bearer secret, never logged |
 | `STAFF_PAGE_EMAIL` | No | An email-to-page address for the same pages, sent through Resend (as `STAFF_ALERT_EMAIL`). Set either or both |
 | `EMAIL_ALLOWLIST` | No | Outside production (`RAILWAY_ENVIRONMENT_NAME` other than `production`, staging and local included) mail goes only to `blendn.app`, `matrixsociallabs.com` and `resend.dev`, plus the exact addresses listed here, comma-separated. Anything else is not sent and reads as not configured (SCRUM-452) |
 | `EMAIL_REPLY_TO` | No | Reply-To on every mail (`reply_to`, lib/email.ts). Unset, there is no Reply-To and a reply goes to `EMAIL_FROM`'s mailbox (`hello@blendn.app`, Google Workspace), which the "reply to this email" lines rely on. A value that is not an address fails boot |
@@ -598,7 +598,10 @@ Do step 1, then the first of steps 2 to 6 that matches.
    `railway restart --yes`, or Restart in the console. It does not rebuild.
 4. **The last deploy caused it** (the outage began within an hour of the newest
    SUCCESS deployment). Roll back: in the console, Deployments, the previous SUCCESS
-   deployment, its ⋮ menu, Redeploy (`railway redeploy` can only repeat the newest).
+   deployment, its ⋮ menu, Redeploy. Only the console can pick a past deployment:
+   `railway redeploy` (CLI 5.71) takes no deployment id, and its `--commit <sha>`
+   deploys that commit from GitHub once, which has not been drilled and is not timed.
+   The console redeploy's own time is not measured yet (SCRUM-1405).
    An S1 skips the live-room check below. If that deployment's commit carried a
    migration, the schema stays: never hand-revert it, forward-fix in a new migration
    ([A migration is additive for one release](#a-migration-is-additive-for-one-release)).
@@ -638,12 +641,19 @@ finish the reminder pass in flight (up to 8 s), flush, close the pool and print
 "Socket.io and HTTP server closed", "Database pool closed" and "Exiting (0)";
 "Forced shutdown after timeout" means a drain hung and the process exited 1, "Shutdown
 stopped waiting for the reminder pass" that claimed reminders may be unsent, and
-"Shutdown step failed" names the step). **Those
-two are not applied yet:** the file reaches Railway only through `railway config
-apply` ([The deploy settings are on the Railway service](#the-deploy-settings-are-on-the-railway-service));
-staging after 2026-11-29, production with the production promotion. Until then
-Railway's default, 0 s of draining, kills the old process at once. So: **no deploy
-or promotion while a room is live** (an S1 rollback excepted). Before one, open
+"Shutdown step failed" names the step). The file reaches Railway only through
+`railway config apply` ([The deploy settings are on the Railway service](#the-deploy-settings-are-on-the-railway-service)).
+**Staging has the two since 2026-11-29; production gets them with the production
+promotion.** Until then Railway's default, 0 s of draining, kills the old process
+at once. **The lines are not seen yet.** On staging's first deploy with the
+drain, the replaced process logged `npm error signal SIGTERM` 6 s after the
+SIGTERM, and none of the lines above: the start command was `npm run start`, and
+npm exited on that signal (SCRUM-1569). `.railway/railway.ts`'s start is now
+`node dist/server.js`, Node directly, so that SIGTERM reaches the server's shutdown.
+Once it is applied, the boot line "Starting HTTP server on … (pid N)" reads pid 1 on
+Railway when Node is the container's first process, the one a deploy signals.
+Until it is applied and the lines are read, treat the shutdown as not having run.
+So: **no deploy or promotion while a room is live** (an S1 rollback excepted). Before one, open
 `railway connect Postgres` for that environment, run
 `SET default_transaction_read_only = on;`, then this; both must be 0:
 
@@ -665,6 +675,18 @@ so the ceiling is 400 and one replica uses 20.
 expedited review in App Store Connect; Play has no expedited review, submit to the
 production track. Then retire the bad build once the fix is live (step 5). A server defect is a
 normal merge and promotion, or the rollback above.
+
+**Weekly: accounts under 18.** An account with a known age under 18 is locked by
+a stamp and erased 14 days after it (`scripts/under-18-accounts.ts`; the 14 days
+are for a birth date entered wrong). Once a week, in each environment, run the
+dry run as the RUNBOOK in the script's header says: `railway run -e <env>` with
+the database's public URL as `DATABASE_URL` for that one command, and
+`--environment <env>`. A person first checks the accounts it lists under "would
+not stamp or erase" (a staff role or an organisation membership); the script
+never stamps or erases them. Then `--apply --limit <n>`,
+with `n` the larger of its "would stamp" and "would erase" counts: it stamps the
+new ones and erases those stamped 14 or more days ago. Record the date, the
+environment, the mode and the counts, never the ids, on SCRUM-1169.
 
 **Monitoring.** Sentry, project `blendn-admin`. The app reports errors and
 traces only with `NEXT_PUBLIC_SENTRY_DSN` set. Server and edge events carry the
@@ -855,8 +877,11 @@ offers.
 **How long it takes (RTO).** `pg_restore` of a 4.5 MB dump of the 132 MB staging
 database into an empty Postgres took 6 s, measured 2026-11-29 (server up 3 s,
 restore 3 s, count check under 1 s); it grows with the data. **End to end** it
-is the restore plus pointing the web service at the copy, which is one redeploy;
-the redeploy's time, measured by the rollback drill, goes here (SCRUM-1405).
+is the restore plus pointing the web service at the copy, which is one redeploy.
+Measured on staging 2026-11-29 (SCRUM-1405): a `railway config apply` that rebuilt
+took 398 s from the command to `/api/health` 200 on the new deployment (about 6
+minutes of build, 11 s of deploy). A variable-only repoint is not measured; budget
+about 7 minutes on top of the restore until it is.
 
 #### Take a dump
 

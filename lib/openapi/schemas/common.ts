@@ -247,6 +247,9 @@ export const RoomCheckInRequiredSchema = z
     error: z.literal("Check in at the venue to open the room."),
     errorCode: z.literal("FORBIDDEN"),
     reasonCode: z.literal("CHECK_IN_REQUIRED"),
+    eventId: z.string().uuid().openapi({
+      description: "The event whose room this is, so a room opened by its link alone can offer the event (SCRUM-1560). Always present on this refusal.",
+    }),
   })
   .openapi("RoomCheckInRequired")
 
@@ -254,7 +257,9 @@ export const CHECK_IN_REQUIRED_NOTE =
   "**An event's room needs a check-in at that event (D-064).** It admits somebody who checked in there (open or checked out, any night of a run, " +
   "by GPS or the host's door code) and the people running it (`canOperate`: the organizing org, the claimed venue's org, an admin); nobody else. " +
   "Going or saved opens the Lobby only. A member row alone is not enough: the rows an RSVP wrote before are refused until their person checks in. " +
-  "The refusal is 403 `FORBIDDEN` with `reasonCode` `CHECK_IN_REQUIRED` and \"Check in at the venue to open the room.\" (`RoomCheckInRequired`). " +
+  "The refusal is 403 `FORBIDDEN` with `reasonCode` `CHECK_IN_REQUIRED`, \"Check in at the venue to open the room.\" and the event's `eventId` (`RoomCheckInRequired`). " +
+  "Somebody with no member row in the room gets it too when the event's own page opens for them (`GET /events/{eventId}` would answer 200); " +
+  "anybody that page refuses (a draft, deleted, private or preview-city event, under age) gets the plain \"not a member\" answer, with no `reasonCode` and no `eventId` (SCRUM-1560). " +
   "A venue day's room (Go Live) and every room that is not an event's (a Lobby post's, a crew's, a Mix's) are unchanged."
 
 export const checkInRequiredError = errorBody("Forbidden; with `reasonCode` `CHECK_IN_REQUIRED`, the event's room needs a check-in at the event", RoomCheckInRequiredSchema)

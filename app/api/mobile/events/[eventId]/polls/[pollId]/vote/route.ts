@@ -33,8 +33,9 @@ const voteSchema = z.object({ optionId: z.string().uuid() })
  * that increments locally would show a count the disclosure rule has withheld.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
+  // Outside the try: the refusal below names the event (SCRUM-1560).
+  const { eventId, pollId } = await params
   try {
-    const { eventId, pollId } = await params
     if (!isUuid(eventId)) return errorResponse("Invalid event ID format", 400)
     if (!isUuid(pollId)) return errorResponse("Invalid poll ID format", 400)
 
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * `CONFLICT`. Anything else is a fault and says nothing.
      */
     // An event room's one refusal for somebody it does not admit (D-064), as every other door answers it.
-    if (err instanceof Refusal && message === CHECK_IN_REQUIRED_MESSAGE) return checkInRequiredResponse()
+    if (err instanceof Refusal && message === CHECK_IN_REQUIRED_MESSAGE) return checkInRequiredResponse(eventId)
     const reason = pollVoteReason(message)
     if (reason) return errorResponse(message, 409, undefined, reason)
     // The room's own refusal (a banned member reading the results back), as the GET says it.

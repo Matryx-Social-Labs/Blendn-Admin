@@ -2718,12 +2718,27 @@ refused by every door until their person checks in. Every door answers the
 same refusal: the room's read and send here, `GET`/`POST
 /chat/groups/:id/messages`, `GET …/participants`, reactions, poll results and
 votes, the rejoin (`DELETE …/leave`), and the socket's `join:chat`
-(`error { message, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED" }`):
+(`error { message, code: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED", eventId }`):
 
 ```json
 403 { "success": false, "error": "Check in at the venue to open the room.",
-      "errorCode": "FORBIDDEN", "reasonCode": "CHECK_IN_REQUIRED" }
+      "errorCode": "FORBIDDEN", "reasonCode": "CHECK_IN_REQUIRED",
+      "eventId": "<the event's id>" }
 ```
+
+`eventId` is the room's event, so a room opened by its link alone
+(`blendn://chat/<room id>`) can offer the event (SCRUM-1560). The same refusal
+goes to somebody with **no member row** in the room, on every
+`/chat/groups/:id/*` door above, the poll routes and the socket, when the
+event's own page opens for them (`GET /events/:id` would answer 200: published,
+not deleted, not a private event they are not part of, a city open to them, old
+enough). They can read the room's id on that page already. Anybody that page
+refuses keeps the answer they got before, with no `reasonCode` and no `eventId`:
+403 `FORBIDDEN` "You are not a member of this chat group" on the history read,
+send, participants and reactions, 403 "You are not in this chatroom" on poll
+results, 409 `CONFLICT` `NOT_IN_ROOM` on a vote, 404 on the rejoin, the
+socket's plain `FORBIDDEN`; a hidden or closed room stays a 404 where it was
+one.
 
 `errorCode` stays `FORBIDDEN` on purpose: installed builds show it as "not in
 this room", and an unknown `errorCode` would read as a failed load. Branch on
@@ -4788,8 +4803,8 @@ so an older app's free text keeps working and keeps its words.
 
 | Severity | Reasons |
 |---|---|
-| S1, urgent | `child_safety`, `intimate_image`, `under_18`, `impersonation` |
-| S1 | `threat`, `unsafe` |
+| S1, urgent | `child_safety`, `intimate_image`, `under_18`, `impersonation`, `threat` |
+| S1 | `unsafe` |
 | S2 | `harassment`, `hate_speech`, `pile_on`, `inappropriate_content`, `inappropriate_messages`, `inappropriate_photos`, `offensive`, `fake_profile`, `host_conduct`, `organiser_conduct`, `unsafe_venue` |
 | S3 | `spam`, `contact_details`, `misleading`, `misleading_listing`, `not_real`, `other` |
 

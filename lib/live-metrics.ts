@@ -225,8 +225,12 @@ export function deriveAlerts(
   const alerts: LiveAlert[] = []
   const now = opts.now ?? new Date(snapshot.at)
 
-  const entryComplaints =
-    snapshot.categories.find((c) => c.category === "entry_queue")?.count ?? 0
+  /*
+   * Raised at all, not "3 or more": beside an entry_queue the host reads as "<5", a threshold on its exact count said
+   * which side of 3 it was by firing (SCRUM-1494). A raised category is always listed, so this tells the host nothing
+   * the screen does not; a venue's copy asks its own list (`forVenue`). The door's rate carries the signal.
+   */
+  const entryRaised = snapshot.categories.some((c) => c.category === "entry_queue")
   const safety = snapshot.categories.find((c) => c.category === "safety_conduct")?.count ?? 0
 
   // Category, not tone: a calmly-worded report is still a report.
@@ -243,7 +247,7 @@ export function deriveAlerts(
   if (
     snapshot.medianRate10m > 0 &&
     snapshot.checkInRate10m >= snapshot.medianRate10m * 2 &&
-    entryComplaints >= 3
+    entryRaised
   ) {
     alerts.push({
       kind: "entry_backing_up",
@@ -371,10 +375,15 @@ const FOR_THE_VENUE: Record<LiveAlertKind, string | null> = {
   room_died: "A busy room where nobody has posted in 30 minutes.",
 }
 
-/** Alerts, or logged issues, as a venue is sent them. An unknown kind is not sent. */
-export function alertsForVenue<T extends { kind: string; body: string }>(alerts: readonly T[]): T[] {
+/**
+ * Alerts, or logged issues, as a venue is sent them. An unknown kind is not sent. The entry alert says entry-queue
+ * complaints were raised, so it goes only with entry_queue among the names the venue is given (`raised`): where none
+ * is named, the name would pin a held count (`raisedCategories`, SCRUM-1494).
+ */
+export function alertsForVenue<T extends { kind: string; body: string }>(alerts: readonly T[], raised: readonly string[]): T[] {
   return alerts.flatMap((alert) => {
     const body = FOR_THE_VENUE[alert.kind as LiveAlertKind]
+    if (alert.kind === "entry_backing_up" && !raised.includes("entry_queue")) return []
     return body ? [{ ...alert, body }] : []
   })
 }
@@ -406,6 +415,7 @@ export function forVenue(
   /** The window's exact negatives (`readLiveSnapshot`), never the host's band: see `negatives` there. */
   negatives: number
 ): VenueLiveSnapshot {
+  const raised = raisedCategories(s.categories, negatives)
   return {
     view: "venue",
     eventId: s.eventId,
@@ -429,7 +439,7 @@ export function forVenue(
       negative: liveCountBucket(negatives),
     },
     moodRead: s.moodRead,
-    raised: raisedCategories(s.categories, negatives),
-    alerts: alertsForVenue(withVenueMood(s, negatives)),
+    raised,
+    alerts: alertsForVenue(withVenueMood(s, negatives), raised),
   }
 }

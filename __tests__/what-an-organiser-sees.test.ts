@@ -133,7 +133,10 @@ describe("W41 — the feedback digest stops naming whoever raised a concern", ()
   it("suppresses the category count without hiding the category", () => {
     // An organiser still needs to know a safety concern was raised.
     // Shared with the live snapshot since SCRUM-890.
-    expect(code("lib/feedback-digest.ts")).toMatch(/discloseCategories\(categoryCounts, categoryContributors, population, categoryTop\)/)
+    // `nightCategories` since SCRUM-1494, so the relabel check reads the night as the page does.
+    const digest = code("lib/feedback-digest.ts")
+    expect(digest).toMatch(/discloseCategories\(tally\.categoryCounts, contributors, frozen\?\.population \?\? members, top\)/)
+    expect(digest).toMatch(/const categories = nightCategories\(tally, members, frozen\)/)
     const src = code("lib/disclosure.ts")
     expect(src).toMatch(/count: disclosure\.value/)
     expect(src).toMatch(/suppressed: disclosure\.suppressed/)

@@ -24,12 +24,14 @@ const HOUR = 60 * 60 * 1000
 const users: string[] = []
 const events: string[] = []
 const orgs: string[] = []
-const CHECK_IN_REQUIRED = {
+/** The refusal names its event (SCRUM-1560). */
+const CHECK_IN_REQUIRED = (eventId: string) => ({
   success: false,
   error: "Check in at the venue to open the room.",
   errorCode: "FORBIDDEN",
   reasonCode: "CHECK_IN_REQUIRED",
-}
+  eventId,
+})
 
 afterAll(async () => {
   if (events.length) await db.event_favorites.deleteMany({ where: { event_id: { in: events } } })
@@ -121,7 +123,7 @@ describe("the room before its window", () => {
   it("tells somebody who RSVP'd or saved it to check in, with no opensAt, and writes nothing", async () => {
     for (const p of [rsvp, saver]) {
       for (const method of ["GET", "POST"] as const) {
-        expect(await ask(method, eventId, p)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+        expect(await ask(method, eventId, p)).toEqual({ status: 403, json: CHECK_IN_REQUIRED(eventId) })
       }
     }
     expect(await memberRows(eventId)).toBe(0)
@@ -147,8 +149,8 @@ describe("the room before its window", () => {
   })
 
   it("gives somebody with no stake nothing about when: the check-in refusal, no opensAt", async () => {
-    expect(await ask("GET", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
-    expect(await ask("POST", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+    expect(await ask("GET", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED(eventId) })
+    expect(await ask("POST", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED(eventId) })
     expect(await memberRows(eventId)).toBe(0)
   })
 })
@@ -181,7 +183,7 @@ describe("the room inside its window", () => {
     expect(res.json.opensAt).toBeUndefined()
     expect(await memberRows(eventId)).toBe(1)
 
-    expect(await ask("GET", eventId, going)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+    expect(await ask("GET", eventId, going)).toEqual({ status: 403, json: CHECK_IN_REQUIRED(eventId) })
     expect(await memberRows(eventId)).toBe(1)
   })
 })

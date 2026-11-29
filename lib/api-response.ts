@@ -19,6 +19,8 @@ export interface ApiResponse<T = unknown> {
   reasonCode?: string
   /** Seconds to wait before trying again, on a 429 that knows (`RATE_LIMITED`, `SPAM_BLOCKED`) and on the 503 `MAINTENANCE`. */
   retryAfter?: number
+  /** The event a refusal hands off to: `CHECK_IN_REQUIRED` on an event's room (`checkInRequiredResponse`). */
+  eventId?: string
   errors?: Array<{ field: string; message: string }>
 }
 
@@ -276,9 +278,17 @@ export const forbiddenResponse = (message = "Forbidden") => errorResponse(messag
 /**
  * An event's room refusing somebody it does not admit (D-064, `eventRoomAdmits`):
  * `FORBIDDEN`, which installed builds already show as "not in this room", with
- * `reasonCode: CHECK_IN_REQUIRED` for a build that says how to get in.
+ * `reasonCode: CHECK_IN_REQUIRED` for a build that says how to get in, and the
+ * event's id, so a room opened by its link alone can offer the event (SCRUM-1560;
+ * the top-level `eventId` installed builds already read, as `EVENT_LIVE_HERE`).
+ * Only an event's room refuses this way, so the id is always there; a room read
+ * without its event is answered as hidden before it gets here.
  */
-export const checkInRequiredResponse = () => errorResponse(CHECK_IN_REQUIRED_MESSAGE, 403, ErrorCode.FORBIDDEN, CHECK_IN_REQUIRED)
+export const checkInRequiredResponse = (eventId: string | undefined): NextResponse<ApiResponse> =>
+  NextResponse.json(
+    { success: false, error: CHECK_IN_REQUIRED_MESSAGE, errorCode: ErrorCode.FORBIDDEN, reasonCode: CHECK_IN_REQUIRED, ...(eventId && { eventId }) },
+    { status: 403 }
+  )
 export const notFoundResponse = (message = "Not found") => errorResponse(message, 404)
 export const serverErrorResponse = (message = "Internal server error") => errorResponse(message, 500)
 /** e.g. a duplicate resource. */

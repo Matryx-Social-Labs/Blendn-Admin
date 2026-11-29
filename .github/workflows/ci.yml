@@ -478,10 +478,15 @@ jobs:
           # Set HERE and not in the workflow env block: at job level it would
           # also apply to `npm ci`, which then skips devDependencies and takes
           # the build and test lanes down with it.
+          #
+          # The moderation model answers from its recorded scores, in-process
+          # (`e2e/fixtures/moderation-stub.mjs`): the key only makes the server
+          # ask, and no request leaves the runner for OpenAI.
           NODE_ENV=production \
           MEMORY_TRACE=1 \
           MALLOC_ARENA_MAX=2 \
-          NODE_OPTIONS="--max-old-space-size=1536" \
+          OPENAI_API_KEY=e2e-moderation-stub \
+          NODE_OPTIONS="--max-old-space-size=1536 --import ./e2e/fixtures/moderation-stub.mjs" \
             npm run start > /tmp/server.log 2>&1 &
           echo $! > /tmp/server.pid
           # Poll the health endpoint rather than adding a dependency for it.

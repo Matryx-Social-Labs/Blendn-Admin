@@ -1,9 +1,9 @@
 // Relative imports, like the rest of lib/.
-import type { feedback_sentiment, feedback_topic, issue_category } from "@prisma/client"
+import type { Prisma, feedback_sentiment, feedback_topic, issue_category } from "@prisma/client"
 
 import { chatClosesAt } from "./chat-window"
 import { db } from "./db"
-import { discloseCategories, discloseGroup, discloseHeadcount, discloseStars, discloseTopics, publishedRaters, spreadsByEventId, discloseNegatives, fewCount, plus, raisedCategories, type CountRange, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type StarSpread } from "./disclosure"
+import { discloseCategories, discloseGroup, discloseHeadcount, discloseStars, discloseTopics, publishedRaters, spreadsByEventId, discloseNegatives, fewCount, plus, raisedCategories, relabelKeepsHeld, type CountRange, type DisclosedCategory, type DisclosedTopic, type FewCount, type HeldTotal, type StarSpread } from "./disclosure"
 import { publishedRatingGroups } from "./rating-batches"
 import { escalates } from "./sentiment/taxonomy"
 
@@ -117,7 +117,7 @@ export async function buildFeedbackDigest(
   ])
 
   const tally = tallyFeedback(feedback.map((row) => ({ sentiment: row.sentiment, category: row.category, topic: row.topic, userId: row.message?.user_id ?? null })))
-  const { counts, categoryCounts } = tally
+  const { counts } = tally
   /*
    * How many people are in the room, and how many said something in each
    * category: the denominators every suppression rule below needs. Once the
@@ -126,11 +126,8 @@ export async function buildFeedbackDigest(
    * after the purge are the figures before it.
    */
   const population = frozen?.population ?? members
-  const categoryContributors = frozen ? new Map(Object.entries(frozen.contributors as Record<string, number>)) : tally.contributors
   const topicPeople = frozen ? new Map(Object.entries((frozen.topics ?? {}) as Record<string, number>)) : tally.topics
-  // A tally frozen before the largest share was recorded has none: dominance is not applied to it, as before (SCRUM-1285).
-  const categoryTop = frozen ? (frozen.top_messages ? new Map(Object.entries(frozen.top_messages as Record<string, number>)) : undefined) : tally.topMessages
-  const categories = discloseCategories(categoryCounts, categoryContributors, population, categoryTop)
+  const categories = nightCategories(tally, members, frozen)
 
   /*
    * The categories a quote may come from: those whose count is shown. A held-back category's quotes would give its
@@ -193,6 +190,51 @@ export async function buildFeedbackDigest(
      */
     ...(venue || page === null ? { messages: [], messagesTotal: 0, messagesPage: 1 } : await quotePage(eventId, event.timezone, quotable, page)),
   }
+}
+
+/** The purge's frozen people, the part a category's disclosure reads. */
+type FrozenTally = { population: number; contributors: Prisma.JsonValue; top_messages: Prisma.JsonValue } | null
+
+/** The night's complaint categories as a host reads them: once the purge has frozen the people, from there. */
+function nightCategories(tally: ReturnType<typeof tallyFeedback>, members: number, frozen: FrozenTally): DisclosedCategory[] {
+  const contributors = frozen ? new Map(Object.entries(frozen.contributors as Record<string, number>)) : tally.contributors
+  // A tally frozen before the largest share was recorded has none: dominance is not applied to it, as before (SCRUM-1285).
+  const top = frozen ? (frozen.top_messages ? new Map(Object.entries(frozen.top_messages as Record<string, number>)) : undefined) : tally.topMessages
+  return discloseCategories(tally.categoryCounts, contributors, frozen?.population ?? members, top)
+}
+
+/** The Live tab's window: what `readLiveSnapshot` tallies. */
+export const LIVE_WINDOW_MS = 30 * 60_000
+
+/**
+ * Whether correcting one row's label leaves every held-back complaint category as the host reads it (`relabelKeepsHeld`,
+ * SCRUM-1494): on the Feedback tab (the night), and on the Live tab (its last 30 minutes) when the row is in them. The
+ * same reads and rules as the two tabs, in the caller's transaction after its lock, so two corrections at once are
+ * judged one after the other.
+ */
+export async function relabelKeepsHeldBack(
+  tx: Prisma.TransactionClient,
+  eventId: string,
+  feedbackId: string,
+  label: { sentiment: feedback_sentiment; category: issue_category }
+): Promise<boolean> {
+  // One after another: a transaction is one connection.
+  const rows = await tx.event_feedback.findMany({ where: { event_id: eventId }, select: { id: true, created_at: true, sentiment: true, category: true, topic: true, message: { select: { user_id: true } } } })
+  const members = await tx.chat_group_members.count({ where: { chat_group: { event_id: eventId } } })
+  const frozen = await tx.event_feedback_tallies.findUnique({ where: { event_id: eventId }, select: { population: true, contributors: true, top_messages: true } })
+  const row = rows.find((r) => r.id === feedbackId)
+  if (!row) return false
+  const tallied = (list: typeof rows) => tallyFeedback(list.map((r) => ({ sentiment: r.sentiment, category: r.category, topic: r.topic, userId: r.message?.user_id ?? null })))
+  const moved = rows.map((r) => (r.id === feedbackId ? { ...r, ...label } : r))
+  const touched = [row.category, label.category]
+  if (!relabelKeepsHeld(nightCategories(tallied(rows), members, frozen), nightCategories(tallied(moved), members, frozen), touched)) return false
+  const since = Date.now() - LIVE_WINDOW_MS
+  if (row.created_at.getTime() < since) return true
+  const live = (list: typeof rows) => {
+    const t = tallied(list.filter((r) => r.created_at.getTime() >= since))
+    return discloseCategories(t.categoryCounts, t.contributors, members, t.topMessages)
+  }
+  return relabelKeepsHeld(live(rows), live(moved), touched)
 }
 
 /**

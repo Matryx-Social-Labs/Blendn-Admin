@@ -30,6 +30,7 @@ let eventId = ""
 let groupId = ""
 let token = ""
 let outsiderToken = ""
+let outsiderId = ""
 const orgs: string[] = []
 
 afterAll(async () => {
@@ -45,6 +46,7 @@ beforeAll(async () => {
   const guest = await makeUser(testId("pid-guest"))
   const outsider = await makeUser(testId("pid-out"))
   users.push(host, guest, outsider)
+  outsiderId = outsider
   const org = await db.organisations.create({ data: { kind: "company", display_name: testId("Nightshift QA"), status: "verified" } })
   orgs.push(org.id)
   await db.organisation_members.create({ data: { org_id: org.id, user_id: host, role: "owner" } })
@@ -100,11 +102,23 @@ describe("the 409 sentences carry a reasonCode, and errorCode stays CONFLICT", (
     expect(await res.json()).toMatchObject({ success: false, error: "This poll has closed", errorCode: "CONFLICT", reasonCode: "POLL_CLOSED" })
   })
 
-  it("somebody who is not in the room", async () => {
+  it("somebody who left the room", async () => {
+    const p = await newPoll("Members only?")
+    await db.chat_group_members.create({ data: { chat_group_id: groupId, user_id: outsiderId, status: "left", left_at: new Date(), anonymous_name: testId("Egret") } })
+    try {
+      const res = await vote(p.pollId, p.options[0], outsiderToken)
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ error: "You are not in this chatroom", errorCode: "CONFLICT", reasonCode: "NOT_IN_ROOM" })
+    } finally {
+      await db.chat_group_members.delete({ where: { chat_group_id_user_id: { chat_group_id: groupId, user_id: outsiderId } } })
+    }
+  })
+
+  it("somebody with no row in the room, whom the event page opens for, is told to check in (SCRUM-1560)", async () => {
     const p = await newPoll("Members only?")
     const res = await vote(p.pollId, p.options[0], outsiderToken)
-    expect(res.status).toBe(409)
-    expect(await res.json()).toMatchObject({ error: "You are not in this chatroom", errorCode: "CONFLICT", reasonCode: "NOT_IN_ROOM" })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ success: false, error: "Check in at the venue to open the room.", errorCode: "FORBIDDEN", reasonCode: "CHECK_IN_REQUIRED", eventId })
   })
 
   it("an option from another poll", async () => {

@@ -95,7 +95,9 @@ describe("G4 — the keyword filter stops auto-hiding ordinary English", () => {
     const src = code("lib/moderation/keyword-filter.ts")
     expect(src).toMatch(/function normalizeWords/)
     expect(src).toMatch(/function normalizeAggressive/)
-    expect(src).toMatch(/exact\.length > 0 \? Math\.min\(1, 0\.85 \+ exact\.length \* 0\.05\) : 0\.5/)
+    // `hits` is the whole-word hits and the threat phrases (themselves matched on whole words); a separator-only match stays 0.5.
+    expect(src).toMatch(/const hits = \[\.\.\.exact, \.\.\.threats\]/)
+    expect(src).toMatch(/hits\.length > 0 \? Math\.min\(1, 0\.85 \+ hits\.length \* 0\.05\) : 0\.5/)
   })
 })
 
