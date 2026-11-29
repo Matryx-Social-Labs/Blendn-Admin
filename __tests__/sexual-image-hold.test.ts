@@ -358,6 +358,34 @@ describe("one page per user per 10 minutes", () => {
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain(LOBBY_KEY)
   })
 
+  it.each(["failed", "unconfigured"])("a pull held back by a page still in flight is paged itself when that page comes back %s", async (result) => {
+    let finish!: (r: string) => void
+    page.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const first = holdSexualImage(SEXUAL_HIDE, "profile", PROFILE_KEY, USER)
+    while (page.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+    const second = holdSexualImage(SEXUAL_HIDE, "blur", BLUR_KEY, USER)
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+    finish(result)
+    await Promise.all([first, second])
+
+    expect(page).toHaveBeenCalledTimes(2)
+    expect(page.mock.calls[1][0]).toBe(message("blur"))
+  })
+
+  it("a pull held back by a page still in flight that then goes out is not paged again (control)", async () => {
+    let finish!: (r: string) => void
+    page.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const first = holdSexualImage(SEXUAL_HIDE, "profile", PROFILE_KEY, USER)
+    while (page.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+    const second = holdSexualImage(SEXUAL_HIDE, "blur", BLUR_KEY, USER)
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+    finish("sent")
+    await Promise.all([first, second])
+
+    expect(page).toHaveBeenCalledTimes(1)
+    expect(logger.info).toHaveBeenCalledWith("Sexual image page held back by the 10-minute cooldown", { path: "blur" })
+  })
+
   it("a page that failed does not start the cooldown", async () => {
     page.mockResolvedValueOnce("failed")
     await holdSexualImage(SEXUAL_HIDE, "profile", PROFILE_KEY, USER)

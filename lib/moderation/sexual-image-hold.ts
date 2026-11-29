@@ -11,11 +11,13 @@ export type ImagePath = "profile" | "blur" | "lobby"
 
 /**
  * One page per user per 10 minutes: one account uploading image after image
- * must not bury the next real case. Every pull still writes its audit row.
+ * must not bury the next real case. Every pull still writes its audit row, and
+ * a pull held back by a page that then did not go out is paged itself.
  * The cooldown is kept in this process's memory.
  */
 const PAGE_COOLDOWN_MS = 10 * 60 * 1000
-const lastPaged = new Map<string, number>()
+/** Per user: when their page was started, and whether it went out (pending while it is being sent). */
+const lastPaged = new Map<string, { at: number; sent: Promise<boolean> }>()
 
 /**
  * A sexual image that moderation pulled goes to a person, who looks for a minor
@@ -46,14 +48,16 @@ export async function holdSexualImage(check: ModerationCheck, path: ImagePath, o
         return false
       })
     const now = Date.now()
-    for (const [id, at] of lastPaged) if (now - at >= PAGE_COOLDOWN_MS) lastPaged.delete(id)
-    // The cooldown leaves a pull to its audit row; one whose row was lost is paged regardless.
-    if (audited && lastPaged.has(userId)) {
+    for (const [id, p] of lastPaged) if (now - p.at >= PAGE_COOLDOWN_MS) lastPaged.delete(id)
+    // The cooldown leaves a pull to its audit row only once the page it waits on went out; one whose row was lost is paged regardless.
+    const earlier = lastPaged.get(userId)
+    if (audited && earlier && (await earlier.sent)) {
       logger.info("Sexual image page held back by the 10-minute cooldown", { path })
       return
     }
-    // Taken before the send, so a second pull arriving during it waits out the window too; given back unless a page went.
-    lastPaged.set(userId, now)
+    // Taken before the send, so a pull arriving during it waits on this page, and pages itself if it did not go out.
+    let settle!: (sent: boolean) => void
+    lastPaged.set(userId, { at: now, sent: new Promise<boolean>((resolve) => (settle = resolve)) })
     let result: StaffNotice | undefined
     try {
       result = await pageStaff(
@@ -61,7 +65,7 @@ export async function holdSexualImage(check: ModerationCheck, path: ImagePath, o
           `More from this user in the next 10 minutes go to the audit log only.\n${dashboardUrl()}/dashboard/audit?action=moderation.sexual_image_hold`
       )
     } finally {
-      if (result !== "sent") lastPaged.delete(userId)
+      settle(result === "sent")
     }
     if (result !== "sent") logger.error("Sexual image hold: staff were not paged", { path, result })
   } catch (error) {
