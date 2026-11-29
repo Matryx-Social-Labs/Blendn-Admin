@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { ZodError } from "zod"
 import { resolveMediaFields } from "@/lib/media-response"
+import type { MutedBy } from "@/lib/moderation/types"
 
 export interface ApiResponse<T = unknown> {
   success: boolean
@@ -189,11 +190,14 @@ export function errorResponse(
   status: number = 400,
   errorCode?: string,
   /** The reason, in `reasonCode`, when `errorCode` must stay what it was. */
-  reasonCode?: string
+  reasonCode?: string,
+  /** A mute's `mutedBy` (`mutedRefusalResponse`); spread first, so it never overrides the four above. */
+  extra?: { mutedBy?: MutedBy }
 ): NextResponse<ApiResponse> {
   const code = errorCode ?? defaultErrorCode(status)
   return NextResponse.json(
     {
+      ...extra,
       success: false,
       error: message,
       ...(code && { errorCode: code }),

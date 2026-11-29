@@ -322,6 +322,24 @@ describe("every recipient gets their own copy (SCRUM-371)", () => {
     ])
   })
 
+  it("chat:memberMuted: who muted goes to the muted member alone, and only on a mute", async () => {
+    const muted = await listen("pr-muted-by", [`chat:${CHAT}`])
+    const witness = await listen("pr-muted-by-witness", [`chat:${CHAT}`])
+
+    emitChatMemberMuted(CHAT, "pr-muted-by", true, "Muted by admin", EVENT, "staff")
+    emitChatMemberMuted(CHAT, "pr-muted-by", false, "Muted by admin", EVENT, "staff")
+    await settle()
+
+    expect(muted["chat:memberMuted"]).toEqual([
+      { chatGroupId: CHAT, userId: "pr-muted-by", muted: true, reason: "Muted by admin", mutedBy: "staff" },
+      { chatGroupId: CHAT, userId: "pr-muted-by", muted: false, reason: "Muted by admin" },
+    ])
+    expect(witness["chat:memberMuted"]).toEqual([
+      { chatGroupId: CHAT, userId: handle("pr-muted-by"), muted: true, reason: "Muted by admin" },
+      { chatGroupId: CHAT, userId: handle("pr-muted-by"), muted: false, reason: "Muted by admin" },
+    ])
+  })
+
   it("an emitter told the event mints handles from it without looking the room up", async () => {
     const witness = await listen("pr-known-witness", [`chat:${CHAT}`])
 

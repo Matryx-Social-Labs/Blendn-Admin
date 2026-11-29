@@ -103,6 +103,12 @@ export const RoomMuteSchema = z
   })
   .openapi("RoomMute")
 
+/** Who muted the caller (`mutedByOf`, `lib/moderation/actions.ts`): one word, never an id. */
+export const MutedBySchema = z
+  .enum(["auto", "host", "staff"])
+  .describe("Who muted you, while `reason` is `muted` and only then: `auto` (the room's filter), `host` (a person running the event) or `staff` (Blend'n). Never an id. Absent when nobody can be named; treat an absent or unknown value as muted, by nobody named. Additive.")
+  .openapi("MutedBy")
+
 /** Whether the room takes writes from the caller, and why not (`mayWriteToRoom`, `lib/chat-window.ts`). */
 export const RoomWriteSchema = z
   .object({
@@ -111,6 +117,7 @@ export const RoomWriteSchema = z
       .enum(["archived", "locked", "window_closed", "not_open_yet", "hidden", "not_live", "muted", "banned", "left"])
       .nullable()
       .describe("Null when `allowed`."),
+    mutedBy: MutedBySchema.optional(),
     message: z
       .string()
       .nullable()
@@ -348,6 +355,7 @@ export const GroupMessagesResponseSchema = z
         allowed: z.boolean().describe("May you send here now."),
         reason: z.string().nullable().describe("Why not: `locked`, `archived`, `window_closed`, `not_open_yet`, `hidden`, `not_live`, `muted`, `banned`, `left` or `not_member`."),
         reasonCode: z.string().nullable().describe("Equal to `reason`, under the name every refusal carries."),
+        mutedBy: MutedBySchema.optional(),
         message: z.string().nullable().describe("A sentence for a closed room; null for a mute, ban or leave."),
       })
       .describe("Whether you may write, for every kind of room (the answer `POST` gives), so the composer needs no second door read. Additive."),
