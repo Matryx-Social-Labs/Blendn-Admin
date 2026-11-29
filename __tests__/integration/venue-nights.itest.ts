@@ -71,21 +71,21 @@ beforeAll(async () => {
   w.venues.push(v.id)
   venue = { ...venue, id: v.id, owner_org_id: w.venueOrg, claimed_at: claim }
 
-  // Another host's night yesterday: 9 came, 3 pairs met (6 of 9), 6 positive and 5 negative.
+  // Another host's night yesterday: 9 came, 3 pairs met (6 of 9), 12 positive and 10 negative (over the mood floor, D-066).
   hostNight = await makeEvent(host)
   w.events.push(hostNight)
   const yesterday = new Date(Date.now() - DAY)
   await db.events.update({ where: { id: hostNight }, data: { venue_id: v.id, organizer_org_id: w.hostOrg, start_time: yesterday, end_time: new Date(yesterday.getTime() + 3 * 3_600_000) } })
   await mutualWaves(hostNight, await guests(hostNight, 9, { live: false, at: yesterday }), 3)
-  await moods(hostNight, 6, 0, 5)
+  await moods(hostNight, 12, 0, 10)
 
-  // The venue's own day, live now: 12 in the room, 3 pairs met (6 of 12), 6 positive, 2 negative; 3 offers redeemed at the door.
+  // The venue's own day, live now: 12 in the room, 3 pairs met (6 of 12), 18 positive, 2 negative; 3 offers redeemed at the door.
   const day = await venueDayFor(v.id)
   if (!day) throw new Error("no venue day")
   today = day.id
   venueDays.push(today)
   await mutualWaves(today, await guests(today, 12, { live: true, at: new Date(Date.now() - 20 * 60_000) }), 3)
-  await moods(today, 6, 0, 2)
+  await moods(today, 18, 0, 2)
   const offer = await db.venue_offers.create({
     data: { venue_id: v.id, org_id: w.venueOrg, text: "itest offer", audience: "regulars", audience_size: 10, ends_at: new Date(Date.now() + 7 * DAY) },
   })
@@ -104,6 +104,8 @@ beforeAll(async () => {
   })
   frozen = old.id
   venueDays.push(frozen)
+  // 11 labelled messages: under the mood floor (D-066).
+  await moods(frozen, 6, 0, 5)
   await db.event_insight_tallies.create({
     data: { event_id: frozen, counts: { connections: { attendees: 20, connections: 2, connected: 4, reachedOut: 4 }, lobby: { offer: 0, seeking: 0, chat: 0, asks: 0, accepted: 0 }, tonight: { answered: 0, workIntent: { hire: 0, find_work: 0, build: 0, learn: 0 } } } },
   })
@@ -136,13 +138,13 @@ describe("Nights here, as the venue's owner reads it", () => {
       came: "10–19",
       met: "about half",
       offers: "under 5",
-      mood: { parts: [6, 0, "few"], word: "mostly positive" },
+      mood: { parts: [18, 0, "few"], word: "mostly positive" },
     })
   })
 
   it("says host's for how people met on another host's night, and still shows who came as a band", async () => {
     const rows = await venueNights(venue, wide(), ownerActor())
-    expect(rows.find((r) => r.id === hostNight)).toMatchObject({ venueDay: false, came: "5–9", met: "hosts", offers: null, mood: { parts: [6, 0, 5], word: "mixed" } })
+    expect(rows.find((r) => r.id === hostNight)).toMatchObject({ venueDay: false, came: "5–9", met: "hosts", offers: null, mood: { parts: [12, 0, 10], word: "mixed" } })
   })
 
   it("is the asker, not the night: the host reading its own night gets the range (control)", async () => {
@@ -154,6 +156,11 @@ describe("Nights here, as the venue's owner reads it", () => {
     const rows = await venueNights(venue, wide(), ownerActor())
     // Counted now it would be held: no check-ins are left. The tally says 4 of 20.
     expect(rows.find((r) => r.id === frozen)).toMatchObject({ came: "Under 5", met: "under a quarter" })
+  })
+
+  it("reads too few to read under the mood floor, never a bar or a word (D-066)", async () => {
+    const rows = await venueNights(venue, wide(), ownerActor())
+    expect(rows.find((r) => r.id === frozen)?.mood).toBe("too_few")
   })
 
   it("carries no exact count of people anywhere in a row", async () => {

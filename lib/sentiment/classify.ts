@@ -23,6 +23,11 @@ const MAX_ATTEMPTS = 2
 const RETRY_BACKOFF_MS = 2_000
 /** Big enough to amortise the call, small enough that one bad batch is cheap. */
 export const BATCH_SIZE = 20
+/**
+ * A room this small has its chatter read by the model (D-066): every line is most of its mood, and the word list read
+ * 9 of the pilot's 10 as neutral chatter. The shortcut stays for bigger rooms, where it saves the calls it exists for.
+ */
+export const SMALL_ROOM_MESSAGES = 50
 /** Calls in flight at once. */
 const MAX_IN_FLIGHT = 4
 /**
@@ -38,6 +43,8 @@ export interface MessageToClassify {
   text: string
   /** Messages of different rooms never share a call: one message's text must not reach another room's labels. */
   room?: string
+  /** The room's messages so far, from the caller; under `SMALL_ROOM_MESSAGES` its chatter goes to the model (D-066). */
+  roomMessages?: number
 }
 
 export interface ClassifiedMessage extends Classification {
@@ -207,8 +214,8 @@ async function classifyBatchWithLlm(
 /**
  * Classify a set of messages through the tiers.
  *
- * Tier 2 (lexicon, free) labels what it is sure about. Everything else is
- * batched to tier 3. At ~500 messages an hour with most being logistics
+ * Tier 2 (lexicon, free) labels what it is sure about, but for a small room's chatter (`SMALL_ROOM_MESSAGES`).
+ * Everything else is batched to tier 3. At ~500 messages an hour with most being logistics
  * chatter, this is single-digit API calls per hour for a busy event.
  *
  * **A client-sent label is never an input:** a patched client could suppress a
@@ -240,7 +247,9 @@ export async function classifyMessages(
 
   for (const message of messages) {
     const quick = classifyWithLexicon(message.text)
-    if (quick) settled.push({ id: message.id, ...quick })
+    // A small room's chatter is not settled on the word list: it joins the batch. A caller that gives no size keeps the shortcut.
+    const small = quick?.sentiment === "neutral" && (message.roomMessages ?? SMALL_ROOM_MESSAGES) < SMALL_ROOM_MESSAGES
+    if (quick && !small) settled.push({ id: message.id, ...quick })
     else escalate.push(message)
   }
 

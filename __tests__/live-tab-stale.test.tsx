@@ -42,6 +42,7 @@ const host = (alerts: LiveSnapshot["alerts"] = []): LiveSnapshot => ({
   activeChatters30m: 31,
   openFlags: 0,
   sentiment: { positive: 20, neutral: 10, negative: 1 },
+  moodRead: true,
   social: null,
   categories: [],
   topics: [],
@@ -66,6 +67,7 @@ const venue = (): VenueLiveSnapshot => ({
   activeChatters30m: "20-49",
   openFlags: 0,
   sentiment: { positive: "20-49", neutral: "10-19", negative: "quiet" },
+  moodRead: true,
   raised: [],
   alerts: [],
 } as unknown as VenueLiveSnapshot)

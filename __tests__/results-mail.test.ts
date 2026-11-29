@@ -48,7 +48,7 @@ let mailedAt: Date | null = null
 type Funnel = { held: true; floor: number } | { held: false; met: { count: number; pct: number } }
 
 function world(
-  o: { attendees?: number; raters?: [number, number, number, number, number]; feedback?: number; members?: { id: string; email: string }[]; funnel?: Funnel } = {}
+  o: { attendees?: number; raters?: [number, number, number, number, number]; feedback?: number; moodRead?: boolean; members?: { id: string; email: string }[]; funnel?: Funnel } = {}
 ) {
   mailedAt = null
   mockDb.events.findMany.mockImplementation(async () => (mailedAt ? [] : [EVENT]))
@@ -67,7 +67,7 @@ function world(
     spread.flatMap((n, i) => (n ? [{ event_id: EVENT.id, rating: i + 1, _count: { _all: n } }] : []))
   )
   // The host's view of the Overview's mood panel: its total is exact for a host at any size (moodSplit, "host").
-  mockDigest.mockResolvedValue({ total: o.feedback ?? 0 })
+  mockDigest.mockResolvedValue({ total: o.feedback ?? 0, moodRead: o.moodRead ?? true })
   // Held unless a test says otherwise, so the suites above read the mail as it was before the met line.
   mockInsights.mockResolvedValue({ attendees: o.attendees ?? 42, funnel: o.funnel ?? { held: true, floor: 8 } })
   mockDb.email_suppressions.findUnique.mockResolvedValue(null)
@@ -291,12 +291,17 @@ describe("what", () => {
   })
 
   it("the mood count is the Overview's own: the same builder, host view, no quotes, and its figure as is", async () => {
-    // A three-person night with three classified messages: the host's Mood panel prints "3 classified msgs" (exact for
-    // a host by the owner's ruling of 2026-11-13), so the mail may say 3; a panel that held it back would hold it here.
-    world({ attendees: 3, feedback: 3 })
+    // The host's Mood panel prints "24 classified msgs" (exact for a host by the owner's ruling of 2026-11-13), so the
+    // mail may say 24; a panel that held it back would hold it here.
+    world({ attendees: 30, feedback: 24 })
     await sendResultsMails(TEN_IST)
     expect(mockDigest).toHaveBeenCalledWith(expect.objectContaining({ id: EVENT.id, title: EVENT.title, timezone: EVENT.timezone }), "host", null)
-    expect(sent[0].text).toContain("The room’s mood, from 3 chat messages, is on the results page.")
+    expect(sent[0].text).toContain("The room’s mood, from 24 chat messages, is on the results page.")
+    // Under the floor (D-066) the panel reads no mood, so the mail points to none: three messages from three people.
+    world({ attendees: 3, feedback: 3, moodRead: false })
+    sent = []
+    await sendResultsMails(TEN_IST)
+    expect(sent[0].text).not.toContain("room’s mood")
     // A total the builder holds back (a venue's shape) is never printed.
     mockDigest.mockResolvedValue({ total: { atLeast: 20 } })
     world({ attendees: 3 })

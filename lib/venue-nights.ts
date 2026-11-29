@@ -1,5 +1,6 @@
 import { connectionCounts, MIN_ATTENDEES } from "@/lib/connection-metrics"
 import { distinctAttendeeCounts } from "@/lib/attendee-counts"
+import { moodReadable } from "@/lib/feedback-digest"
 import { db } from "@/lib/db"
 import {
   discloseGroup,
@@ -113,7 +114,8 @@ export interface VenueNightRow {
   came: string
   /** A range on the venue's own nights; `"hosts"` on another host's night. */
   met: MetRange | "held" | "hosts"
-  mood: VenueMood | null
+  /** `"too_few"` under the floor (`moodReadable`, D-066): no bar and no word. */
+  mood: VenueMood | "too_few" | null
   rating: string | null
   /** Venue days only: the venue's night is a venue day's date. Null elsewhere. */
   offers: string | null
@@ -169,17 +171,30 @@ export async function venueNights(venue: NightsVenue, range: { from: Date; to: D
 
   const [came, moods, ratingRows, met, offers] = await Promise.all([
     distinctAttendeeCounts(ids),
-    db.event_feedback.groupBy({ by: ["event_id", "sentiment"], where: { event_id: { in: ids } }, _count: { _all: true } }),
+    /*
+     * Each night's moods and how many wrote them (the floor's people half, D-066), counted as `tallyFeedback` counts:
+     * a row the purge has detached is one more person. Counts only, never an id.
+     */
+    db.$queryRaw<Array<{ event_id: string; positive: number; neutral: number; negative: number; people: number }>>`
+      SELECT f.event_id,
+             count(*) FILTER (WHERE f.sentiment = 'positive')::int AS positive,
+             count(*) FILTER (WHERE f.sentiment = 'neutral')::int AS neutral,
+             count(*) FILTER (WHERE f.sentiment = 'negative')::int AS negative,
+             (count(DISTINCT m.user_id) + count(*) FILTER (WHERE f.message_id IS NULL))::int AS people
+        FROM event_feedback f
+        LEFT JOIN chat_messages m ON m.id = f.message_id
+       WHERE f.event_id = ANY(${ids}::uuid[])
+       GROUP BY f.event_id`,
     publishedRatingGroups({ id: { in: ids } }),
     metByNight([...own]),
     venueDays.length && venue.owner_org_id ? redeemedByNight(venue.id, venue.owner_org_id) : new Map<string, number>(),
   ])
   const spreads = spreadsByEventId(ratingRows)
   const night = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: venue.timezone })
-  const moodOf = (id: string) => {
-    const c = { positive: 0, neutral: 0, negative: 0 }
-    for (const m of moods) if (m.event_id === id) c[m.sentiment] += m._count._all
-    return venueMood(c)
+  const moodOf = (id: string): VenueNightRow["mood"] => {
+    const m = moods.find((row) => row.event_id === id)
+    if (!m) return null
+    return moodReadable(m.positive + m.neutral + m.negative, m.people) ? venueMood(m) : "too_few"
   }
 
   return events.map((e) => {
