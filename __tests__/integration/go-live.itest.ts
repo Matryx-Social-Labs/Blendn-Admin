@@ -169,6 +169,13 @@ describe("POST /venues/:id/live", () => {
     await db.event_check_ins.updateMany({ where: { event_id: dayId, user_id: me.id }, data: { expires_at: new Date(Date.now() + 2 * 60_000) } })
     await routes.presence.POST(req(`/api/mobile/events/${dayId}/presence`, me.token, "POST", { ...INSIDE, accuracy: 10 }), eventParams(dayId))
     expect((await checkInOf(dayId, me.id)).expires_at!.getTime() - Date.now()).toBeGreaterThan(15 * 60_000)
+
+    // A heartbeat (no coordinates, SCRUM-1579) is no inside reading: it never carries the window on.
+    const ending = new Date(Date.now() + 2 * 60_000)
+    await db.event_check_ins.updateMany({ where: { event_id: dayId, user_id: me.id }, data: { expires_at: ending } })
+    const beat = await routes.presence.POST(req(`/api/mobile/events/${dayId}/presence`, me.token, "POST", { heartbeat: true }), eventParams(dayId))
+    expect(beat.status).toBe(200)
+    expect((await checkInOf(dayId, me.id)).expires_at).toEqual(ending)
   })
 
   it("refuses an unfenced venue as NO_CHECK_IN_AREA, and makes no day for the refusal (step 5)", async () => {
