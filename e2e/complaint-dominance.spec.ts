@@ -166,6 +166,7 @@ test.afterAll(async () => {
   await db.organisations.deleteMany({ where: { id: venueOrgId } })
   await db.organisation_members.deleteMany({ where: { org_id: orgId } })
   await db.organisations.deleteMany({ where: { id: orgId } })
+  await db.audit_logs.deleteMany({ where: { user_id: { in: users } } })
   await db.user.deleteMany({ where: { id: { in: users } } })
   await db.$disconnect()
 })
@@ -327,4 +328,48 @@ test("a venue: the categories are named with no count, and nothing gives the hel
   const counts = Object.fromEntries(rows.map((r) => [r.category, Number(r.count)]))
   console.log(`READBACK venue ${JSON.stringify({ event: rangeEventId, counts, shown, live: { raised: venue.raised, negative: venue.sentiment.negative } })}`)
   expect(counts).toEqual({ crowding: 7, entry_queue: 20 })
+})
+
+/**
+ * SCRUM-1494 driven (SCRUM-1441 item 3): moving quotes one at a time into a held category would count it (the moves
+ * it takes to flip "<5", or the band's step at five). As the organizer on the second night, a crowding quote's label
+ * is corrected to entry queue (held): the page says only "Could not correct the label", the row and every category's
+ * count are as they were, entry queue still reads "<5" beside the same band, and the attempt is audited. Last in the
+ * file: the venue test above reads the same night's counts.
+ */
+test("a quote moved into the held category is refused, says nothing more, and is audited", async ({ baseURL }) => {
+  const byCategory = async () => {
+    const rows = await db.$queryRaw<{ category: string; count: bigint }[]>`
+      SELECT category::text AS category, count(*) FROM event_feedback WHERE event_id = ${rangeEventId}::uuid GROUP BY 1 ORDER BY 1`
+    return Object.fromEntries(rows.map((r) => [r.category, Number(r.count)]))
+  }
+  const before = await byCategory()
+  console.log(`READBACK relabel-before ${JSON.stringify({ event: rangeEventId, counts: before })}`)
+
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 }, storageState: await sessionFor(baseURL!) })
+  const page = await ctx.newPage()
+  await page.goto(`/dashboard/events/${rangeEventId}/feedback`)
+  await expect(row(page, "entry queue")).toContainText("<5")
+  // Quotes come only from shown categories: here crowding's.
+  await page.getByRole("button", { name: /^negative · crowding/ }).filter({ visible: true }).first().click()
+  await page.getByRole("menuitem", { name: "entry queue" }).click()
+  await expect(page.getByText("Could not correct the label").first()).toBeVisible()
+  await expect(page.getByText("Label corrected")).toHaveCount(0)
+  await page.screenshot({ path: "test-results/screens/relabel-refused-1280.png", fullPage: true })
+
+  await page.reload()
+  await expect(row(page, "entry queue")).toContainText("<5")
+  await expect(row(page, "crowding")).toContainText("7")
+  const split = page.locator("p", { hasText: "negatives are the takeaway" }).filter({ visible: true }).first().locator("..")
+  await expect(split).toContainText("23–27 negative")
+  await expect(page.getByText("corrected", { exact: true })).toHaveCount(0)
+  await ctx.close()
+
+  const after = await byCategory()
+  const audit = await db.audit_logs.findMany({ where: { user_id: owner, action: { startsWith: "feedback." } }, select: { action: true, resource_id: true, details: true } })
+  const moved = audit[0] ? await db.event_feedback.findUnique({ where: { id: audit[0].resource_id! }, select: { sentiment: true, category: true, source: true } }) : null
+  console.log(`READBACK relabel-after ${JSON.stringify({ event: rangeEventId, counts: after, audit, row: moved })}`)
+  expect(after).toEqual(before)
+  expect(audit).toEqual([{ action: "feedback.label_correction_refused", resource_id: expect.any(String), details: { sentiment: "negative", category: "entry_queue" } }])
+  expect(moved).toEqual({ sentiment: "negative", category: "crowding", source: "lexicon" })
 })

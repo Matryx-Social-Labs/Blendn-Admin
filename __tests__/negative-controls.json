@@ -3461,6 +3461,18 @@
       "mutation": "(M2422) both intervals in days; (M2423) the guard alone in days; (M2424) the <> 90-day guard deleted; (M2425) the window re-derived as end + 2160 hours; (M2426) <> weakened to <; (M2427) date_trunc('milliseconds') dropped from the guard.",
       "observed": "M2422: fails on the 30-day row (an hour off across DST). M2423 and M2424: fail on the 90-day row (moved). M2425: fails on the moved-later row (end + 90, not + 41). M2426: fails on the span-130 row (not moved). M2427: fails on the microsecond row (moved; also the RED before the guard truncated). Each restored from a copy; 1 of 1 green.",
       "date": "2026-11-29"
+    },
+    "entry-alert-held.test.ts": {
+      "guards": "SCRUM-1494 (SCRUM-1441 item 2): the entry alert never gives a held entry_queue count away. Host: with the door at 3x its median and entry_queue held, the alert and its body are identical at every held count 1-12, carry no complaint count, and need entry_queue raised at all; one entry_queue and one safety message under the mood floor give safety then entry_backing_up and no mood alert. Venue: the alert, live (forVenue) and logged (alertsForVenue), comes only with entry_queue among the names it is given, and reads the same at every held count beside N 7 with two names.",
+      "mutation": "(N0) today's code, origin/dev 842f6e30: the alert on `entry_queue count >= 3`, alertsForVenue with no names; (M2431) the host's `entryRaised` put back to the exact count `>= 3`; (M2432) alertsForVenue's entry_queue check replaced by `void raised`.",
+      "observed": "N0: 4 of 5 failing (RED 61857546: no alert at held counts 1-2, venue alert sent with none named, venue alert differing across N 7). M2431: 4 of 5 failing. M2432: 1 of 5 failing (the venue case), and event-alert-history.test.tsx 1 of 14. Each restored from a copy in .context/08b; 5 of 5 green.",
+      "date": "2026-11-29"
+    },
+    "relabel-held-back.itest.ts": {
+      "guards": "SCRUM-1494 (SCRUM-1441 item 3, advisor pick A'), against Postgres through correctFeedbackLabel as an organiser: six praise rows moved one at a time into a held entry_queue are each refused with 'Could not correct the label', the rows unchanged, each audited as feedback.label_correction_refused, and the Feedback and Live tabs read exactly as before; a move from a shown category into it is refused; a move into a category nobody raised, or out of a shown one it would take under the floor (by category or by mood alone), is refused; a move between shown categories goes through, is audited as feedback.label_corrected and moves only the two shown counts; a recent row the Live tab would hold back is refused while an older one goes through.",
+      "mutation": "(N0) today's action, origin/dev 842f6e30 (every move written, audit fire-and-forget); (M2428) relabelKeepsHeld without the touched-category clause; (M2429) relabelKeepsHeld without the held-set comparison; (M2430) relabelKeepsHeldBack skips the Live tab's 30 minutes.",
+      "observed": "N0: 6 of 7 failing (RED 61857546: every refused move resolved; the allowed case had no audit row yet). M2428: 2 of 7 (into a held category: its people climb to the floor one move at a time). M2429: 2 of 7 (a second held category made by a move in or out). M2430: 1 of 7 (the Live tab case). Each restored from a copy in .context/08b; 7 of 7 green on a db:migrate database (blendn_t08b).",
+      "date": "2026-11-29"
     }
   },
   "grandfathered": [
