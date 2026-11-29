@@ -8,7 +8,7 @@ import { logger } from "./logger"
 import { discloseCategories, discloseNegatives, discloseTopics } from "./disclosure"
 import { occupancyFrom } from "./occupancy"
 import { headcount } from "./presence-sessions"
-import { tallyFeedback } from "./feedback-digest"
+import { LIVE_WINDOW_MS, tallyFeedback } from "./feedback-digest"
 import { pickOccurrence, resolveOccurrence, type OccurrenceSlot } from "./occurrences"
 
 import { deriveAlerts, type LiveFigures, type LiveSnapshot, type LiveSocial } from "./live-metrics"
@@ -146,7 +146,7 @@ export async function readLiveSnapshot(
   const { event, slots } = read
 
   const tenMinutesAgo = new Date(now.getTime() - 10 * MINUTE)
-  const thirtyMinutesAgo = new Date(now.getTime() - 30 * MINUTE)
+  const thirtyMinutesAgo = new Date(now.getTime() - LIVE_WINDOW_MS)
   const chatGroupId = event.chat_group?.id
 
   /*

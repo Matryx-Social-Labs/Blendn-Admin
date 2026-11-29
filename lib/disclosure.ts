@@ -374,8 +374,11 @@ export type CountRange = { min: number; max: number }
  * Zero held: exact, as before. Two or more: exact too, since only their sum can be worked out. A held category with no
  * negatives in it (an escalating one raised in another mood) leaves nothing to subtract, so exact too.
  *
- * ponytail: per figure as shown, not over time. A host reloading as a band moves learns the held count at that edge;
- * `liveCountBucket` accepted the same for live buckets (SCRUM-1494 owns the time and relabel paths).
+ * Per figure as shown, not over time, accepted (SCRUM-1494, advisor pick): somebody watching the band as messages land
+ * learns the held count at the step where it moves, and again where two held categories become one (exact to band).
+ * What they learn is the classifier's label on one message they have already read in the room, never who wrote what;
+ * `liveCountBucket` accepted the same for live buckets, and holding a figure still would only move the step. A host's
+ * own corrections cannot step it (`relabelKeepsHeld`).
  */
 export function discloseNegatives(
   negative: number,
@@ -388,6 +391,18 @@ export function discloseNegatives(
   if (h === 0) return negative
   const min = negative - h + MIN_CELL * Math.floor((h - 1) / MIN_CELL) + 1
   return { min, max: min + MIN_CELL - 1 }
+}
+
+/**
+ * Whether a host's label correction leaves the held-back complaint categories as the host reads them (SCRUM-1494):
+ * the same ones held before and after, and neither the category the row leaves nor the one it joins among them. What
+ * changes then is a shown count by one, which the host made, and the band beside one held category moves only with it.
+ * Anything else counts a held category with rows moved one at a time (the moves it takes to flip "<5" to a number, or
+ * the band's step at a multiple of five), or makes a second held one, beside which the negatives are exact again.
+ */
+export function relabelKeepsHeld(before: readonly DisclosedCategory[], after: readonly DisclosedCategory[], touched: readonly string[]): boolean {
+  const held = (list: readonly DisclosedCategory[]) => list.filter((c) => c.suppressed).map((c) => c.category).sort().join()
+  return held(before) === held(after) && !before.some((c) => c.suppressed && touched.includes(c.category))
 }
 
 /** A count as a share bar or an alert threshold reads it: a band at its middle, so nothing drawn is finer than the band. */

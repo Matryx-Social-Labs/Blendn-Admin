@@ -160,6 +160,21 @@ describe("Alert history, on the Overview of an event that is over", () => {
     expect(html).not.toContain("7 of 18")
   })
 
+  it("gives a venue the logged entry alert only with entry_queue among the night's names it is given (SCRUM-1494)", async () => {
+    mockSession.user.role = "venue_owner"
+    mockEvent = { status: "published", kind: "event", ...over, organizer_org_id: "org-b" }
+    issuesFor().mockResolvedValue([row({ id: "c", kind: "entry_backing_up", severity: "warning", title: "Entry backing up", body: "Check-in rate 24/10min" })])
+    const digest = jest.requireMock("@/lib/feedback-digest").buildFeedbackDigest as jest.Mock
+    digest.mockResolvedValue({ raised: ["entry_queue", "crowding"] })
+    expect(await overview()).toContain("Arrivals well above tonight’s usual pace, with entry-queue complaints in chat.")
+    // None named: the name would pin a held count, so the alert that names it goes too.
+    digest.mockResolvedValue({ raised: [] })
+    const html = await overview()
+    expect(html).not.toContain("entry-queue")
+    expect(html).not.toContain("24/10min")
+    expect(digest).toHaveBeenLastCalledWith(expect.objectContaining({ id: "e1" }), "venue", null)
+  })
+
   it("is never read for somebody who may not operate the event: the loader sends them away first", async () => {
     // Another organisation's night, at a venue this organiser does not own.
     const db = jest.requireMock("@/lib/db").db

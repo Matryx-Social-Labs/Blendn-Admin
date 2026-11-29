@@ -161,7 +161,8 @@ describe("alertsForVenue", () => {
   const sent = alertsForVenue([
     ...KINDS.map((kind) => ({ id: kind, kind, body: "7 of 12 at 23:40" })),
     { id: "new", kind: "something_new", body: "7 people" },
-  ])
+    // entry_queue named to the venue: without the name the entry alert is not sent either (entry-alert-held.test.ts).
+  ], ["entry_queue"])
 
   it("sends no alert that flips at an exact count the venue could work out, nor a kind it does not know", () => {
     expect(sent.map((a) => a.kind)).toEqual(["safety", "entry_backing_up", "over_capacity", "mood_sliding", "room_died"])
