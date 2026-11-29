@@ -168,9 +168,11 @@ describe("you cannot ask somebody who has not posted", () => {
   it("consults blocks in both directions", () => {
     /*
      * The half that gets missed is the reverse one: somebody you blocked must
-     * not be able to reach you either. `blockCounterparties` is both.
+     * not be able to reach you either. `hiddenInRooms` (lib/room-people.ts:
+     * `keptApartIn`, blocks both ways, plus closed pairs, the reported and
+     * friends, SCRUM-1476) is both.
      */
-    expect(codeOnly(read(...SEND))).toContain("blockCounterparties")
+    expect(codeOnly(read(...SEND))).toContain("hiddenInRooms(user.userId)).has(post.author_id)")
   })
 })
 
