@@ -691,7 +691,7 @@ export async function POST(
        */
       timing.raced(raced)
       const outcome = await verdictForBigRoom(roomEventId, message.id, raced, pendingText, timing.late)
-      timing.log()
+      timing.log(pendingText)
       if (outcome.kind === "refuse") return discardAndRefuse(message.id)
       if (outcome.kind === "removed") {
         // Deleted during the wait by somebody else: never emitted, answered as removed.
