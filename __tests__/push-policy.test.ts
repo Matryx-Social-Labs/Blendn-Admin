@@ -41,10 +41,11 @@ jest.mock("@/lib/db", () => ({
   },
 }))
 
-// keptApartIn: the room's kept-apart set (board rooms add closed pairs); blocks here.
+// keptApartIn / keptApartFrom: blocks, closed pairs and reports (SCRUM-1476); blocks here.
 jest.mock("@/lib/conversations", () => ({
   blockCounterparties: (...a: unknown[]) => blocks(...a),
   keptApartIn: (...a: unknown[]) => blocks(...a),
+  keptApartFrom: (...a: unknown[]) => blocks(...a),
 }))
 
 jest.mock("@/lib/socket-server", () => ({ emitChatMessage: jest.fn() }))

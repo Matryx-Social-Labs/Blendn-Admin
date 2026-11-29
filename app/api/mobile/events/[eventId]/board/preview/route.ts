@@ -4,7 +4,8 @@ import { serverErrorResponse, successResponse } from "@/lib/api-response"
 import { lobbyPhase } from "@/lib/board"
 import { chatClosesAt, doorsAt } from "@/lib/chat-window"
 import { db } from "@/lib/db"
-import { hiddenAuthorsFor, livePostsWhere, lobbyCounts, postSelect, shapePosts } from "@/lib/lobby"
+import { livePostsWhere, lobbyCounts, postSelect, shapePosts } from "@/lib/lobby"
+import { hiddenInRooms } from "@/lib/room-people"
 import { lobbyDoor } from "@/lib/lobby-route"
 import { logger } from "@/lib/logger"
 import { NEWEST_FIRST } from "@/lib/pagination"
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (door instanceof Response) return door
     const { userId, event, state, mayRead } = door
 
-    const base = livePostsWhere(event, await hiddenAuthorsFor(userId))
+    const base = livePostsWhere(event, [...(await hiddenInRooms(userId))])
     const [counts, rows] = await Promise.all([
       lobbyCounts(base, userId),
       mayRead ? db.board_posts.findMany({ where: base, orderBy: NEWEST_FIRST, take: PREVIEW_POSTS, select: postSelect(userId) }) : [],

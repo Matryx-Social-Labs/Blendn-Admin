@@ -15,7 +15,8 @@ import { isUuid } from "@/lib/api-input"
 import { closePostRooms } from "@/lib/room-close"
 import { lobbyPhase } from "@/lib/board"
 import { chatClosesAt } from "@/lib/chat-window"
-import { hiddenAuthorsFor, livePostsWhere, postSelect, shapePosts } from "@/lib/lobby"
+import { livePostsWhere, postSelect, shapePosts } from "@/lib/lobby"
+import { hiddenInRooms } from "@/lib/room-people"
 import { lobbyDoor } from "@/lib/lobby-route"
 
 interface RouteParams {
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { userId, event, state } = door
 
     const row = await db.board_posts.findFirst({
-      where: { AND: [livePostsWhere(event, await hiddenAuthorsFor(userId)), { id: postId }] },
+      where: { AND: [livePostsWhere(event, [...(await hiddenInRooms(userId))]), { id: postId }] },
       select: postSelect(userId),
     })
     if (!row) return notFoundResponse("That post is no longer in the Lobby")

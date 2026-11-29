@@ -894,7 +894,7 @@ registry.registerPath({
   path: "/api/mobile/events/{eventId}/chat",
   tags: ["Mobile Events"],
   summary: "Get event chat messages (must be checked in)",
-  description: "Returns paginated messages. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. A non-member is joined if entitled (checked in, or RSVP going or saved while the room is open: from doors to a day after the end); a `banned` member is refused 403 `USER_BANNED` instead of being served the room; a draft event answers 404. Somebody who left the room themselves is NOT rejoined: 403 `LEFT_ROOM` with `chatGroupId` in the body (rejoin with `DELETE /chat/groups/{chatGroupId}/leave`, or by checking in). `mute` is your own mute of the room's pushes. A day after the event ends the room is closed to everyone, members included: 403 `CHAT_CLOSED` with `reasonCode` `ROOM_CLOSED` (SCRUM-1026; it is kept server-side only, then purged)." + NOT_OPEN_YET_NOTE,
+  description: "Returns paginated messages. Moderation-hidden messages are included for the sender only, with `content: null` and `moderation_hidden: true` — render these as placeholders. A non-member is joined if entitled (checked in, or RSVP going or saved while the room is open: from doors to a day after the end); a `banned` member is refused 403 `USER_BANNED` instead of being served the room; a draft event answers 404. Somebody who left the room themselves is NOT rejoined: 403 `LEFT_ROOM` with `chatGroupId` in the body (rejoin with `DELETE /chat/groups/{chatGroupId}/leave`, or by checking in). `mute` is your own mute of the room's pushes. A day after the event ends the room is closed to everyone, members included: 403 `CHAT_CLOSED` with `reasonCode` `ROOM_CLOSED` (SCRUM-1026; it is kept server-side only, then purged). Lines from anybody in a block with you either way, anybody you closed a conversation with or reported are left out, and `pagination.totalCount` counts the lines you can read (SCRUM-1476)." + NOT_OPEN_YET_NOTE,
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -1002,7 +1002,7 @@ registry.registerPath({
     "waiting, declined, withdrawn or accepted — is a 409 \"You have already " +
     "asked — give them a moment\", the same sentence whatever became of it, so " +
     "the refusal never tells the asker they were declined. A post by somebody " +
-    "blocked either way is the same 404 as a post that is gone. A `chat` post " +
+    "blocked either way, somebody you reported or a friend is the same 404 as a post that is gone (a closed pair's ask is taken and silenced). A `chat` post " +
     "takes no requests (422); an offer at `spacesLeft: 0` is 409 \"That offer " +
     "is full\". Closed once the doors open (403). A `message` " +
     "gets the post's moderation checks; a hit is a 422 and nothing is sent.",

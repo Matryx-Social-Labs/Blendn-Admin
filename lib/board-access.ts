@@ -12,7 +12,7 @@ import {
 import { CHAT_WINDOW_HOURS } from "./chat-window"
 import { realEventsWhere, venueDaysWhere } from "./event-kind"
 import { BOARD } from "./constants"
-import { blockCounterparties } from "./conversations"
+import { keptApartIn } from "./conversations"
 import { db } from "./db"
 import { tellAuthorPostTakenDown } from "./board-takedown"
 import { closePostRooms } from "./room-close"
@@ -126,7 +126,8 @@ export function isLiveRequest(
  * five outstanding who could suddenly ask a sixth has been told one of the five
  * said no.
  *
- * And a block reads as a withdrawn post. Somebody blocked either way vanishes
+ * And a block reads as a withdrawn post. Somebody blocked either way (or a
+ * closed pair, or somebody the asker reported: `keptApartIn`) vanishes
  * from the asker's board, and their post with it; an ask on it that stayed
  * live, with the post's words, while the post itself was gone, would tell the
  * asker the difference between "they took it down" and "they shut me out". So
@@ -228,7 +229,7 @@ export async function boardWriteDenial(
       select: { name: true, age: true, date_of_birth: true, intent_default: true },
     }),
     db.user_interests.count({ where: { user_id: userId } }),
-    blockCounterparties(userId).then((blocked) =>
+    keptApartIn(userId).then((blocked) =>
       // The asks the asker's own list shows (`REACHABLE` on the author): one they cannot see cannot hold a place in the cap.
       db.board_requests.count({ where: { from_user_id: userId, to: REACHABLE, ...outstandingAsk(new Date(), blocked) } })
     ),
