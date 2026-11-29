@@ -11,7 +11,7 @@ process.env.MOBILE_JWT_SECRET = "test-secret-at-least-32-characters-long!!"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
 const mockInvite = jest.fn()
-jest.mock("@/lib/db", () => ({ db: { friend_invites: { findUnique: (...a: unknown[]) => mockInvite(...a) } } }))
+jest.mock("@/lib/db", () => ({ db: { friend_invites: { findFirst: (...a: unknown[]) => mockInvite(...a) } } }))
 
 const mockAuth = jest.fn()
 jest.mock("@/lib/mobile-auth", () => ({ getAuthenticatedUser: (...a: unknown[]) => mockAuth(...a) }))
@@ -26,6 +26,7 @@ jest.mock("@/lib/tigris", () => ({ getAccessibleMediaUrl: (u: string) => `https:
 import { NextRequest } from "next/server"
 import { GET } from "@/app/api/mobile/friends/invite/[token]/preview/route"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
+import { REACHABLE } from "@/lib/room-people"
 
 const TOKEN = "abcdefghijklmnopqrstuv" // 22 chars, base64url
 
@@ -35,8 +36,6 @@ const owner = (over: Record<string, unknown> = {}) => ({
     name: "Priya Raman",
     image: null,
     profile: { name: "Priya Raman", photos: ["photos/priya.jpg", "photos/second.jpg"] },
-    deletedAt: null,
-    suspended_at: null,
     ...over,
   },
 })
@@ -84,9 +83,8 @@ it("answers a null photo rather than inventing one", async () => {
 
 it.each([
   ["a malformed token", () => undefined, "short"],
-  ["an unknown or reset token", () => mockInvite.mockResolvedValue(null), TOKEN],
-  ["a deleted owner", () => mockInvite.mockResolvedValue(owner({ deletedAt: new Date() })), TOKEN],
-  ["a suspended owner", () => mockInvite.mockResolvedValue(owner({ suspended_at: new Date() })), TOKEN],
+  // A deleted, suspended or locked owner is no row: the lookup asks for one who can be reached (below).
+  ["an unknown or reset token, or an owner who cannot be reached", () => mockInvite.mockResolvedValue(null), TOKEN],
 ])("answers the signed-in route’s one 404 for %s", async (_l, arrange, token) => {
   arrange()
   const res = await call(token)
@@ -122,4 +120,9 @@ it("is rate-limited per IP, across tokens", async () => {
   expect(over.json.errorCode).toBe("RATE_LIMITED")
   // Another address has its own allowance.
   expect((await call(TOKEN, "198.51.100.2")).status).toBe(200)
+})
+
+it("asks only for an owner who can be reached: not deleted, suspended or locked (REACHABLE)", async () => {
+  await call()
+  expect(mockInvite).toHaveBeenCalledWith(expect.objectContaining({ where: { token: TOKEN, user: REACHABLE } }))
 })

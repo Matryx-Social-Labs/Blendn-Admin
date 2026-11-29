@@ -268,7 +268,8 @@ A phone signed out everywhere is refused with the same message and no code. A so
 already open when its account is deleted, suspended or stamped is closed by the
 server: at once when a route in the server made the change, and at the server's next
 read of its blocked-accounts set when another process did
-(`scripts/under-18-accounts.ts`).
+(`scripts/under-18-accounts.ts`). The server re-reads that set every 30 seconds
+whether or not a request arrives.
 
 **Update required.** The app sends `X-App-Version` (native only). When
 `MOBILE_MIN_APP_VERSION` is set and the header is a plain dotted version
@@ -2823,7 +2824,7 @@ does not offer Delist.
 | POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
 | GET | `/conversations/:id` | Get conversation |
 | GET | `/conversations/:id/messages` | Get messages |
-| POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below |
+| POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
 | DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
 #### Opening a thread, delivery, replies and retries (SCRUM-406, 408, 409, 410)
@@ -3203,7 +3204,7 @@ un-reveal anything already seen — nothing can.
 |--------|----------|-------------|
 | GET | `/message-requests` | List pending requests |
 | POST | `/message-requests` | Send a message request |
-| POST | `/message-requests/:id/respond` | Accept / decline / block |
+| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has |
 
 **Only an accept tells the sender** (SCRUM-621): a push and a bell row, "Message
 request accepted" / "Your message request was accepted", naming nobody (launch
@@ -4416,6 +4417,22 @@ Five consequences worth knowing about:
   match or invite link), opening a friend's DM, a wave, a like, a crew invite,
   a crew's like of a person and asking a Lobby post's author each answer such
   an account exactly as they answer an id nobody has, and write nothing.
+- **Such an account is listed and answered as a deleted one is** (`REACHABLE`).
+  It is in no list that shows a person: `GET /friends` (and its `count`),
+  `GET /friends/requests` both ways, `GET /message-requests` (and its
+  `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
+  request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
+  and `GET /board/requests`, a crew's members and the invites it sends (whose
+  accept is the 404 of a crew that does not exist), the waves waiting in a room,
+  the add-friend offer on a match and the people to rate after one. The counts
+  follow the lists: the app icon's badge (unread threads, message requests,
+  Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
+  /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
+  their own 404. A send into a conversation that already exists with it is
+  `404` "Conversation not found", as for a closed conversation, and writes
+  nothing; reading the thread's history is unchanged. Declining its message
+  request or Lobby ask answers as accepting does, `404`, as for an id nobody
+  has; `block` and the asker's own `withdraw` are unchanged.
 - **Check-in filters rather than refuses.** A profile written before this rule
   can still carry `dating`; copying it onto a check-in row drops it silently,
   because nobody should be kept out of a room over a stale profile field.

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 
 import { db } from "./db"
+import { reachableSql } from "./room-people"
 import { NOT_IN_THE_BELL } from "./push-notifications"
 
 /**
@@ -57,11 +58,12 @@ export async function inboxCountsFor(userIds: readonly string[], now: Date = new
     db.$queryRaw<Row[]>(Prisma.sql`
       SELECT c.uid AS user_id, COUNT(*)::int AS n
       FROM (
-        SELECT id, user1_id AS uid FROM private_conversations WHERE closed_at IS NULL AND user1_id = ANY(${ids}::text[])
+        SELECT id, user1_id AS uid, user2_id AS other FROM private_conversations WHERE closed_at IS NULL AND user1_id = ANY(${ids}::text[])
         UNION ALL
-        SELECT id, user2_id AS uid FROM private_conversations WHERE closed_at IS NULL AND user2_id = ANY(${ids}::text[])
+        SELECT id, user2_id AS uid, user1_id AS other FROM private_conversations WHERE closed_at IS NULL AND user2_id = ANY(${ids}::text[])
       ) c
-      WHERE EXISTS (
+      -- With somebody who can be reached, as GET /conversations lists them (reachableSql).
+      WHERE ${reachableSql("c.other")} AND EXISTS (
         SELECT 1 FROM private_messages m
         WHERE m.conversation_id = c.id AND m.is_read = false AND m.sender_id <> c.uid
           AND (m.moderation_status IS NULL OR m.moderation_status <> 'hidden')
@@ -72,7 +74,7 @@ export async function inboxCountsFor(userIds: readonly string[], now: Date = new
     db.$queryRaw<Row[]>(Prisma.sql`
       SELECT recipient_id AS user_id, COUNT(*)::int AS n
       FROM message_requests
-      WHERE recipient_id = ANY(${ids}::text[]) AND status = 'pending'
+      WHERE recipient_id = ANY(${ids}::text[]) AND status = 'pending' AND ${reachableSql("message_requests.sender_id")}
       GROUP BY recipient_id
     `),
     // `liveRequest` + `VISIBLE_TO_AUTHOR` + the block either way, written out; `@@index([to_user_id, status, created_at])`.
@@ -83,7 +85,7 @@ export async function inboxCountsFor(userIds: readonly string[], now: Date = new
       JOIN events e ON e.id = r.event_id
       JOIN board_posts p ON p.id = r.post_id
       WHERE r.to_user_id = ANY(${ids}::text[]) AND r.status = 'pending' AND r.silenced_at IS NULL
-        AND e.end_time > ${now} AND p.deleted_at IS NULL
+        AND e.end_time > ${now} AND p.deleted_at IS NULL AND ${reachableSql("r.from_user_id")}
         AND NOT EXISTS (
           SELECT 1 FROM blocked_users b
           WHERE (b.blocker_id = r.to_user_id AND b.blocked_id = r.from_user_id)
