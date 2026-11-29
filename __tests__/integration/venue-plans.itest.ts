@@ -1056,7 +1056,7 @@ describe("SCRUM-1448: a venue where Venue Pro is not sold", () => {
   const rowOf = (id: string) =>
     db.$queryRaw<{ updated_at: Date; city: string | null; entitlements: bigint; checkouts: bigint }[]>`
       SELECT v.updated_at, v.city,
-             (SELECT count(*) FROM entitlements e WHERE e.subject_kind = 'venue' AND e.subject_id = v.id) AS entitlements,
+             (SELECT count(*) FROM entitlements e WHERE e.subject_kind = 'venue' AND e.subject_id = v.id::text) AS entitlements,
              (SELECT count(*) FROM billing_checkouts c WHERE c.venue_id = v.id) AS checkouts
         FROM venues v WHERE v.id = ${id}::uuid`
 

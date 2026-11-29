@@ -138,7 +138,7 @@ test.afterAll(async () => {
 async function readBack(when: string) {
   const rows = await db.$queryRaw<{ id: string; city: string | null; updated_at: Date; entitlements: bigint; checkouts: bigint }[]>`
     SELECT v.id::text, v.city, v.updated_at,
-           (SELECT count(*) FROM entitlements e WHERE e.subject_kind = 'venue' AND e.subject_id = v.id) AS entitlements,
+           (SELECT count(*) FROM entitlements e WHERE e.subject_kind = 'venue' AND e.subject_id = v.id::text) AS entitlements,
            (SELECT count(*) FROM billing_checkouts c WHERE c.venue_id = v.id) AS checkouts
       FROM venues v WHERE v.id = ANY(${venues}::uuid[]) ORDER BY v.name`
   const out = rows.map((r) => ({ ...r, entitlements: Number(r.entitlements), checkouts: Number(r.checkouts) }))
