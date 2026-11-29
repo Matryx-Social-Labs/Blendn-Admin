@@ -172,8 +172,8 @@ test("a small night reads too few, a night of 30 from 6 reads a mood, and the sw
 
     await page.goto(`/dashboard/events/${small.event}/feedback`)
     const tooFew = moodPanel(page, "Too few messages to read the mood")
-    await expect(tooFew).toContainText("Too few messages to read the mood")
-    await expect(tooFew).not.toContainText("the mood yet")
+    // Ended an hour ago: the feedback window is still open, so "yet".
+    await expect(tooFew).toContainText("Too few messages to read the mood yet")
     await expect(tooFew).toContainText("10 messages from 10 people. A mood needs 20 messages from 5 people.")
     await expect(tooFew).not.toContainText(/positive|neutral|negative/)
     expect(await tooFew.locator(".bg-success, .bg-destructive, .bg-border-strong").count(), `a bar at ${width}`).toBe(0)

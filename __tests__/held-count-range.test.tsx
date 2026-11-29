@@ -139,7 +139,7 @@ describe("after the 180-day purge (a frozen tally)", () => {
       event_feedback: { findMany: jest.fn().mockResolvedValue(rowsRead) },
       chat_group_members: { count: jest.fn().mockResolvedValue(ROOM) },
       event_feedback_tallies: { findUnique: jest.fn().mockResolvedValue(frozen) },
-      chat_polls: { findMany: jest.fn().mockResolvedValue([]) },
+      chat_poll_votes: { count: jest.fn().mockResolvedValue(0) },
     })
     const d = await buildFeedbackDigest({ id: "evt", title: "night", end_time: new Date("2026-05-01T22:00:00Z"), timezone: "UTC" }, "host", null)
     return { counts: d.counts, total: d.total, categories: d.categories }

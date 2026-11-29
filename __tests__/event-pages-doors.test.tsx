@@ -47,7 +47,7 @@ jest.mock("@/lib/db", () => ({
     },
   },
 }))
-jest.mock("@/lib/feedback-digest", () => ({ buildFeedbackDigest: jest.fn() }))
+jest.mock("@/lib/feedback-digest", () => ({ ...jest.requireActual("@/lib/feedback-digest"), buildFeedbackDigest: jest.fn() }))
 // The page imports these at module level; none of these doors reaches them.
 jest.mock("@/lib/attendee-roster", () => ({ eventAttendees: jest.fn() }))
 jest.mock("@/lib/event-issues", () => ({ issuesFor: jest.fn() }))
@@ -253,6 +253,40 @@ describe("the Feedback tab's page", () => {
     expect(html).toContain("What they were about is listed; read them where they were said, in the Room chat you moderate.")
   })
 
+  it("under the mood floor, a venue reads too few: no split, no bar, and nothing it did not see before (D-066)", async () => {
+    mockSession.user.role = "venue_owner"
+    mockEvent = { status: "published", kind: "event", ...over, organizer_org_id: "org-b" }
+    jest.requireMock("@/lib/feedback-digest").buildFeedbackDigest.mockResolvedValue({
+      ...emptyDigest(),
+      view: "venue",
+      counts: { positive: "few", neutral: 8, negative: 0 },
+      total: { atLeast: 9 },
+      moodRead: false,
+    })
+    jest.requireMock("@/lib/event-insights").eventInsights.mockClear()
+    const html = renderToStaticMarkup(await feedback())
+    expect(html).toContain("Too few messages to read the mood<")
+    expect(html).toContain("9+ messages. A mood needs 20 messages from 5 people.")
+    expect(html).not.toMatch(/bg-success|bg-destructive|<\/b> positive|<\/b> neutral|People writing|Mutual waves|Poll votes/)
+    expect(jest.requireMock("@/lib/event-insights").eventInsights).not.toHaveBeenCalled()
+  })
+
+  it("under the mood floor, a host reads too few beside people writing, mutual waves as the funnel holds them, and poll votes (D-066)", async () => {
+    mockEvent = { status: "published", kind: "event", ...over, organizer_org_id: "org-a" }
+    jest.requireMock("@/lib/event-insights").eventInsights.mockResolvedValue({ funnel: { held: true, floor: 8 } })
+    jest.requireMock("@/lib/feedback-digest").buildFeedbackDigest.mockResolvedValue({
+      ...emptyDigest(),
+      counts: { positive: 0, neutral: 10, negative: 0 },
+      total: 10,
+      moodRead: false,
+      activity: { writers: "few", pollVotes: 6 },
+    })
+    const html = renderToStaticMarkup(await feedback())
+    expect(html).toContain("10 messages from fewer than 5 people. A mood needs 20 messages from 5 people.")
+    expect(html).not.toMatch(/bg-success|<\/b> neutral/)
+    expect(html).toMatch(/People writing[\s\S]*a few[\s\S]*Mutual waves[\s\S]*held back[\s\S]*Poll votes[\s\S]*>6</)
+  })
+
   it("names none and points to the Room chat when the venue's list is withheld (SCRUM-1500)", async () => {
     mockSession.user.role = "venue_owner"
     mockEvent = { status: "published", kind: "event", ...over, organizer_org_id: "org-b" }
@@ -328,6 +362,9 @@ function emptyDigest() {
     windowOpen: false,
     counts: { positive: 0, neutral: 0, negative: 0 },
     total: 0,
+    // Over the mood floor unless a case says otherwise: these cases are the split's rendering (D-066 has its own).
+    moodRead: true,
+    activity: null,
     categories: [],
     raised: [],
     ratings: [0, 0, 0, 0, 0],
