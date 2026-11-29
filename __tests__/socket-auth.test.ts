@@ -55,7 +55,7 @@ describe("chatJoinDenial", () => {
     // An RSVP wrote the row; nobody runs the event for this attendee.
     mockDb.chat_group_members.findUnique.mockResolvedValue({ status: "active", chat_group: { kind: "event", event: { id: EVENT_ID, kind: "event", _count: { check_ins: 0 }, status: "published", deleted_at: null, end_time: new Date(Date.now() + 86_400_000) } } })
     mockDb.events.findUnique.mockResolvedValue({ kind: "event", organizer_org_id: "org-1", start_time: new Date(), venue: null })
-    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toBe("check_in_required")
+    await expect(chatJoinDenial(USER, CHAT_ID)).resolves.toMatchObject({ denial: "check_in_required", hasRow: true })
   })
 
   it("lets in somebody who runs the event with no check-in", async () => {

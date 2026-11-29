@@ -9,6 +9,7 @@ import {
   roomReadDenial,
 } from "@/lib/chat-window"
 import { admittedTo } from "@/lib/room-kind"
+import { checkInDoorFor } from "@/lib/event-door"
 import { db } from "@/lib/db"
 import { discloseBreakdown, suppressedLabel, type Disclosed } from "@/lib/disclosure"
 
@@ -132,7 +133,11 @@ export async function getPollResults(
   const admitted = membership ? await admittedTo(reader.userId, { kind: "event", event: room.event }) : false
   const denial = roomReadDenial(membership && { ...membership, admitted }, room.event)
   if (denial === "hidden") throw new Refusal("Poll not found")
-  if (denial === "not_member") throw new Refusal("You are not in this chatroom")
+  if (denial === "not_member") {
+    // No row, and the event page opens for them: told to check in (SCRUM-1560); the route names the event.
+    if (!membership && (await checkInDoorFor(reader.userId, { kind: "event", event: room.event }))) throw new Refusal(CHECK_IN_REQUIRED_MESSAGE)
+    throw new Refusal("You are not in this chatroom")
+  }
   if (denial === "banned") throw new Refusal(bannedRefusal(membership))
   if (denial === "not_live") throw new Refusal(NOT_LIVE_MESSAGE)
   if (denial === "check_in_required") throw new Refusal(CHECK_IN_REQUIRED_MESSAGE)
@@ -259,14 +264,12 @@ export async function castVote(
    * only because the pseudonym lives on it.
    */
   const member = await db.chat_group_members.findFirst({
-    where: {
-      chat_group_id: poll.message.chat_group_id,
-      user_id: userId,
-      status: { in: ["active", "muted"] },
-    },
-    select: { id: true, last_allowed_at: true },
+    where: { chat_group_id: poll.message.chat_group_id, user_id: userId },
+    select: { status: true, last_allowed_at: true },
   })
-  if (!member) throw new Refusal("You are not in this chatroom")
+  // No row, and the event page opens for them: told to check in (SCRUM-1560); any other row keeps its answer.
+  if (!member && (await checkInDoorFor(userId, { kind: "event", event: roomEvent }))) throw new Refusal(CHECK_IN_REQUIRED_MESSAGE)
+  if (!member || (member.status !== "active" && member.status !== "muted")) throw new Refusal("You are not in this chatroom")
   if (!liveInVenueDay(roomEvent, member)) throw new Refusal(NOT_LIVE_MESSAGE)
   // A member row an RSVP wrote, with no check-in behind it, does not vote (D-064).
   if (!(await admittedTo(userId, { kind: "event", event: roomEvent }))) throw new Refusal(CHECK_IN_REQUIRED_MESSAGE)

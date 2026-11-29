@@ -192,7 +192,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
     // A member row an RSVP wrote before D-064, with no check-in behind it.
-    if (readDenial === "check_in_required") return checkInRequiredResponse()
+    if (readDenial === "check_in_required") return checkInRequiredResponse(eventId)
     /*
      * A venue day's room has one door, Go Live, which writes the membership
      * and its window; there is no auto-join below for it (F7). Not live — never
@@ -247,7 +247,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
        * A check-in needs no calendar argument: it is proof you were there. A
        * host who has not checked in waits for the doors like the room does.
        */
-      if (!admitted) return checkInRequiredResponse()
+      if (!admitted) return checkInRequiredResponse(eventId)
       const window = chatWindowState(roomEvent, chatGroup)
       if (roomEvent._count.check_ins === 0 && !window.open) {
         if (window.reason === "not_open_yet") return notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null)
@@ -595,7 +595,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       // Not open yet is the one closed state with a way forward: somebody admitted learns when (see
       // notOpenYetResponse), anybody else how to get in.
       if (window.reason === "not_open_yet") {
-        return admitted ? notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null) : checkInRequiredResponse()
+        return admitted ? notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null) : checkInRequiredResponse(eventId)
       }
       // A hidden event is the suspended organisation's, to the people with a stake in it: the same reasonCode the event's page gives.
       const { reason } = window.reason === "hidden" ? await suspensionReasonFor(authUser.userId, eventId) : {}
@@ -633,7 +633,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return errorResponse(NOT_LIVE_MESSAGE, 403, ErrorCode.NOT_LIVE)
     }
     if (!membership) {
-      if (!admitted) return checkInRequiredResponse()
+      if (!admitted) return checkInRequiredResponse(eventId)
 
       await claimAnonymousName(
         chatGroup.id,
@@ -688,7 +688,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (membershipFresh) {
       const denial = mayWriteToRoom({ ...membershipFresh, admitted }, roomEvent, chatGroup)
       if (denial) {
-        if (denial.reason === "check_in_required") return checkInRequiredResponse()
+        if (denial.reason === "check_in_required") return checkInRequiredResponse(eventId)
         if (denial.reason === "banned") {
           return errorResponse(bannedRefusal(membershipFresh), 403, ErrorCode.USER_BANNED, denial.reason)
         }

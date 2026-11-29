@@ -19,6 +19,7 @@ import { ownerAdmits, roomOwnerDenial, roomScope, withOwnerDoor } from "./room-k
 import { readableUrl } from "./tigris"
 import { mayEmitTyping } from "./typing-gate"
 import { isUuid } from "./api-input"
+import { checkInDoorOf } from "./event-door"
 import { createEventBudget } from "./socket-budget"
 import { namesInRoom, recognisedInRoomBy } from "./identity"
 import { forVenue, OPS_INTERVAL_MS, type LiveSnapshot, type VenueLiveSnapshot } from "./live-metrics"
@@ -285,7 +286,7 @@ export interface ServerToClientEvents {
 
   // System events
   // `reasonCode` beside `FORBIDDEN` when the refusal has a remedy: CHECK_IN_REQUIRED on `join:chat` (D-064).
-  error: (data: { message: string; code?: string; reasonCode?: string }) => void
+  error: (data: { message: string; code?: string; reasonCode?: string; eventId?: string }) => void
   connected: (data: { userId: string }) => void
 
   /**
@@ -505,6 +506,9 @@ function joinCheckFailed(socket: AuthenticatedSocket, room: string, error: unkno
   socket.emit("error", { message: JOIN_RETRY_MESSAGE, code: "SERVER_ERROR" })
 }
 
+/** A join refused with a remedy: the words, the reason beside `FORBIDDEN`, and the event to open (`CHECK_IN_REQUIRED`). */
+type JoinRefusal = { message: string; reasonCode: string; eventId: string }
+
 /**
  * Join `room` only if `check` authorizes it, otherwise tell the client.
  *
@@ -517,7 +521,7 @@ export async function guardJoin(
   room: string,
   denyMessage: string,
   // A refusal with its own words: the reason rides beside `FORBIDDEN`, as on the REST twin.
-  check: () => Promise<boolean | { message: string; reasonCode: string }>
+  check: () => Promise<boolean | JoinRefusal>
 ): Promise<void> {
   // The room name ends in the id the check looks up. A uuid or nothing: an
   // object posted where a string belongs would widen the lookup's filter and the
@@ -526,7 +530,7 @@ export async function guardJoin(
     socket.emit("error", { message: denyMessage, code: "FORBIDDEN" })
     return
   }
-  let allowed: boolean | { message: string; reasonCode: string }
+  let allowed: boolean | JoinRefusal
   try {
     allowed = await check()
   } catch (error) {
@@ -535,7 +539,7 @@ export async function guardJoin(
     return
   }
   if (allowed !== true) {
-    socket.emit("error", allowed ? { message: allowed.message, code: "FORBIDDEN", reasonCode: allowed.reasonCode } : { message: denyMessage, code: "FORBIDDEN" })
+    socket.emit("error", allowed ? { ...allowed, code: "FORBIDDEN" } : { message: denyMessage, code: "FORBIDDEN" })
     return
   }
   socket.join(room)
@@ -1228,10 +1232,19 @@ export function initSocketServer(httpServer: HttpServer): Server {
         `chat:${chatGroupId}`,
         "Not authorized to join this chat",
         async () => {
-          // A member row an RSVP wrote, with no check-in behind it: told how to get in (D-064).
-          const denial = await chatJoinDenial(authSocket.data.userId, chatGroupId)
-          if (denial === "check_in_required") return { message: CHECK_IN_REQUIRED_MESSAGE, reasonCode: CHECK_IN_REQUIRED }
-          return denial === null
+          const refusal = await chatJoinDenial(authSocket.data.userId, chatGroupId)
+          if (refusal === null) return true
+          /*
+           * Told how to get in, with the event, as the REST doors say it: a member row an RSVP wrote with no check-in
+           * behind it (D-064), or no row at all from somebody the event page opens for (SCRUM-1560). Refusal path only.
+           */
+          const eventId =
+            refusal.denial === "check_in_required"
+              ? refusal.eventId
+              : !refusal.hasRow
+                ? await checkInDoorOf(authSocket.data.userId, chatGroupId)
+                : null
+          return eventId ? { message: CHECK_IN_REQUIRED_MESSAGE, reasonCode: CHECK_IN_REQUIRED, eventId } : false
         }
       )
     })
