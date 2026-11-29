@@ -222,8 +222,8 @@ it("counts a plain insult with a listed swear word added, in English and in Hind
 it("counts a listed-swear-word line the model also scores as a threat", async () => {
   const r = await liveRoom()
   await sendLines(r, sendToEvent, {
-    swearLines: ["bhenchod I will kill you", "I'll smash your head in, you cunt"],
-    modelLines: ["say that again and I'll break your face"],
+    // The third is a threat phrase too (`THREAT_PHRASES`): hidden by the keyword list, and the model's hide on it counts.
+    swearLines: ["bhenchod I will kill you", "I'll smash your head in, you cunt", "say that again and I'll break your face"],
   })
   expect(await muted(r)).toMatchObject({ status: "muted", muted_by: null })
 })

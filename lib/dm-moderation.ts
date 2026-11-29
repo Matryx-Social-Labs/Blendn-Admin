@@ -77,7 +77,8 @@ export async function screenDirectMessage(input: {
     }
   }
 
-  const keyword = checkKeywords(text)
+  // Without the threat phrases: a threat in a DM is delivered as any line, and the person it was sent to can report it (a `threat` report pages).
+  const keyword = checkKeywords(text, { threats: false })
   if (keyword?.action === "hide") return { verdict: "hide", status: "hidden" }
 
   /*
