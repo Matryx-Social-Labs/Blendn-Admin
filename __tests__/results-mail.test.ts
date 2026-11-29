@@ -434,14 +434,17 @@ describe("met someone (SCRUM-1526)", () => {
       lobby: { posts: 333 },
     })
     const mail = await mailed()
-    for (const part of [mail.text, mail.html]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
+    // The HTML as read: its stylesheet and attributes carry pixel sizes and hex colours, not figures.
+    const visible = mail.html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, " ")
+    expect(visible).toContain("Met someone: 12 · 29%.")
+    for (const part of [mail.text, visible]) expect(part).not.toMatch(/777|555|333|\b20\b|48%/)
   })
 
   it("an insights read that throws gives the night back, and nothing is sent", async () => {
     mockInsights.mockRejectedValue(new Error("pool timeout"))
     expect(await sendResultsMails(TEN_IST)).toBe(0)
     expect(sent).toHaveLength(0)
-    expect(mailedAt).toBeNull()
+    expect(mockDb.events.updateMany).toHaveBeenLastCalledWith({ where: { id: EVENT.id, results_mailed_at: TEN_IST }, data: { results_mailed_at: null } })
   })
 
   it("the zero check-in mail is unchanged: no met line", async () => {

@@ -6,6 +6,7 @@ import { db } from "./db"
 import { discloseHeadcount, discloseStars, spreadsByEventId } from "./disclosure"
 import { canonicalEmail, dashboardUrl, noCheckInsEmail, resultsEmail, sendEmail } from "./email"
 import { emailReplyTo } from "./env"
+import { eventInsights } from "./event-insights"
 import { buildFeedbackDigest } from "./feedback-digest"
 import { realEventsWhere } from "./event-kind"
 import { nextLocalTime } from "./event-wall-clock"
@@ -83,12 +84,15 @@ export async function sendResultsMails(now: Date = new Date()): Promise<number> 
 async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: number }> {
   const orgId = event.organizer_org_id
   if (!orgId) return { sent: 0, failed: 0 }
-  const [attended, ratingGroups, mood] = await Promise.all([
+  const [attended, ratingGroups, mood, insights] = await Promise.all([
     nightHeadcount(event.id),
     publishedRatingGroups({ id: event.id }),
     // The Overview's "Mood — whole night" panel, built by the same call the event page makes (host view, no quotes),
     // so the mail's count is the panel's "classified msgs" and can never show what the panel holds back.
     buildFeedbackDigest(event, "host", null),
+    // The Overview's "Did people meet" read (SCRUM-1526): the frozen tally once there is one, the rows until then, with
+    // its floor applied. Its "Met someone" row is the mail's figure; held, the mail has no met line.
+    eventInsights(event.id),
   ])
 
   // The org's first mailed night only (Fable advisor, 2026-11-26); this event is already claimed, so it is excluded.
@@ -109,6 +113,7 @@ async function mailResults(event: MailedEvent): Promise<{ sent: number; failed: 
           checkedIn: discloseHeadcount(attended),
           averageRating: stars.averageRating,
           ratingCount: stars.ratingCount,
+          met: insights.funnel.held ? null : insights.funnel.met,
           moodMessages: typeof mood.total === "number" ? mood.total : 0,
           overviewUrl: `${base}/dashboard/events/${event.id}`,
           nextUrl,
