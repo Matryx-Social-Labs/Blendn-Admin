@@ -6,6 +6,7 @@ import {
   chatClosesAt,
   chatWindowState,
   eventHidesRoom,
+  eventRoomAdmits,
   leftByChoice,
   mayWriteToRoom,
   roomReadDenial,
@@ -13,6 +14,7 @@ import {
   type ReadDenial,
   type WriteDenial,
 } from "./chat-window"
+import { operatesEvent } from "./org-membership"
 import type { RoomScope } from "./room-handle"
 
 /**
@@ -23,7 +25,9 @@ import type { RoomScope } from "./room-handle"
  * (`chat_groups_one_owner`, a CHECK in the migration), and "may this person be
  * in here" is the owner's question:
  *
- *   event       today's rule, unchanged: `roomReadDenial` / `mayWriteToRoom`
+ *   event       `roomReadDenial` / `mayWriteToRoom`, and somebody who checked
+ *               in at the event or runs it (`admittedTo`, D-064): a member
+ *               row alone is not enough
  *   board_post  the post's author, or an asker the author accepted — not one
  *               in a block with the author either way (the board reads a block
  *               as a withdrawn post); closed with the post, with a hidden
@@ -291,6 +295,24 @@ export async function withOwnerDoor<R extends { kind: chat_group_kind }>(
   return { ...room, ...door }
 }
 
+/**
+ * Whether this person may be in this room at all, before anything about their
+ * row. An event's room asks `eventRoomAdmits` (D-064): a check-in at the
+ * event, read from the `checkInCount` the door's own select carries, or
+ * `operatesEvent`, asked only when there is none, so a checked-in guest's door
+ * costs nothing more. Any other kind answers true here: its owner decides
+ * (`roomOwnerDenial`). Every door passes the answer as `membership.admitted`.
+ */
+export async function admittedTo(
+  userId: string,
+  room: { kind: chat_group_kind; event: { id: string; kind: event_kind; _count: { check_ins: number } } | null }
+): Promise<boolean> {
+  if (room.kind !== "event" || !room.event) return true
+  const checkedIn = room.event._count.check_ins > 0
+  if (eventRoomAdmits(room.event, { checkedIn, operates: false })) return true
+  return eventRoomAdmits(room.event, { checkedIn, operates: await operatesEvent(userId, room.event.id) })
+}
+
 interface RoomOwners<E> {
   kind: chat_group_kind
   event: E | null
@@ -391,7 +413,8 @@ export function roomOwnerDenial(
 
 /**
  * Why somebody may not read a room — its history, roster, socket. One rule for
- * every kind; an event's room is `roomReadDenial` exactly as it was.
+ * every kind; an event's room is `roomReadDenial`, with `membership.admitted`
+ * from `admittedTo`.
  */
 export function roomReadDenialFor<E extends Parameters<typeof roomReadDenial>[1]>(
   room: RoomOwners<E>,
@@ -411,8 +434,8 @@ export function roomReadDenialFor<E extends Parameters<typeof roomReadDenial>[1]
 }
 
 /**
- * Why a member may not write. An event's room is `mayWriteToRoom` exactly as
- * it was. Any other room is open until its owner's clock or a lock or archive
+ * Why a member may not write. An event's room is `mayWriteToRoom`, with
+ * `membership.admitted` from `admittedTo`. Any other room is open until its owner's clock or a lock or archive
  * closes it, and the owner must still admit the writer.
  *
  * `not_member` is the owner's answer — a member row whose owner no longer

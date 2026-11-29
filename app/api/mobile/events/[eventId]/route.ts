@@ -14,7 +14,8 @@ import { PRODUCT_EVENTS, acquisitionSource, record } from "@/lib/product-events"
 import { cancelEventCheckIns, eventWriteAction, isCancellingEvent } from "@/lib/event-cancellation"
 import { auditLog } from "@/lib/audit-log"
 import { notifyEventCancelled } from "@/lib/services/event-notifications.service"
-import { actorFor } from "@/lib/org-membership"
+import { actorFor, operatesEvent } from "@/lib/org-membership"
+import { eventRoomAdmits } from "@/lib/chat-window"
 import { eventPermissions, eventPermissionSelect } from "@/lib/rbac"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { mobileEventPatchSchema } from "@/lib/validations/event"
@@ -238,6 +239,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // The stored city, or none: a read never geocodes (SCRUM-1229).
     const resolvedCity = storedCity(event.city)
 
+    /*
+     * Whether the room would let you in (D-064), so the page offers no room the
+     * next call refuses: a check-in at the event, or running it. Who runs it is
+     * asked only of somebody with a room to ask about and no check-in.
+     */
+    const checkInRequired =
+      !!event.chat_group &&
+      !eventRoomAdmits(event, { checkedIn: userCheckIn?.check_in_time != null, operates: false }) &&
+      !(await operatesEvent(authUser.userId, eventId))
+
     return successResponse({
       id: event.id,
       slug: event.slug,
@@ -351,7 +362,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
        * nothing took one off on a leave, a checkout or an expiry), so it is
        * not read anywhere.
        */
-      chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount },
+      chatGroup: event.chat_group && { ...event.chat_group, member_count: here.hereCount, checkInRequired },
       stats: {
         checkInCount: attendedCounts.get(eventId) ?? 0,
         hereCount: here.hereCount,

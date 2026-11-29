@@ -6,7 +6,7 @@ import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { keptApartFrom } from "@/lib/conversations"
 import { bannedRefusal, chatClosedMessage, leftByChoice } from "@/lib/chat-window"
 import { roomForMember } from "@/lib/room-membership"
-import { roomScope } from "@/lib/room-kind"
+import { admittedTo, roomScope } from "@/lib/room-kind"
 import { emitChatMemberLeft } from "@/lib/socket-server"
 import {
   successResponse,
@@ -15,6 +15,7 @@ import {
   errorResponse,
   serverErrorResponse,
   ErrorCode,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 
 interface RouteParams {
@@ -136,6 +137,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         reason === "locked" ? ErrorCode.CHAT_LOCKED : ErrorCode.CHAT_CLOSED
       )
     }
+
+    // Back into an event's room only with a check-in at it or as a host (D-064): a row an RSVP wrote is not a way back.
+    if (!(await admittedTo(authUser.userId, group))) return checkInRequiredResponse()
 
     await db.chat_group_members.updateMany({
       where: { id: membership.id, status: "left", left_at: { not: null } },

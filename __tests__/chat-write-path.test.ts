@@ -19,31 +19,19 @@ const code = (rel: string) =>
 const EVENT_CHAT = "app/api/mobile/events/[eventId]/chat/route.ts"
 
 describe("C6 — GET and POST agree about who may write", () => {
-  it("resolves entitlement the same way in both handlers", () => {
+  it("asks one rule in both handlers: who the room admits (D-064)", () => {
     /*
-     * The GET resolves an entitlement that admits an RSVP or a saved event
-     * inside the pre-event window, then reports `write.allowed: true`. The POST
-     * hand-rolled `checkIn?.status !== "checked_in"` and answered
-     * NOT_CHECKED_IN.
-     *
-     * So the composer opened for somebody who had RSVP'd, they typed, and the
-     * send was refused. Fixing only the write path would leave half the bug —
-     * the lie is on the read.
+     * The GET resolved an entitlement that admitted an RSVP or a saved event
+     * and reported `write.allowed: true`, while the POST hand-rolled its own
+     * check-in test, so the composer opened and the send was refused. Then
+     * both admitted an RSVP from anywhere (SCRUM-1545). One rule now
+     * (`eventRoomAdmits`, through `admittedTo`): asked once per handler, and
+     * the lazy room creation asks the same thing (`mayOpenRoom`) in both.
      */
     const src = code(EVENT_CHAT)
-    /*
-     * Four call sites, two per handler: one for creating the room lazily and
-     * one for joining it. The POST diverged on both -- it asked for a check-in
-     * to create the room too, so an RSVP'd user who opened the chat and then
-     * sent the first message got 404 on the send, for the room they were
-     * looking at.
-     *
-     * A fifth: the POST's window gate asks it for a room that has not opened
-     * yet, to tell an entitled caller when (`NOT_OPEN_YET`) and everybody else
-     * what it always said. It only reads.
-     */
-    expect((src.match(/await resolveEntitlement\(eventId, authUser\.userId\)/g) ?? []).length).toBe(5)
-    expect((src.match(/entitlementAdmits\(entitlement, window\)/g) ?? []).length).toBe(2)
+    expect((src.match(/admittedTo\(authUser\.userId, \{ kind: "event", event: roomEvent \}\)/g) ?? []).length).toBe(2)
+    expect((src.match(/await mayOpenRoom\(eventId, authUser\.userId\)/g) ?? []).length).toBe(2)
+    expect(src).not.toMatch(/resolveEntitlement|entitlementAdmits|event_rsvps|event_favorites/)
   })
 
   it("no longer gates the write on a bare check-in lookup", () => {

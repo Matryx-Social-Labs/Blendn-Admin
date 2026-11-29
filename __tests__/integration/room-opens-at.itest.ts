@@ -5,15 +5,16 @@ process.env.MOBILE_JWT_SECRET =
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { DOORS_LEAD_MINUTES } from "@/lib/chat-window"
-import { cleanup, closeDb, db, makeEvent, makeUser, onboard, testId } from "./helpers"
+import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const eventChat = require("@/app/api/mobile/events/[eventId]/chat/route") as typeof import("@/app/api/mobile/events/[eventId]/chat/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
- * A room that has not opened yet tells the people entitled to it when it will,
- * and tells everybody else exactly what it always did.
+ * A room that has not opened yet tells the people it admits when it will, and
+ * tells everybody else how to get in (D-064: a check-in at the event, or
+ * running it; an RSVP or a saved event opens the Lobby only).
  *
  * Real Postgres because the claim is about rows NOT written: asking early must
  * leave no membership behind, and only a query can say so.
@@ -22,10 +23,20 @@ const eventChat = require("@/app/api/mobile/events/[eventId]/chat/route") as typ
 const HOUR = 60 * 60 * 1000
 const users: string[] = []
 const events: string[] = []
+const orgs: string[] = []
+const CHECK_IN_REQUIRED = {
+  success: false,
+  error: "Check in at the venue to open the room.",
+  errorCode: "FORBIDDEN",
+  reasonCode: "CHECK_IN_REQUIRED",
+}
 
 afterAll(async () => {
   if (events.length) await db.event_favorites.deleteMany({ where: { event_id: { in: events } } })
+  if (events.length) await db.presence_sessions.deleteMany({ where: { event_id: { in: events } } })
   await cleanup(users, events)
+  await db.organisation_members.deleteMany({ where: { org_id: { in: orgs } } })
+  await db.organisations.deleteMany({ where: { id: { in: orgs } } })
   await closeDb()
 })
 
@@ -38,17 +49,21 @@ async function person(label: string): Promise<Person> {
   return { id, token: signAccessToken(id, `${id}@itest.invalid`) }
 }
 
-async function eventStartingIn(hours: number): Promise<{ eventId: string; start: Date }> {
-  const host = await makeUser(testId("opens-host"), "organizer")
-  users.push(host)
-  const eventId = await makeEvent(host)
+/** An event starting in `hours`, run by an organisation whose owner is `host`. */
+async function eventStartingIn(hours: number): Promise<{ eventId: string; start: Date; host: Person }> {
+  const host = await person("opens-host")
+  const org = await db.organisations.create({ data: { kind: "company", display_name: testId("opens-org"), status: "verified" } })
+  orgs.push(org.id)
+  await db.organisation_members.create({ data: { org_id: org.id, user_id: host.id, role: "owner" } })
+  const eventId = await makeEvent(host.id)
   events.push(eventId)
   const start = new Date(Date.now() + hours * HOUR)
   await db.events.update({
     where: { id: eventId },
-    data: { start_time: start, end_time: new Date(start.getTime() + 2 * HOUR) },
+    data: { start_time: start, end_time: new Date(start.getTime() + 2 * HOUR), organizer_org_id: org.id },
   })
-  return { eventId, start }
+  await db.event_occurrences.updateMany({ where: { event_id: eventId }, data: { start_time: start, end_time: new Date(start.getTime() + 2 * HOUR) } })
+  return { eventId, start, host }
 }
 
 async function ask(method: "GET" | "POST", eventId: string, as: Person) {
@@ -73,6 +88,7 @@ const memberRows = (eventId: string) =>
 describe("the room before its window", () => {
   let eventId: string
   let opensAt: string
+  let host: Person
   let rsvp: Person
   let saver: Person
   let outsider: Person
@@ -80,6 +96,7 @@ describe("the room before its window", () => {
   beforeAll(async () => {
     const e = await eventStartingIn(3 * 24)
     eventId = e.eventId
+    host = e.host
     opensAt = new Date(e.start.getTime() - DOORS_LEAD_MINUTES * 60_000).toISOString()
     rsvp = await person("opens-rsvp")
     saver = await person("opens-saver")
@@ -88,8 +105,8 @@ describe("the room before its window", () => {
     await db.event_favorites.create({ data: { event_id: eventId, user_id: saver.id } })
   })
 
-  it("tells somebody who RSVP'd when it opens, and writes no membership", async () => {
-    const res = await ask("GET", eventId, rsvp)
+  it("tells a host when it opens, and writes no membership", async () => {
+    const res = await ask("GET", eventId, host)
 
     expect(res.status).toBe(403)
     expect(res.json).toMatchObject({
@@ -101,18 +118,19 @@ describe("the room before its window", () => {
     expect(await memberRows(eventId)).toBe(0)
   })
 
-  it("tells somebody who saved it the same", async () => {
-    const res = await ask("GET", eventId, saver)
-
-    expect(res.status).toBe(403)
-    expect(res.json).toMatchObject({ errorCode: "CHAT_CLOSED", reasonCode: "NOT_OPEN_YET", opensAt })
+  it("tells somebody who RSVP'd or saved it to check in, with no opensAt, and writes nothing", async () => {
+    for (const p of [rsvp, saver]) {
+      for (const method of ["GET", "POST"] as const) {
+        expect(await ask(method, eventId, p)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+      }
+    }
     expect(await memberRows(eventId)).toBe(0)
   })
 
-  it("names the room once a row exists, and still writes no membership", async () => {
+  it("names the room to the host once a row exists, and still writes no membership", async () => {
     const room = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
 
-    const res = await ask("GET", eventId, rsvp)
+    const res = await ask("GET", eventId, host)
 
     expect(res.status).toBe(403)
     expect(res.json.chatGroupId).toBe(room.id)
@@ -120,54 +138,45 @@ describe("the room before its window", () => {
     expect(await memberRows(eventId)).toBe(0)
   })
 
-  it("answers a send the same way, and a send does not join", async () => {
-    const res = await ask("POST", eventId, rsvp)
+  it("answers the host's send the same way, and a send does not join", async () => {
+    const res = await ask("POST", eventId, host)
 
     expect(res.status).toBe(403)
     expect(res.json).toMatchObject({ errorCode: "CHAT_CLOSED", reasonCode: "NOT_OPEN_YET", opensAt })
     expect(await memberRows(eventId)).toBe(0)
   })
 
-  it("gives somebody not entitled nothing: no opensAt, today's refusals", async () => {
-    const read = await ask("GET", eventId, outsider)
-    const send = await ask("POST", eventId, outsider)
-
-    // The read says join; the send's window gate has always said when.
-    expect(read.status).toBe(403)
-    expect(read.json).toEqual({ success: false, error: "RSVP to this event to join the chat", errorCode: "FORBIDDEN" })
-    expect(send.status).toBe(403)
-    expect(send.json).toEqual({
-      success: false,
-      error: "The room opens when the doors open.",
-      errorCode: "FORBIDDEN",
-    })
+  it("gives somebody with no stake nothing about when: the check-in refusal, no opensAt", async () => {
+    expect(await ask("GET", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+    expect(await ask("POST", eventId, outsider)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
     expect(await memberRows(eventId)).toBe(0)
   })
 })
 
 describe("no pre-event room (SCRUM-1026)", () => {
-  it("is shut a day before, where it used to open for people who RSVP'd", async () => {
-    const { eventId, start } = await eventStartingIn(12)
+  it("is shut a day before to somebody who RSVP'd, where it used to open for them", async () => {
+    const { eventId } = await eventStartingIn(12)
     const guest = await person("opens-a-day-out")
     await db.event_rsvps.create({ data: { event_id: eventId, user_id: guest.id, status: "going" } })
 
-    const res = await ask("GET", eventId, guest)
-
-    expect(res.status).toBe(403)
-    expect(res.json).toMatchObject({ reasonCode: "NOT_OPEN_YET", opensAt: new Date(start.getTime() - DOORS_LEAD_MINUTES * 60_000).toISOString() })
+    expect(await ask("GET", eventId, guest)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
     expect(await memberRows(eventId)).toBe(0)
   })
 })
 
 describe("the room inside its window", () => {
-  it("opens at doors for somebody who RSVP'd", async () => {
+  it("opens at doors for somebody who checked in, and not for somebody who only RSVP'd (D-064)", async () => {
     // An hour before the start: past doors (90 minutes before), so open.
     const { eventId } = await eventStartingIn(1)
-    const guest = await person("opens-inside")
-    await db.event_rsvps.create({ data: { event_id: eventId, user_id: guest.id, status: "going" } })
+    const going = await person("opens-inside-going")
+    const here = await person("opens-inside-here")
+    await db.event_rsvps.create({ data: { event_id: eventId, user_id: going.id, status: "going" } })
+    await putInRoom({ eventId, occurrenceId: await occurrenceOf(eventId), userId: here.id })
 
-    const res = await ask("GET", eventId, guest)
+    expect(await ask("GET", eventId, going)).toEqual({ status: 403, json: CHECK_IN_REQUIRED })
+    expect(await memberRows(eventId)).toBe(0)
 
+    const res = await ask("GET", eventId, here)
     expect(res.status).toBe(200)
     expect(res.json.data.write.allowed).toBe(true)
     expect(res.json.opensAt).toBeUndefined()

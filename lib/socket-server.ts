@@ -9,8 +9,8 @@ import { displayNameInConversation, firstName, isPseudonymous } from "./conversa
 import { viewersHiddenFromMany } from "./room-people"
 import { idInConversation } from "./conversation-handle"
 import { keptApartFrom } from "./conversations"
-import { canJoinChat, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
-import { liveInVenueDay } from "./chat-window"
+import { chatJoinDenial, canJoinConversation, canJoinEvent, canJoinEventRoom, mayUseConversation } from "./socket-auth"
+import { CHECK_IN_REQUIRED, CHECK_IN_REQUIRED_MESSAGE, liveInVenueDay } from "./chat-window"
 import { authenticateDashboardSocket, eventOpsView, opsRoom, type OpsView } from "./socket-ops-auth"
 import { readLiveSnapshot, type Held } from "./live-snapshot"
 import { hereNowCoalesced, type HereNow } from "./attendee-counts"
@@ -515,7 +515,8 @@ export async function guardJoin(
   socket: AuthenticatedSocket,
   room: string,
   denyMessage: string,
-  check: () => Promise<boolean>
+  // A refusal with its own words: the reason rides beside `FORBIDDEN`, as on the REST twin.
+  check: () => Promise<boolean | { message: string; reasonCode: string }>
 ): Promise<void> {
   // The room name ends in the id the check looks up. A uuid or nothing: an
   // object posted where a string belongs would widen the lookup's filter and the
@@ -524,7 +525,7 @@ export async function guardJoin(
     socket.emit("error", { message: denyMessage, code: "FORBIDDEN" })
     return
   }
-  let allowed: boolean
+  let allowed: boolean | { message: string; reasonCode: string }
   try {
     allowed = await check()
   } catch (error) {
@@ -532,8 +533,8 @@ export async function guardJoin(
     joinCheckFailed(socket, room, error)
     return
   }
-  if (!allowed) {
-    socket.emit("error", { message: denyMessage, code: "FORBIDDEN" })
+  if (allowed !== true) {
+    socket.emit("error", allowed ? { message: allowed.message, code: "FORBIDDEN", reasonCode: allowed.reasonCode } : { message: denyMessage, code: "FORBIDDEN" })
     return
   }
   socket.join(room)
@@ -1225,7 +1226,12 @@ export function initSocketServer(httpServer: HttpServer): Server {
         authSocket,
         `chat:${chatGroupId}`,
         "Not authorized to join this chat",
-        () => canJoinChat(authSocket.data.userId, chatGroupId)
+        async () => {
+          // A member row an RSVP wrote, with no check-in behind it: told how to get in (D-064).
+          const denial = await chatJoinDenial(authSocket.data.userId, chatGroupId)
+          if (denial === "check_in_required") return { message: CHECK_IN_REQUIRED_MESSAGE, reasonCode: CHECK_IN_REQUIRED }
+          return denial === null
+        }
       )
     })
 

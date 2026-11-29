@@ -17,22 +17,23 @@ import {
   serverErrorResponse,
   ErrorCode,
   spamBlockedResponse,
+  checkInRequiredResponse,
 } from "@/lib/api-response"
 import {
   chatClosesAt,
   chatOpensAt,
   chatClosedMessage,
   chatWindowState,
-  entitlementAdmits,
+  checkInCount,
   eventHidesRoom,
   LEFT_ROOM_MESSAGE,
   leftByChoice,
   mayWriteToRoom,
   NOT_LIVE_MESSAGE,
-  roomEntitlement,
   roomReadDenial,
-  type RoomEntitlement,
 } from "@/lib/chat-window"
+import { admittedTo } from "@/lib/room-kind"
+import { operatesEvent } from "@/lib/org-membership"
 import { chatQuerySchema, sendMessageSchema } from "@/lib/validations/chat"
 import { answerRoomRetry, findRoomSend, replayRoomRetry } from "@/lib/room-retry"
 import { claimAnonymousName } from "@/lib/anonymous-names"
@@ -56,48 +57,25 @@ interface RouteParams {
 }
 
 /**
- * The three claims somebody can have on an event's room, in one query each.
- *
- * `findFirst` on check-ins is event-level rather than per-day on purpose:
- * attending any day of a multi-day run gets you the room for the whole run.
- *
- * RSVP counts only as `going`. `maybe`, `waitlisted` and `not_going` are not a
- * commitment, and `waitlisted` in particular means the event is full — putting
- * somebody in the room for a thing they may never get into is worse than
- * telling them no.
+ * May this person be the one whose visit makes an event's room (`eventRoomAdmits`,
+ * D-064)? Only somebody it will admit: a check-in at the event (any night of a
+ * run, open or checked out) or somebody who runs it. Creating it for a
+ * passer-by would leave an empty room attached to every event anybody opened.
  */
-async function resolveEntitlement(
-  eventId: string,
-  userId: string
-): Promise<RoomEntitlement> {
-  const [checkIn, rsvp, favourite] = await Promise.all([
-    db.event_check_ins.findFirst({
-      where: { event_id: eventId, user_id: userId },
-      select: { status: true },
-    }),
-    db.event_rsvps.findUnique({
-      where: { event_id_user_id: { event_id: eventId, user_id: userId } },
-      select: { status: true },
-    }),
-    db.event_favorites.findUnique({
-      where: { event_id_user_id: { event_id: eventId, user_id: userId } },
-      select: { id: true },
-    }),
-  ])
-
-  return roomEntitlement({
-    checkedIn: checkIn?.status === "checked_in",
-    rsvpGoing: rsvp?.status === "going",
-    interested: !!favourite,
+async function mayOpenRoom(eventId: string, userId: string): Promise<boolean> {
+  const checkIn = await db.event_check_ins.findFirst({
+    where: { event_id: eventId, user_id: userId, check_in_time: { not: null } },
+    select: { id: true },
   })
+  return !!checkIn || (await operatesEvent(userId, eventId))
 }
 
 /**
- * The refusal for somebody entitled to a room that has not opened yet: the same
- * 403 `CHAT_CLOSED` the other closed rooms give, plus when it opens so the app
- * can count down. Only ever built for an entitled person -- anyone else keeps the
- * generic refusal, so `opensAt` is not a way to read an event's start. Writes
- * nothing: no membership, no room.
+ * The refusal for somebody the room admits, before it has opened: the same 403
+ * `CHAT_CLOSED` the other closed rooms give, plus when it opens so the app can
+ * count down. Only ever built for somebody admitted (a host before doors) --
+ * anyone else is told to check in, so `opensAt` is not a way to read an
+ * event's start. Writes nothing: no membership, no room.
  */
 function notOpenYetResponse(event: { start_time?: Date | null }, chatGroupId: string | null) {
   return NextResponse.json(
@@ -139,21 +117,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // rejected after the user has typed.
     let chatGroup = await db.chat_groups.findUnique({
       where: { event_id: eventId },
-      include: { event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect } } },
+      include: { event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect, ...checkInCount(authUser.userId) } } },
     })
 
     const roomPreExisted = !!chatGroup
     if (!chatGroup) {
-      /*
-       * The room is created lazily, and only by somebody entitled to be in it.
-       * Creating it for a passer-by would leave an empty room attached to every
-       * event anybody ever opened.
-       */
-      const entitlement = await resolveEntitlement(eventId, authUser.userId)
-      if (!entitlement) {
-        return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
-      }
-
+      // The room is created lazily, and only by somebody it admits (`mayOpenRoom`).
       const event = await db.events.findUnique({
         where: { id: eventId, deleted_at: null },
         select: { title: true, status: true, kind: true, venue_name: true },
@@ -163,12 +132,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       if (!event || event.status === "draft") {
         return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
+      if (!(await mayOpenRoom(eventId, authUser.userId))) {
+        // A venue day's room is made by Go Live, never here: as before, not found.
+        return event.kind === "venue_day"
+          ? eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
+          : checkInRequiredResponse()
+      }
 
       // The one room writer, which reads back a room somebody made a moment ago.
       const room = await createRoom(event, eventId)
       chatGroup = await db.chat_groups.findUniqueOrThrow({
         where: { id: room.id },
-        include: { event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect } } },
+        include: { event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...broadcastAuthorSelect, ...checkInCount(authUser.userId) } } },
       })
     }
 
@@ -188,14 +163,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // Check if user is a member of the chat group
-    const membership = await db.chat_group_members.findUnique({
-      where: {
-        chat_group_id_user_id: {
-          chat_group_id: chatGroup.id,
-          user_id: authUser.userId,
+    const [membership, admitted] = await Promise.all([
+      db.chat_group_members.findUnique({
+        where: {
+          chat_group_id_user_id: {
+            chat_group_id: chatGroup.id,
+            user_id: authUser.userId,
+          },
         },
-      },
-    })
+      }),
+      // A check-in at the event, or running it (D-064). The check-in came with the room's event read.
+      admittedTo(authUser.userId, { kind: "event", event: roomEvent }),
+    ])
 
     /*
      * The same read rule as the socket and the room's other reads (SCRUM-205).
@@ -203,11 +182,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * history — the ban stopped their posts and served them the room. A
      * non-member is not refused here: the join below is how they get in.
      */
-    const readDenial = roomReadDenial(membership, roomEvent)
+    const readDenial = roomReadDenial(membership && { ...membership, admitted }, roomEvent)
     if (readDenial === "hidden") return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
     if (readDenial === "banned" && membership) {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
+    // A member row an RSVP wrote before D-064, with no check-in behind it.
+    if (readDenial === "check_in_required") return checkInRequiredResponse()
     /*
      * A venue day's room has one door, Go Live, which writes the membership
      * and its window; there is no auto-join below for it (F7). Not live — never
@@ -254,28 +235,19 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     if (needsJoin) {
       /*
-       * Two ways in now, and they are not equivalent.
+       * Who the room is for (`eventRoomAdmits`, D-064): somebody who checked in
+       * at the event, or runs it. An RSVP or a saved event opens the Lobby only;
+       * it used to open this room from anywhere, which is how a guest wrote in
+       * it at the pilot three hours before reaching the venue.
        *
-       * Checking in is a tap *at the venue with GPS agreeing*. An RSVP or a
-       * saved event is a tap from anywhere, so it admits a much broader group —
-       * which is exactly why it is only good inside the window (doors to a day after the end).
-       * Without that bound, tapping a heart on a festival three months out
-       * would be a licence to a public channel for three months.
+       * A check-in needs no calendar argument: it is proof you were there. A
+       * host who has not checked in waits for the doors like the room does.
        */
-      const entitlement = await resolveEntitlement(eventId, authUser.userId)
+      if (!admitted) return checkInRequiredResponse()
       const window = chatWindowState(roomEvent, chatGroup)
-
-      if (!entitlementAdmits(entitlement, window)) {
-        if (entitlement && !window.open && window.reason === "not_open_yet") {
-          return notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null)
-        }
-        // Says which of the two things is missing, because they have different
-        // remedies: turn up, or come back tomorrow.
-        return forbiddenResponse(
-          entitlement
-            ? chatClosedMessage(window.open ? "window_closed" : window.reason)
-            : "RSVP to this event to join the chat"
-        )
+      if (roomEvent._count.check_ins === 0 && !window.open) {
+        if (window.reason === "not_open_yet") return notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null)
+        return forbiddenResponse(chatClosedMessage(window.reason))
       }
 
       const joined = await claimAnonymousName(
@@ -454,7 +426,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       // Null only when the auto-join above just created the row, which creates
       // it `active`. A banned or muted row is never replaced, so it arrives here
       // intact and `mayWriteToRoom` sees the truth.
-      membership ?? { status: "active", last_allowed_at: null },
+      { ...(membership ?? { status: "active", last_allowed_at: null }), admitted },
       roomEvent,
       chatGroup
     )
@@ -559,24 +531,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       // undefined here, so the pre-event floor added in #262 silently did not
       // apply on this path while it did on the GET twin above: one room, two
       // endpoints, opposite answers about whether chat is open.
-      include: { event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true } } },
+      include: { event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...checkInCount(authUser.userId) } } },
     })
 
     const roomPreExisted = !!chatGroup
     if (!chatGroup) {
-      /*
-       * The same entitlement the GET twin uses to create the room lazily.
-       *
-       * This asked for a check-in, so an RSVP'd user who opened the chat (which
-       * creates the room) and then sent the first message got 404 on the send
-       * -- the room they were looking at "not available". Two endpoints
-       * creating one room on two different conditions.
-       */
-      const entitlement = await resolveEntitlement(eventId, authUser.userId)
-      if (!entitlement) {
-        return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
-      }
-
+      // The same rule the GET twin makes the room lazily on (`mayOpenRoom`): two
+      // endpoints creating one room on two conditions answered one person twice.
       const event = await db.events.findUnique({
         where: { id: eventId, deleted_at: null },
         // `start_time` is unused here — this select only names the room. It is
@@ -588,11 +549,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       if (!event || event.status === "draft") {
         return eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
       }
+      if (!(await mayOpenRoom(eventId, authUser.userId))) {
+        return event.kind === "venue_day"
+          ? eventNotFoundResponse(authUser.userId, eventId, "Chat not available for this event")
+          : checkInRequiredResponse()
+      }
 
       const room = await createRoom(event, eventId)
       chatGroup = await db.chat_groups.findUniqueOrThrow({
         where: { id: room.id },
-        include: { event: { select: { start_time: true, end_time: true, status: true, deleted_at: true, kind: true } } },
+        include: { event: { select: { id: true, start_time: true, end_time: true, status: true, deleted_at: true, kind: true, ...checkInCount(authUser.userId) } } },
       })
     }
 
@@ -612,6 +578,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const replay = await replayRoomRetry(authUser.userId, clientId, chatGroup.id)
     if (replay) return replay
 
+    // A check-in at the event, or running it (D-064). The check-in came with the room's event read.
+    const admitted = await admittedTo(authUser.userId, { kind: "event", event: roomEvent })
+
     /*
      * Same rule as the other write path — see lib/chat-window.ts.
      *
@@ -621,9 +590,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      */
     const window = chatWindowState(roomEvent, chatGroup)
     if (!window.open) {
-      // Not open yet is the one closed state with a way forward: an entitled person learns when (see notOpenYetResponse).
-      if (window.reason === "not_open_yet" && (await resolveEntitlement(eventId, authUser.userId))) {
-        return notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null)
+      // Not open yet is the one closed state with a way forward: somebody admitted learns when (see
+      // notOpenYetResponse), anybody else how to get in.
+      if (window.reason === "not_open_yet") {
+        return admitted ? notOpenYetResponse(roomEvent, roomPreExisted ? chatGroup.id : null) : checkInRequiredResponse()
       }
       // A hidden event is the suspended organisation's, to the people with a stake in it: the same reasonCode the event's page gives.
       const { reason } = window.reason === "hidden" ? await suspensionReasonFor(authUser.userId, eventId) : {}
@@ -655,39 +625,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return errorResponse(bannedRefusal(membership), 403, ErrorCode.USER_BANNED)
     }
 
-    /*
-     * Auto-join, through the same resolver the GET uses.
-     *
-     * This hand-rolled its own gate -- `checkIn?.status !== "checked_in"` --
-     * while the GER above resolves an entitlement that also admits an RSVP or a
-     * saved event inside the pre-event window. So the two handlers on one
-     * resource disagreed about one person: the GET told an RSVP'd user
-     * `write.allowed: true`, the composer opened, and the POST answered
-     * NOT_CHECKED_IN after they had typed.
-     *
-     * Fixing only the write path would have left half the bug, because the lie
-     * is on the read: the user was told they could write. One resolver, both
-     * handlers, is the only version of this that stays fixed.
-     */
+    // Auto-join, on the GET's rule (`eventRoomAdmits`): the two handlers on one resource answer one person once.
     // Go Live is a venue day's only door (see the GET).
     if (!membership && roomEvent.kind === "venue_day") {
       return errorResponse(NOT_LIVE_MESSAGE, 403, ErrorCode.NOT_LIVE)
     }
     if (!membership) {
-      const entitlement = await resolveEntitlement(eventId, authUser.userId)
-      const window = chatWindowState(roomEvent, chatGroup)
-
-      if (!entitlementAdmits(entitlement, window)) {
-        // Which of the two things is missing, because the remedies differ:
-        // turn up, or come back tomorrow.
-        return errorResponse(
-          entitlement
-            ? chatClosedMessage(window.open ? "window_closed" : window.reason)
-            : "RSVP to this event to join the chat",
-          403,
-          ErrorCode.NOT_CHECKED_IN
-        )
-      }
+      if (!admitted) return checkInRequiredResponse()
 
       await claimAnonymousName(
         chatGroup.id,
@@ -734,13 +678,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * being in the past, so one check-out silenced a member permanently even
      * inside the 24-hour feedback window the room exists for.
      *
-     * Joining still requires presence (the auto-join above refuses anyone not
-     * currently `checked_in` — you have to be there to get in). Continuing to
-     * write does not: leaving does not unsee what you saw.
+     * Joining needs a check-in at the event, or running it (`eventRoomAdmits`),
+     * and so does every send after: a member row an RSVP wrote before D-064 is
+     * refused here until its person checks in. Leaving does not unsee what you
+     * saw: a check-out keeps the room.
      */
     if (membershipFresh) {
-      const denial = mayWriteToRoom(membershipFresh, roomEvent, chatGroup)
+      const denial = mayWriteToRoom({ ...membershipFresh, admitted }, roomEvent, chatGroup)
       if (denial) {
+        if (denial.reason === "check_in_required") return checkInRequiredResponse()
         if (denial.reason === "banned") {
           return errorResponse(bannedRefusal(membershipFresh), 403, ErrorCode.USER_BANNED, denial.reason)
         }

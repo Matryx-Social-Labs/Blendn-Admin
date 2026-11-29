@@ -24,7 +24,7 @@ const STRANGER = "u_stranger"
 // In the future: these rooms are open. A room's close is pinned below (SCRUM-1026: a closed room is read by nobody).
 const END = new Date("2030-10-02T18:00:00Z")
 const published = { status: "published", deleted_at: null, kind: "event" as const, end_time: END }
-const active = { status: "active", left_at: null, last_allowed_at: null }
+const active = { status: "active", left_at: null, last_allowed_at: null, admitted: true }
 
 /**
  * A board post's room as `boardPostDoor(viewer)` reads it: the viewer's
@@ -67,7 +67,7 @@ describe("an event's room is today's rule, unchanged", () => {
   it("admits a member and refuses a stranger, a ban and a hidden event", () => {
     expect(roomReadDenialFor(room(published), active, STRANGER)).toBeNull()
     expect(roomReadDenialFor(room(published), null, STRANGER)).toBe("not_member")
-    expect(roomReadDenialFor(room(published), { status: "banned", left_at: null, last_allowed_at: null }, STRANGER)).toBe("banned")
+    expect(roomReadDenialFor(room(published), { status: "banned", left_at: null, last_allowed_at: null, admitted: true }, STRANGER)).toBe("banned")
     expect(roomReadDenialFor(room({ ...published, status: "draft" }), active, STRANGER)).toBe("hidden")
   })
 
@@ -86,7 +86,7 @@ describe("a board post's room: the author, or an asker the author accepted", () 
 
   it("refuses somebody with a member row and no accepted ask — the row is not the key", () => {
     expect(roomReadDenialFor(boardRoom(), active, ASKER)).toBe("not_member")
-    expect(mayWriteToRoomFor(boardRoom(), { status: "active", last_allowed_at: null }, ASKER, BEFORE_CLOSE)).toEqual({ reason: "not_member" })
+    expect(mayWriteToRoomFor(boardRoom(), { status: "active", last_allowed_at: null, admitted: true }, ASKER, BEFORE_CLOSE)).toEqual({ reason: "not_member" })
   })
 
   it("refuses a stranger with no row", () => {
@@ -99,17 +99,17 @@ describe("a board post's room: the author, or an asker the author accepted", () 
   })
 
   it("still honours the member row: a ban, and leaving by choice", () => {
-    expect(roomReadDenialFor(boardRoom({ accepted: true }), { status: "banned", left_at: null, last_allowed_at: null }, ASKER)).toBe("banned")
-    expect(roomReadDenialFor(boardRoom({ accepted: true }), { status: "left", left_at: new Date(), last_allowed_at: null }, ASKER)).toBe("not_member")
+    expect(roomReadDenialFor(boardRoom({ accepted: true }), { status: "banned", left_at: null, last_allowed_at: null, admitted: true }, ASKER)).toBe("banned")
+    expect(roomReadDenialFor(boardRoom({ accepted: true }), { status: "left", left_at: new Date(), last_allowed_at: null, admitted: true }, ASKER)).toBe("not_member")
   })
 
   it("takes writes until it is locked or archived, and never from the muted", () => {
     const author = { viewer: AUTHOR }
-    expect(mayWriteToRoomFor(boardRoom(author), { status: "active", last_allowed_at: null }, AUTHOR, BEFORE_CLOSE)).toBeNull()
-    expect(mayWriteToRoomFor(boardRoom({ ...author, status: "locked" }), { status: "active", last_allowed_at: null }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "locked" })
-    expect(mayWriteToRoomFor(boardRoom({ ...author, status: "archived" }), { status: "active", last_allowed_at: null }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "archived" })
-    expect(mayWriteToRoomFor(boardRoom(author), { status: "muted", last_allowed_at: null }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "muted" })
-    expect(mayWriteToRoomFor(boardRoom({ ...author, deleted: true }), { status: "active", last_allowed_at: null }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "hidden" })
+    expect(mayWriteToRoomFor(boardRoom(author), { status: "active", last_allowed_at: null, admitted: true }, AUTHOR, BEFORE_CLOSE)).toBeNull()
+    expect(mayWriteToRoomFor(boardRoom({ ...author, status: "locked" }), { status: "active", last_allowed_at: null, admitted: true }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "locked" })
+    expect(mayWriteToRoomFor(boardRoom({ ...author, status: "archived" }), { status: "active", last_allowed_at: null, admitted: true }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "archived" })
+    expect(mayWriteToRoomFor(boardRoom(author), { status: "muted", last_allowed_at: null, admitted: true }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "muted" })
+    expect(mayWriteToRoomFor(boardRoom({ ...author, deleted: true }), { status: "active", last_allowed_at: null, admitted: true }, AUTHOR, BEFORE_CLOSE)).toEqual({ reason: "hidden" })
   })
 
   it("closes a day after its event ends, with the event's room, on the clock, whether or not the sweeper has run (E2, SCRUM-1026)", () => {
@@ -121,7 +121,7 @@ describe("a board post's room: the author, or an asker the author accepted", () 
     expect(roomWindowFor(room, twelve)).toEqual({ open: true })
     expect(roomWindowFor(room, new Date(closes.getTime() - 1))).toEqual({ open: true })
     expect(roomWindowFor(room, closes)).toEqual({ open: false, reason: "window_closed" })
-    expect(mayWriteToRoomFor(room, { status: "active", last_allowed_at: null }, AUTHOR, closes)).toEqual({ reason: "window_closed" })
+    expect(mayWriteToRoomFor(room, { status: "active", last_allowed_at: null, admitted: true }, AUTHOR, closes)).toEqual({ reason: "window_closed" })
     // And from then nobody reads it, its author included.
     expect(roomReadDenialFor(room, active, AUTHOR, new Date(closes.getTime() - 1))).toBeNull()
     expect(roomReadDenialFor(room, active, AUTHOR, closes)).toBe("hidden")
@@ -130,7 +130,7 @@ describe("a board post's room: the author, or an asker the author accepted", () 
   it("closes for an asker in a block with the author, either way — the board reads a block as a withdrawn post (E4)", () => {
     expect(roomReadDenialFor(boardRoom({ accepted: true, authorBlocked: true }), active, ASKER)).toBe("hidden")
     expect(roomReadDenialFor(boardRoom({ accepted: true, blockedAuthor: true }), active, ASKER)).toBe("hidden")
-    expect(mayWriteToRoomFor(boardRoom({ accepted: true, blockedAuthor: true }), { status: "active", last_allowed_at: null }, ASKER, BEFORE_CLOSE)).toEqual({
+    expect(mayWriteToRoomFor(boardRoom({ accepted: true, blockedAuthor: true }), { status: "active", last_allowed_at: null, admitted: true }, ASKER, BEFORE_CLOSE)).toEqual({
       reason: "hidden",
     })
   })
@@ -158,13 +158,13 @@ function crewRoom(over: { viewer?: string; member?: boolean; dissolved?: boolean
 describe("a crew's room: its members now, and nobody else", () => {
   it("admits a member of the crew", () => {
     expect(roomReadDenialFor(crewRoom({ member: true }), active, ASKER)).toBeNull()
-    expect(mayWriteToRoomFor(crewRoom({ member: true }), { status: "active", last_allowed_at: null }, ASKER)).toBeNull()
+    expect(mayWriteToRoomFor(crewRoom({ member: true }), { status: "active", last_allowed_at: null, admitted: true }, ASKER)).toBeNull()
   })
 
   it("refuses somebody with a member row who is no longer in the crew — the row is not the key", () => {
     // Left or removed: the room row stays (`left`), the crew row is gone.
     expect(roomReadDenialFor(crewRoom(), active, ASKER)).toBe("not_member")
-    expect(mayWriteToRoomFor(crewRoom(), { status: "active", last_allowed_at: null }, ASKER)).toEqual({ reason: "not_member" })
+    expect(mayWriteToRoomFor(crewRoom(), { status: "active", last_allowed_at: null, admitted: true }, ASKER)).toEqual({ reason: "not_member" })
   })
 
   it("refuses a stranger with no row", () => {
@@ -176,14 +176,14 @@ describe("a crew's room: its members now, and nobody else", () => {
   })
 
   it("still honours the member row: a ban, and leaving by choice", () => {
-    expect(roomReadDenialFor(crewRoom({ member: true }), { status: "banned", left_at: null, last_allowed_at: null }, ASKER)).toBe("banned")
-    expect(roomReadDenialFor(crewRoom({ member: true }), { status: "left", left_at: new Date(), last_allowed_at: null }, ASKER)).toBe("not_member")
+    expect(roomReadDenialFor(crewRoom({ member: true }), { status: "banned", left_at: null, last_allowed_at: null, admitted: true }, ASKER)).toBe("banned")
+    expect(roomReadDenialFor(crewRoom({ member: true }), { status: "left", left_at: new Date(), last_allowed_at: null, admitted: true }, ASKER)).toBe("not_member")
   })
 
   it("has no clock: open while active, closed when locked or archived", () => {
     expect(roomWindowFor(crewRoom({ member: true }), new Date("2030-01-01"))).toEqual({ open: true })
     expect(roomWindowFor(crewRoom({ member: true, status: "archived" }))).toEqual({ open: false, reason: "archived" })
-    expect(mayWriteToRoomFor(crewRoom({ member: true, status: "locked" }), { status: "active", last_allowed_at: null }, ASKER)).toEqual({ reason: "locked" })
+    expect(mayWriteToRoomFor(crewRoom({ member: true, status: "locked" }), { status: "active", last_allowed_at: null, admitted: true }, ASKER)).toEqual({ reason: "locked" })
   })
 
   it("never answers for somebody other than the viewer it was read for", () => {
@@ -310,8 +310,8 @@ describe("a Blend's room: the people of either side who are here, until it close
   })
 
   it("still honours the member row: leaving alone (CR-I14) and a ban", () => {
-    expect(roomReadDenialFor(blendRoom(A1), { status: "left", left_at: new Date(), last_allowed_at: null }, A1)).toBe("not_member")
-    expect(roomReadDenialFor(blendRoom(A1), { status: "banned", left_at: null, last_allowed_at: null }, A1)).toBe("banned")
+    expect(roomReadDenialFor(blendRoom(A1), { status: "left", left_at: new Date(), last_allowed_at: null, admitted: true }, A1)).toBe("not_member")
+    expect(roomReadDenialFor(blendRoom(A1), { status: "banned", left_at: null, last_allowed_at: null, admitted: true }, A1)).toBe("banned")
   })
 
   it("never answers for somebody other than the viewer it was read for", () => {
@@ -339,7 +339,7 @@ describe("every door goes through the one rule (structural)", () => {
     const canJoinChat = auth.slice(auth.indexOf("export async function canJoinChat"), auth.indexOf("export async function canJoinConversation"))
     expect(canJoinChat).toMatch(/roomReadDenialFor\(/)
     expect(canJoinChat).not.toMatch(/\broomReadDenial\(/)
-    expect(read("lib/socket-server.ts")).toMatch(/"join:chat"[\s\S]{0,200}canJoinChat\(/)
+    expect(read("lib/socket-server.ts")).toMatch(/"join:chat"[\s\S]{0,300}chatJoinDenial\(/)
 
     const kind = read("lib/room-kind.ts")
     const owner = kind.slice(kind.indexOf("export function roomOwnerDenial"), kind.indexOf("export function roomReadDenialFor"))

@@ -8,6 +8,7 @@ import { Expo, ExpoPushMessage } from "expo-server-sdk"
 import { db } from "./db"
 import { hit } from "./rate-limit-store"
 import { isRoomMuted } from "./room-mute"
+import { checkedInAt } from "./chat-window"
 import { badgeCountsFor } from "./badge-count"
 import { clip } from "./utils"
 import { beganAsRequest } from "./conversation-identity"
@@ -1296,7 +1297,9 @@ export async function notifyAnnouncement(
   senderId: string
 ): Promise<BulkPushResult> {
   const members = await db.chat_group_members.findMany({
-    where: { chat_group_id: chatGroupId, status: "active" },
+    // Checked in at the event (D-064): the member rows an RSVP wrote before are not the room. Reach counts the same
+    // people (`roomAudience`).
+    where: { chat_group_id: chatGroupId, status: "active", user: checkedInAt(chatGroupId) },
     select: { user_id: true, notification_preferences: true },
   })
 

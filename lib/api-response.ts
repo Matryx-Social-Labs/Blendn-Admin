@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { ZodError } from "zod"
 import { resolveMediaFields } from "@/lib/media-response"
 import type { MutedBy } from "@/lib/moderation/types"
+import { CHECK_IN_REQUIRED, CHECK_IN_REQUIRED_MESSAGE } from "@/lib/chat-window"
 
 export interface ApiResponse<T = unknown> {
   success: boolean
@@ -271,6 +272,13 @@ export function validationErrorResponse(
 
 export const unauthorizedResponse = (message = "Unauthorized") => errorResponse(message, 401)
 export const forbiddenResponse = (message = "Forbidden") => errorResponse(message, 403)
+
+/**
+ * An event's room refusing somebody it does not admit (D-064, `eventRoomAdmits`):
+ * `FORBIDDEN`, which installed builds already show as "not in this room", with
+ * `reasonCode: CHECK_IN_REQUIRED` for a build that says how to get in.
+ */
+export const checkInRequiredResponse = () => errorResponse(CHECK_IN_REQUIRED_MESSAGE, 403, ErrorCode.FORBIDDEN, CHECK_IN_REQUIRED)
 export const notFoundResponse = (message = "Not found") => errorResponse(message, 404)
 export const serverErrorResponse = (message = "Internal server error") => errorResponse(message, 500)
 /** e.g. a duplicate resource. */

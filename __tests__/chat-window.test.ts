@@ -98,7 +98,7 @@ describe("a venue day's room", () => {
     kind: "venue_day" as const,
   }
   const OPEN = { status: "active" as const }
-  const member = (lastAllowed: Date | null) => ({ status: "active", left_at: null, last_allowed_at: lastAllowed })
+  const member = (lastAllowed: Date | null) => ({ status: "active", left_at: null, last_allowed_at: lastAllowed, admitted: true })
   const later = new Date(NOW.getTime() + 60_000)
   const earlier = new Date(NOW.getTime() - 60_000)
 
@@ -136,6 +136,6 @@ describe("a venue day's room", () => {
   it("still answers banned and hidden first", () => {
     expect(roomReadDenial({ ...member(earlier), status: "banned" }, DAY, NOW)).toBe("banned")
     expect(roomReadDenial(member(later), { ...DAY, deleted_at: NOW }, NOW)).toBe("hidden")
-    expect(mayWriteToRoom({ status: "muted", last_allowed_at: earlier }, DAY, OPEN, NOW)).toEqual({ reason: "muted" })
+    expect(mayWriteToRoom({ status: "muted", last_allowed_at: earlier, admitted: true }, DAY, OPEN, NOW)).toEqual({ reason: "muted" })
   })
 })

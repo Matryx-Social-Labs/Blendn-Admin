@@ -45,12 +45,21 @@ export const LISTED_MEMBER_STATUSES = ["active", "muted"] as const
  * `eventHidesRoom`. Likewise a locked room is still the member's room,
  * read-only; only an archived one is over. any-kind: a member's own rooms, and
  * a venue day's room is one they went live in (D-6).
+ *
+ * And an event's room is listed only to somebody who checked in at the event
+ * (D-064, `eventRoomAdmits`): a member row an RSVP wrote before is not a room,
+ * nor an unread count. A relation filter, so it is the list's own statement.
+ * A host with no check-in opens the room from the event, not from this list.
  */
-export const EVENT_ROOM_WHERE = {
+export const eventRoomWhere = (userId: string) => ({
   kind: "event" as const,
   status: { in: ["active", "locked"] as ("active" | "locked")[] },
-  event: { deleted_at: null, status: { not: "draft" as const } },
-}
+  event: {
+    deleted_at: null,
+    status: { not: "draft" as const },
+    OR: [{ kind: "venue_day" as const }, { check_ins: { some: { user_id: userId, check_in_time: { not: null } } } }],
+  },
+})
 
 /*
  * No `_count` of messages here: Prisma runs it as a `LEFT JOIN (SELECT … COUNT(*)
