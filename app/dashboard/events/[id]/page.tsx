@@ -42,6 +42,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /**
+ * Logged issues as a venue is sent them (`alertsForVenue`). Its copy of the entry alert asks the night's complaint
+ * names it is given (`raised`, SCRUM-1494), read only when there is one to decide. The night's names, not the
+ * window's the alert was logged in: a name the night withholds is withheld here too, whatever the window held.
+ */
+async function issuesForVenue<T extends { kind: string; body: string }>(event: Parameters<typeof buildFeedbackDigest>[0], issues: T[]): Promise<T[]> {
+  const raised = issues.some((i) => i.kind === "entry_backing_up") ? (await buildFeedbackDigest(event, "venue", null)).raised : []
+  return alertsForVenue(issues, raised)
+}
+
+/**
  * The event's front door.
  *
  * This page used to render the staged editor, so opening an event to see how it
@@ -130,7 +140,7 @@ export default async function EventDetailPage({
            * sentence (SCRUM-516), here on the server: the props are in the
            * page's payload.
            */
-          issues={permissions.canEdit ? issues : alertsForVenue(issues)}
+          issues={permissions.canEdit ? issues : await issuesForVenue(event, issues)}
         />
       </div>
     )
@@ -264,7 +274,7 @@ export default async function EventDetailPage({
    * a guard pins as the one place the page's counts are read together.
    */
   const history = overview.state === "over" && permissions.canOperate ? await issuesFor(event.id) : null
-  const alertHistory = history && (permissions.canEdit ? history : alertsForVenue(history))
+  const alertHistory = history && (permissions.canEdit ? history : await issuesForVenue(event, history))
 
   /*
    * The per-event half of curation health.

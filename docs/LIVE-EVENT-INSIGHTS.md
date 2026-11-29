@@ -51,7 +51,12 @@ research's crowd-density and queue-bottleneck alerting.
 
 **Post-event feedback digest** with a disclosure floor (a category raised by
 fewer than five people is named but its messages are held back so nobody is
-identified) and tap-to-correct labels. Its quotes carry no pseudonym and the hour
+identified) and tap-to-correct labels. A correction that would change which
+categories are held back, or touch one that is, is refused with the words of any
+failed correction and audited (`feedback.label_correction_refused`, SCRUM-1494):
+moved one at a time, quotes would otherwise count a held category. The entry
+alert fires on entry-queue complaints raised at all, not on a count, and a venue
+gets it only when entry queue is among the names it is shown. Its quotes carry no pseudonym and the hour
 only, in the event's zone, and come 20 at a time (`?quotes=`; owner approval 7,
 SCRUM-1051).
 
