@@ -8,8 +8,8 @@ yet; each item that is picked gets the design chain and a drive.
 
 ## What already exists (verified by driving it)
 
-**Identity is safe on every organizer/venue/sponsor surface.** Driven as Arjun
-(organizer), Fatima (venue owner) and Meera (sponsor): the room, the members
+**Identity is safe on every organizer and venue surface.** Driven as Arjun
+(organizer) and Fatima (venue owner): the room, the members
 list, the live tab, the feedback digest and the chatrooms index all show the
 **pseudonym** ("Cosmic Panda"), never a real name, email or user id. The
 attendee roster at `/dashboard/attendees` used to be the exception -- by
@@ -18,9 +18,14 @@ ruling b, 2026-09-28) it shows the same HMAC label as the CSV export, with the
 counts, and no name, email, phone or photo. The rule that a host never sees a
 real attendee name now holds on every host surface;
 `app_admin` keeps the person on `/dashboard/users` and in the room feed.
-Venue owner and sponsor get the
-room read-only and the pseudonyms; sponsor is bounced from an event they do not
-run.
+A venue owner operates the room (moderation, pseudonyms, counts as ranges) for
+events from its claim on. A sponsor never sees the room: an organisation with an
+approved placement may send its sponsored message and reads reach as a floored
+count (`lib/sponsor-reach.ts`), and gets no event page, live tab, room feed or
+pseudonym, because `eventPermissions` never reads a placement
+(`__tests__/integration/sponsor-never-sees-the-room.itest.ts`). A member of an
+organisation that both holds a brand and runs the event gets that event as its
+host.
 
 **The live tab is a real ops surface.** `lib/live-snapshot.ts` +
 `lib/live-metrics.ts`, recomputed every 5s for watched events and swept every

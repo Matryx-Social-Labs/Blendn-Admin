@@ -3306,6 +3306,12 @@
       "mutation": "(M1) loops.stale always []. (M2) a stale loop turns the status degraded.",
       "observed": "M1: 1 of 13 failing. M2: 1 of 13. Restored each from a copy; 13 of 13.",
       "date": "2026-11-27"
+    },
+    "sponsor-never-sees-the-room.itest.ts": {
+      "guards": "SCRUM-1453 (insights/10), on a db:migrate database: a sponsor-only organisation (may_sponsor, a brand, an APPROVED placement at the event, neither host nor venue owner) holds the sponsored-message grant (resolveSponsorGrant) and is still denied by eventPermissions, the event page loader (redirect to /dashboard/events, so no Live, Room chat, Feedback or Door tab), the ops socket view (eventOpsView null) and the room feed route (403, no pseudonym on the wire). The host's reads are asserted beside each, so a broken fixture cannot pass as a denial.",
+      "mutation": "Each applied to a copy of the file and restored from it. (M1) lib/event-page.ts: loadEventPage lets through an actor with resolveSponsorGrant for the event. (M2) lib/socket-ops-auth.ts: eventOpsView lets through an actor with the grant. (M3) app/api/events/[id]/chat/messages/route.ts: the grant gives canOperate. (M4) lib/rbac.ts: eventPermissions gives role 'sponsor' the venue's row (the claim docs/LIVE-EVENT-INSIGHTS.md made).",
+      "observed": "M1: 1 of 5 failing (the event page). M2: 1 of 5 (ops socket). M3: 1 of 5 (room feed). M4: 4 of 5 (all but the grant test). Restored each from a copy; 5 of 5 on blendn_t10 (migrate deploy).",
+      "date": "2026-11-29"
     }
   },
   "grandfathered": [
