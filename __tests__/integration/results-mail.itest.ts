@@ -244,6 +244,7 @@ describe("met someone (SCRUM-1526)", () => {
   it("at the floor with nobody met: the panel's zero and its sentence", async () => {
     const owner = await person("met-zero-owner")
     const id = await night(await org([[owner, "owner"]]), { came: 8 })
+    expect((await eventInsights(id)).funnel).toMatchObject({ held: false, met: { count: 0, pct: 0 }, connections: 0 })
     await sendResultsMails(NOW)
     expect(mailFor(owner)[0].text).toContain("\nMet someone: 0 · 0%. No connections: a pair counts once both say yes.\n")
   })
