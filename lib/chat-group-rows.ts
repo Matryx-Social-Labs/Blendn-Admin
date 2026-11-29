@@ -222,8 +222,10 @@ export async function buildChatRows({ userId, memberships, others, notUnread, bl
        * (D-19, F14).
        */
       hereCount: venueDay ? null : here.get(membership.chat_group.event.id)?.hereCount ?? 0,
-      /** Of `hereCount`, seen or checked in within 30 minutes (SCRUM-1232); null with it. */
+      /** Deprecated: equals `hereCount` (SCRUM-1573); null with it. */
       hereConfirmed: venueDay ? null : here.get(membership.chat_group.event.id)?.hereConfirmed ?? 0,
+      /** Still checked in, not seen for 30 minutes: "here earlier" (D-065); null with `hereCount`. */
+      earlierCount: venueDay ? null : here.get(membership.chat_group.event.id)?.earlierCount ?? 0,
       /** `hereCount` under its old name, for the apps installed before it: every one of them prints it as "N in the room". */
       memberCount: venueDay ? null : here.get(membership.chat_group.event.id)?.hereCount ?? 0,
       unreadCount: unreadOf(membership),

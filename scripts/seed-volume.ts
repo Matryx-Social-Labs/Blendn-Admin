@@ -138,9 +138,9 @@ async function seed() {
   console.log("  messages done")
 
   await db.$executeRawUnsafe(`
-    INSERT INTO event_check_ins (id, event_id, user_id, status, check_in_time, latitude, longitude, created_at, updated_at)
+    INSERT INTO event_check_ins (id, event_id, user_id, status, check_in_time, last_seen_at, latitude, longitude, created_at, updated_at)
     SELECT gen_random_uuid(), e.id, '${TAG}_u' || (1 + ((e.rn * 25 + c) % ${SCALE.users})),
-           'checked_in', NOW(), 12.9, 77.6, NOW(), NOW()
+           'checked_in', NOW(), NOW(), 12.9, 77.6, NOW(), NOW()
     FROM (SELECT id, ROW_NUMBER() OVER () AS rn FROM events WHERE slug LIKE '${TAG}-%' LIMIT 2000) e,
          generate_series(1, 25) c
     ON CONFLICT DO NOTHING`)

@@ -18,7 +18,37 @@ import { Pool } from "pg"
  */
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 
-export const db = new PrismaClient({ adapter: new PrismaPg(pool) })
+/**
+ * An open check-in a fixture writes is seen as it is written, as every door
+ * stamps `last_seen_at` at arrival (lib/check-in-core.ts). "Here now" is a ping
+ * in the last 30 minutes (D-065, SCRUM-1573), so a fixture row left with no
+ * stamp would read "here earlier" at once, which no real check-in does. Only
+ * when the fixture says nothing: one that sets `last_seen_at` (a date, or null)
+ * keeps it, and ageing a row afterwards (`update`, `updateMany`) is untouched.
+ */
+type CheckInWrite = { status?: unknown; last_seen_at?: unknown }
+const seenAsWritten = <T extends CheckInWrite>(data: T): T =>
+  data.status === "checked_in" && data.last_seen_at === undefined ? { ...data, last_seen_at: new Date() } : data
+
+export const db = new PrismaClient({ adapter: new PrismaPg(pool) }).$extends({
+  query: {
+    event_check_ins: {
+      create: ({ args, query }) => query({ ...args, data: seenAsWritten(args.data as CheckInWrite) as typeof args.data }),
+      createMany: ({ args, query }) =>
+        query({
+          ...args,
+          data: (Array.isArray(args.data) ? args.data.map((d) => seenAsWritten(d)) : seenAsWritten(args.data)) as typeof args.data,
+        }),
+      upsert: ({ args, query }) =>
+        query({
+          ...args,
+          create: seenAsWritten(args.create as CheckInWrite) as typeof args.create,
+          update: seenAsWritten(args.update as CheckInWrite) as typeof args.update,
+        }),
+    },
+  },
+  // The same client to every caller (scripts take a PrismaClient): the extension only adds the stamp.
+}) as unknown as PrismaClient
 
 export async function closeDb() {
   await db.$disconnect()

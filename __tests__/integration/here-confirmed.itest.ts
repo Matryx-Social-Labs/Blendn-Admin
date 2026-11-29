@@ -4,20 +4,21 @@ import { Client } from "pg"
 process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
 process.env.NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET ?? "itest-nextauth-secret-0123456789abcdefghij"
 
-import { HERE_NOW, hereNow, hereNowFor } from "@/lib/attendee-counts"
+import { hereNow, hereNowFor } from "@/lib/attendee-counts"
 import { headcount } from "@/lib/presence-sessions"
-import { inRoomWhere } from "@/lib/event-kind"
+import { hereNowWhere } from "@/lib/event-kind"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { CONFIRMED_WINDOW_MINUTES } from "@/lib/presence"
 
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
 
 /**
- * "Here" says how much of it is confirmed (SCRUM-1232). Pings are foreground
- * only, so `hereCount` is "arrived and not seen leaving": a phone that went home
- * in a pocket stays in it until the end + 60. `hereConfirmed` is the part of it
- * that was seen, or checked in, within `CONFIRMED_WINDOW_MINUTES` -- served next
- * to `hereCount`, which does not change, from the same one read.
+ * "Here" is a ping within `CONFIRMED_WINDOW_MINUTES` (SCRUM-1232, then D-065 /
+ * SCRUM-1573): `hereCount` is the people seen within the window, `earlierCount`
+ * the rest still checked in, from one read; `hereConfirmed` is deprecated and
+ * equals `hereCount`. Every door stamps `last_seen_at` at arrival, so a fresh
+ * check-in is here with no ping. The host's live tab keeps its own column
+ * (`unconfirmed`, presence sessions) on the same 30 minutes.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -88,34 +89,29 @@ async function everyCount(eventId: string, roomId: string, viewer: string, city:
   const token = signAccessToken(viewer, `${viewer}@itest.invalid`)
   const params = { params: Promise.resolve({ eventId }) }
   const list = await (await groups.GET(new NextRequest("http://localhost/api/mobile/chat/groups", auth(token)))).json()
-  const row = (list.data.groups as { id: string; hereCount: number; hereConfirmed: number }[]).find((g) => g.id === roomId)
+  const row = (list.data.groups as { id: string; hereCount: number; hereConfirmed: number; earlierCount: number }[]).find((g) => g.id === roomId)
   const p = (await (await preview.GET(new NextRequest(`http://localhost/api/mobile/events/${eventId}/room-preview`, auth(token)), params)).json()).data
   const d = (await (await detail.GET(new NextRequest(`http://localhost/api/mobile/events/${eventId}`, auth(token)), params)).json()).data.stats
   const cards = (await (await eventsList.GET(new NextRequest(`http://localhost/api/mobile/events?limit=11&city=${encodeURIComponent(city)}`, auth(token)))).json()).data
-    .events as { id: string; hereCount: number; hereConfirmed: number }[]
+    .events as { id: string; hereCount: number; hereConfirmed: number; earlierCount: number }[]
   const card = cards.find((e) => e.id === eventId)
   return {
-    prismaHereCount: await db.event_check_ins.count({ where: { event_id: eventId, ...HERE_NOW, ...inRoomWhere() } }),
+    prismaHereCount: await db.event_check_ins.count({ where: { event_id: eventId, kind: "attendee", user: { suspended_at: null }, ...hereNowWhere() } }),
     helper: await hereNowFor(eventId),
     batched: (await hereNow([eventId])).get(eventId),
-    row: { hereCount: row?.hereCount, hereConfirmed: row?.hereConfirmed },
-    preview: { hereCount: p.hereCount, hereConfirmed: p.hereConfirmed },
-    detail: { hereCount: d.hereCount, hereConfirmed: d.hereConfirmed },
-    card: { hereCount: card?.hereCount, hereConfirmed: card?.hereConfirmed },
+    row: { hereCount: row?.hereCount, hereConfirmed: row?.hereConfirmed, earlierCount: row?.earlierCount },
+    preview: { hereCount: p.hereCount, hereConfirmed: p.hereConfirmed, earlierCount: p.earlierCount },
+    detail: { hereCount: d.hereCount, hereConfirmed: d.hereConfirmed, earlierCount: d.earlierCount },
+    card: { hereCount: card?.hereCount, hereConfirmed: card?.hereConfirmed, earlierCount: card?.earlierCount },
   }
 }
 
-const both = (hereCount: number, hereConfirmed: number) => ({
-  prismaHereCount: hereCount,
-  helper: { hereCount, hereConfirmed },
-  batched: { hereCount, hereConfirmed },
-  row: { hereCount, hereConfirmed },
-  preview: { hereCount, hereConfirmed },
-  detail: { hereCount, hereConfirmed },
-  card: { hereCount, hereConfirmed },
-})
+const both = (hereCount: number, earlierCount: number) => {
+  const n = { hereCount, hereConfirmed: hereCount, earlierCount }
+  return { prismaHereCount: hereCount, helper: n, batched: n, row: n, preview: n, detail: n, card: n }
+}
 
-describe("hereConfirmed: the part of hereCount seen or checked in within the window", () => {
+describe("hereCount is the people seen within the window; earlierCount the rest still checked in", () => {
   let w: Awaited<ReturnType<typeof room>>
   let viewer: string, c: string
 
@@ -132,8 +128,8 @@ describe("hereConfirmed: the part of hereCount seen or checked in within the win
     await w.seat(c, minutesAgo(60), minutesAgo(45))
     await w.seat(d, minutesAgo(60), minutesAgo(45))
     await db.user.update({ where: { id: d }, data: { suspended_at: new Date() } })
-    // A has sent no ping yet: confirmed by the check-in alone (the `check_in_time` arm).
-    await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: a }, data: { last_seen_at: null } })
+    // A has sent no ping yet: here by the arrival stamp (the fixture writes what every door writes;
+    // the door's own stamp is pinned in presence-weak-or-lone-fix.itest.ts).
     viewer = a
   }, 60_000)
 
@@ -141,13 +137,13 @@ describe("hereConfirmed: the part of hereCount seen or checked in within the win
     expect(CONFIRMED_WINDOW_MINUTES).toBe(30)
   })
 
-  it("A, B, C here; A and B confirmed; D (suspended) in neither", async () => {
-    expect(await everyCount(w.eventId, w.roomId, viewer, w.city)).toEqual(both(3, 2))
+  it("A and B here; C here earlier; D (suspended) in neither", async () => {
+    expect(await everyCount(w.eventId, w.roomId, viewer, w.city)).toEqual(both(2, 1))
   })
 
   it("is one statement, the read that already counted hereCount", async () => {
     const { result, statements } = await statementsDuring(() => hereNowFor(w.eventId))
-    expect(result).toEqual({ hereCount: 3, hereConfirmed: 2 })
+    expect(result).toEqual({ hereCount: 2, hereConfirmed: 2, earlierCount: 1 })
     expect(statements).toHaveLength(1)
     expect(statements[0]).toMatch(/FILTER/)
   })
@@ -157,15 +153,15 @@ describe("hereConfirmed: the part of hereCount seen or checked in within the win
     expect(await headcount({ eventId: w.eventId })).toMatchObject({ insideGuests: 4, unconfirmed: 2 })
   })
 
-  it("C pings: confirmed again, and hereCount does not move", async () => {
+  it("C pings: here again, and nobody is here earlier", async () => {
     // What the presence route writes on a ping it persists (lib/presence.ts shouldPersistPing).
     await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: c }, data: { last_seen_at: new Date() } })
-    expect(await everyCount(w.eventId, w.roomId, viewer, w.city)).toEqual(both(3, 3))
+    expect(await everyCount(w.eventId, w.roomId, viewer, w.city)).toEqual(both(3, 0))
   })
 })
 
-describe("hereConfirmed treats people exactly as hereCount does", () => {
-  it("hidden and blocked-by-the-viewer people count in both; staff and the checked-out in neither; never above hereCount", async () => {
+describe("earlierCount treats people exactly as hereCount does", () => {
+  it("hidden and blocked-by-the-viewer people count; staff and the checked-out in neither number", async () => {
     const w = await room("hx")
     const viewer = await person("hx_viewer")
     const hidden = await person("hx_hidden")
@@ -186,19 +182,18 @@ describe("hereConfirmed treats people exactly as hereCount does", () => {
       data: { status: "checked_out", check_out_time: new Date() },
     })
 
-    // viewer, hidden, blocked inside and recent; silent inside, unconfirmed.
-    const counts = await everyCount(w.eventId, w.roomId, viewer, w.city)
-    expect(counts).toEqual(both(4, 3))
-    expect(counts.helper.hereConfirmed).toBeLessThanOrEqual(counts.helper.hereCount)
+    // viewer, hidden, blocked here and recent; silent checked in, here earlier.
+    expect(await everyCount(w.eventId, w.roomId, viewer, w.city)).toEqual(both(3, 1))
   })
 
-  it("the window is strict at 30 minutes: seen 29 minutes ago is confirmed, 31 is not", async () => {
+  it("the window is strict at 30 minutes and reads the ping only: seen 29 minutes ago is here, 31 is not", async () => {
     const w = await room("hb")
     await w.seat(await person("hb_29"), minutesAgo(120), minutesAgo(29))
     await w.seat(await person("hb_31"), minutesAgo(120), minutesAgo(31))
     await w.seat(await person("hb_in29"), minutesAgo(29), minutesAgo(90))
     await w.seat(await person("hb_in31"), minutesAgo(31), minutesAgo(90))
-    expect(await hereNowFor(w.eventId)).toEqual({ hereCount: 4, hereConfirmed: 2 })
+    // A check-in 29 minutes ago with an older ping is earlier: the door stamps the ping, so the two cannot differ in life.
+    expect(await hereNowFor(w.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 3 })
   })
 
   it("a page of events is one read, each event its own numbers, an empty room absent", async () => {
@@ -208,15 +203,15 @@ describe("hereConfirmed treats people exactly as hereCount does", () => {
     for (const label of ["hp2_a", "hp2_b", "hp2_c"]) await two.seat(await person(label), minutesAgo(5), minutesAgo(5))
     const { result, statements } = await statementsDuring(() => hereNow([one.eventId, two.eventId, none.eventId]))
     expect(statements).toHaveLength(1)
-    expect(result.get(one.eventId)).toEqual({ hereCount: 2, hereConfirmed: 1 })
-    expect(result.get(two.eventId)).toEqual({ hereCount: 3, hereConfirmed: 3 })
+    expect(result.get(one.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 1 })
+    expect(result.get(two.eventId)).toEqual({ hereCount: 3, hereConfirmed: 3, earlierCount: 0 })
     expect(result.has(none.eventId)).toBe(false)
-    expect(await hereNowFor(none.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0 })
+    expect(await hereNowFor(none.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0, earlierCount: 0 })
   })
 
   it("a room nobody is in is 0 and 0, and an empty list is an empty map", async () => {
     const w = await room("hz")
-    expect(await hereNowFor(w.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0 })
+    expect(await hereNowFor(w.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0, earlierCount: 0 })
     expect((await hereNow([])).size).toBe(0)
   })
 })

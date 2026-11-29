@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { FriendOfferSchema, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
+import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
 
 // Request schemas
 export const SendMessageRequestSchema = z
@@ -167,13 +167,18 @@ export const ChatGroupSchema = z
       .int()
       .nullable()
       .describe(
-        "In the room now: checked in to its event (attendees, not suspended), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
+        "In the room now: here at its event (attendees, not suspended, checked in and seen within the last 30 minutes, D-065), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
       ),
     hereConfirmed: z
       .number()
       .int()
       .nullable()
-      .describe("Of `hereCount`, how many were seen (a ping) or checked in within the last 30 minutes; never more than `hereCount`, same people (attendees, not suspended). Pings stop when the app is in the background, so the rest are probably still here, not gone (SCRUM-1232). Null for a venue day's room, with `hereCount`."),
+      .openapi({ ...HERE_CONFIRMED_DEPRECATED, description: `${HERE_CONFIRMED_DEPRECATED.description} Null with it.` }),
+    earlierCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe(`${EARLIER_COUNT_DESCRIPTION} Null for a venue day's room, with \`hereCount\`.`),
     memberCount: z
       .number()
       .nullable()

@@ -336,3 +336,10 @@ export const RoomPersonFactsFields = {
       "\"regular\" once they came to 2+ distinct events (a multi-day event is one), else \"new\". Null to anybody who runs or hosts the event, and on a raw id's card."
     ),
 }
+
+/** `earlierCount`, wherever `hereCount` is sent (D-065, SCRUM-1573). */
+export const EARLIER_COUNT_DESCRIPTION =
+  "Still checked in, not seen (no ping) for more than 30 minutes: \"here earlier\" (D-065, SCRUM-1573). Exact, the same people rules as `hereCount`; `hereCount + earlierCount` is everyone checked in. Never checked out for the silence; back in `hereCount` with their next ping. Always 0 at a venue day."
+
+/** `hereConfirmed` since SCRUM-1573. */
+export const HERE_CONFIRMED_DEPRECATED = { deprecated: true, description: "Deprecated: always equals `hereCount` since SCRUM-1573; kept so installed apps parse. Read `hereCount` and `earlierCount`." } as const

@@ -81,7 +81,8 @@ beforeEach(() => {
     person("p3", ["running"]),
     person("p4", []),
   ]
-  mockDb.$queryRaw.mockImplementation(async () => [{ event_id: EVENT, here, confirmed: Math.min(here, 2) }])
+  // Two more are checked in and silent: here earlier (D-065).
+  mockDb.$queryRaw.mockImplementation(async () => [{ event_id: EVENT, in_room: here + 2, here }])
   mockDb.event_check_ins.findMany.mockImplementation(async () => pool)
 })
 
@@ -91,20 +92,21 @@ it("returns hereCount and the bucket of how many inside share an interest", asyn
   const res = await call()
   expect(res.status).toBe(200)
   // Five share (techno, house under Music, techno x3): the bucket's floor, 3, never 5.
-  expect(await res.json()).toEqual({ success: true, data: { hereCount: 7, hereConfirmed: 2, tasteMatchCount: 3 } })
+  expect(await res.json()).toEqual({ success: true, data: { hereCount: 7, hereConfirmed: 7, earlierCount: 2, tasteMatchCount: 3 } })
 })
 
 it("says nothing under three who share, even with a crowd inside (the figure is a bucket's floor, never one or two)", async () => {
   const body = await (await call()).json() // p1 and p2 share: two
-  expect(body.data).toEqual({ hereCount: 6, hereConfirmed: 2, tasteMatchCount: null })
+  expect(body.data).toEqual({ hereCount: 6, hereConfirmed: 6, earlierCount: 2, tasteMatchCount: null })
 })
 
-it("uses the roster's exclusions: not me, attendees inside now, show_online on, not suspended", async () => {
+it("uses the roster's exclusions: not me, attendees here now, show_online on, not suspended", async () => {
   await call()
   const where = poolCalls()[0]![0].where
   expect(where).toMatchObject({
     event_id: EVENT,
-    status: "checked_in",
+    // Here now (D-065): the pool is never wider than the count.
+    AND: [expect.objectContaining({ status: "checked_in", OR: [expect.objectContaining({ last_seen_at: expect.anything() }), expect.anything()] })],
     kind: "attendee",
     user_id: { not: ME },
     user: {
@@ -135,7 +137,7 @@ it("leaves out a closed pair and anybody the viewer reported, as the roster does
 it("is null when fewer than three are inside now, and does not even look", async () => {
   here = 2
   const body = await (await call()).json()
-  expect(body.data).toEqual({ hereCount: 2, hereConfirmed: 2, tasteMatchCount: null })
+  expect(body.data).toEqual({ hereCount: 2, hereConfirmed: 2, earlierCount: 2, tasteMatchCount: null })
   expect(poolCalls()).toHaveLength(0)
 })
 
@@ -150,7 +152,7 @@ it("is null when hidden people make up the floor and one visible person is left"
   here = 3
   pool = [person("p1", ["techno"])]
   const body = await (await call()).json()
-  expect(body.data).toEqual({ hereCount: 3, hereConfirmed: 2, tasteMatchCount: null })
+  expect(body.data).toEqual({ hereCount: 3, hereConfirmed: 3, earlierCount: 2, tasteMatchCount: null })
 })
 
 it("is null when the viewer's blocks leave one visible person in a room of three", async () => {
@@ -158,7 +160,7 @@ it("is null when the viewer's blocks leave one visible person in a room of three
   pool = [person("p1", ["techno"]), person("p2", ["techno"])]
   mockBlocks.mockResolvedValue(["p2"])
   const body = await (await call()).json()
-  expect(body.data).toEqual({ hereCount: 3, hereConfirmed: 2, tasteMatchCount: null })
+  expect(body.data).toEqual({ hereCount: 3, hereConfirmed: 3, earlierCount: 2, tasteMatchCount: null })
 })
 
 it("counts a person once however many rows they have", async () => {

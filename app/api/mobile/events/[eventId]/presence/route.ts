@@ -163,12 +163,16 @@ export async function POST(
     // two stores cannot drift apart between pings.
     await touchSession(checkIn.occurrence.id, authUser.userId, now)
     /*
-     * A weak fix (`no_signal`, SCRUM-1326) is no reading: its check-in
-     * `last_seen_at` would pass for the second outside reading that lets the
-     * departure clock run on silence (`evaluatePresence`). The session's
-     * heartbeat above still shows the phone is alive.
+     * A weak fix (`no_signal`, SCRUM-1326) is no reading: after a firm outside
+     * reading (`left_area_at` set) its check-in `last_seen_at` would pass for
+     * the second one that lets the departure clock run on silence
+     * (`evaluatePresence`). With no outside reading on record it is only a
+     * phone that is alive and open, and it keeps the guest here now (D-065):
+     * `evaluatePresence` reads `lastSeenAt` only while `leftAreaAt` is set, and
+     * the first firm outside reading writes both to the same instant below.
+     * The session's heartbeat above shows the phone is alive either way.
      */
-    if (decision.reason !== "no_signal") {
+    if (decision.reason !== "no_signal" || checkIn.left_area_at === null) {
       await db.event_check_ins.update({
         where: { id: checkIn.id },
         data: {

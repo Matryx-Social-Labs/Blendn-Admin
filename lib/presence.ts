@@ -32,14 +32,39 @@ import { evaluateCheckIn, MAX_GPS_ACCURACY_METERS, type Geofence, type LatLng } 
 export const PING_INTERVAL_MINUTES = 5
 
 /**
- * Inside AND seen, or checked in, this recently: "confirmed here" (SCRUM-1232).
- * Pings are foreground only, so silence is a pocketed phone as often as a
- * departure: nobody leaves the count for it. This only says how much of the
- * count was observed: `hereConfirmed` on the phone, and its host-side
- * counterpart `unconfirmed` on the live tab (presence sessions, staff
- * included). Db-free, so the live tab can print it.
+ * "Here now" is a ping this recent (D-065, SCRUM-1573). Every door stamps
+ * `last_seen_at` at arrival, so a fresh check-in is here for this long with no
+ * ping. Older than that a guest is "here earlier": still checked in, still
+ * reachable, never counted or listed as here, and never checked out for the
+ * silence (pings are foreground only, so silence is a pocketed phone as often
+ * as a departure). The host's live tab says the same 30 minutes as
+ * `unconfirmed`, on presence sessions, staff included. Db-free, so the live tab
+ * can print it.
  */
 export const CONFIRMED_WINDOW_MINUTES = 30
+
+/** The start of the here-now window: a check-in seen after this is here now. */
+export function seenSince(now: Date = new Date()): Date {
+  return new Date(now.getTime() - CONFIRMED_WINDOW_MINUTES * 60_000)
+}
+
+/**
+ * Here now, for a check-in row already read: open, and seen within the window,
+ * or at a venue day a Go Live window still open (the window is the claim).
+ * `hereNowWhere` (lib/event-kind.ts) is the same rule as a `where`, and
+ * `hereNow` (lib/attendee-counts.ts) as SQL; both tell a venue day by the
+ * event's kind. A row alone cannot without a second statement, so this tells
+ * it by the window: `expires_at` is written only by the venue door's Go Live
+ * (`lib/check-in-core.ts`), never on a real event's check-in.
+ */
+export function isHereNow(
+  row: { status: string; last_seen_at: Date | null; expires_at: Date | null },
+  now: Date = new Date()
+): boolean {
+  if (row.status !== "checked_in") return false
+  if (row.expires_at) return row.expires_at > now
+  return row.last_seen_at !== null && row.last_seen_at > seenSince(now)
+}
 
 /** A cigarette, a phone call, an ATM. Not a departure. */
 export const DEPARTURE_GRACE_MINUTES = 10
@@ -175,7 +200,9 @@ export function evaluatePresence(
    * the way back in is one reading, and must not check anybody out (P-7). The
    * second is `last_seen_at`, which moves while `left_area_at` is set only on a
    * persisted outside reading (an inside one clears it; the ping route never
-   * writes it for a weak fix). Otherwise the day ending closes them.
+   * writes it for a weak fix once `left_area_at` is set — before that, a weak
+   * fix keeps the guest here now, D-065, and cannot be a second reading because
+   * there is no first). Otherwise the day ending closes them.
    */
   const weak = ping?.accuracy != null && ping.accuracy > MAX_GPS_ACCURACY_METERS
   if (verdict === null || weak) {

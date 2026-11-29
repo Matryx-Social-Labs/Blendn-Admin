@@ -9,7 +9,11 @@ import { notHostBannedFrom } from "../room-kind"
  * loading room delivery and push.
  */
 
-/** Checked in at this occurrence now. Spread into an `event_check_ins` filter. */
+/**
+ * Checked in at this occurrence now, pinged or not: crews' reach and eligibility (D-065: a silent member is
+ * still reachable). Not "here now" as a screen shows it; that is `hereNowWhere` (lib/event-kind.ts).
+ * Spread into an `event_check_ins` filter.
+ */
 export function hereNowAt(occurrenceId: string, now: Date = new Date()) {
   return { occurrence_id: occurrenceId, kind: "attendee" as const, status: "checked_in" as const, check_out_time: null, ...inRoomWhere(undefined, now) }
 }

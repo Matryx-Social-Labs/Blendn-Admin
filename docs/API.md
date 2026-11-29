@@ -395,16 +395,19 @@ saves the rest. An event with no city reads `city: null`
 rather than looking up its pin; a city is set when the event is created or its
 pin moves.
 
-**The roster is everyone checked in.** It used to be filtered on `onboarded`, a
+**The roster is everyone here now** — checked in and seen within the last 30
+minutes, as `hereCount` counts them (SCRUM-1573): a guest whose phone has been
+silent longer is "here earlier", on the deck and `/events/:id/people` with
+`insideNow: false`, and back on the roster with their next ping. It used to be filtered on `onboarded`, a
 non-null name and a non-empty `photos` array — three fields the endpoint does not
 serve. Someone who had passed the GPS gate and was standing in the room was
 absent from the list and from the count, for a reason nothing in the response
 could explain.
 
 It still will not equal `/matches`, and should not: matches select on
-`check_in_time: { not: null }`, the roster on `status: "checked_in"`. Someone who
-checked out stays matchable and stops being listed as present — "was here" versus
-"is here".
+`check_in_time: { not: null }`, the roster on here now. Someone who checked out,
+or went silent, stays matchable and stops being listed as present — "was here"
+versus "is here".
 
 ### Room handles
 
@@ -1238,7 +1241,10 @@ anyone is revealed. **There is no score** — the ordering is not
 exposed, because a number implies a precision the data cannot support.
 
 Staff are excluded. People who have checked out are not: they were in the room
-with you, and rank lower rather than disappearing. Everyone with
+with you, and rank lower rather than disappearing. `insideNow` is here now:
+checked in and seen within the last 30 minutes (SCRUM-1573; at a venue day, a
+Go Live window still open), so a guest whose phone has gone silent reads
+`false` ("was here earlier") until their next ping. Everyone with
 `insideNow: true` comes before everyone who left, whatever the score, so the
 page (50) always starts with the people you can walk up to — Meet next keeps
 only those (SCRUM-1055).
@@ -1505,7 +1511,8 @@ not here — never which.
 
 The Recap's "People from tonight" row and its deck (Flow 4 · 4.5): who checked
 in to a night you attended, as the room shows them, marked "Was here", with
-Like (`POST /events/:eventId/matches/likes` takes the handle) and Message.
+`insideNow` true only for somebody here now (checked in and seen within the last
+30 minutes, SCRUM-1573), and Like (`POST /events/:eventId/matches/likes` takes the handle) and Message.
 
 ```
 GET /events/:eventId/people?limit=30&cursor=rh_…
@@ -1617,19 +1624,24 @@ Older clients ignore all three.
 **"Here now" is `hereCount`, not `checkInCount`.** Each event (and the
 detail's `stats`) carries both. `checkInCount` — and `currentCapacity`, the
 same number — is everybody who checked in, left or not, so a night's headline
-does not fall as people go home. `hereCount` is who is inside right now:
-checked in, not checked out, guests only — the Room's and the room preview's
-number. A live card that says "here now" reads `hereCount`.
+does not fall as people go home. `hereCount` is who is here right now:
+checked in, guests only, not suspended, **and seen within the last 30 minutes**
+(D-065, SCRUM-1573): a ping, or the check-in itself, which every door stamps.
+At a venue day the Go Live window still open is the claim instead. The Room's
+and the room preview's number. A live card that says "here now" reads `hereCount`.
 
-**`hereConfirmed` says how much of `hereCount` was seen (SCRUM-1232).** Of
-the people in `hereCount`, how many sent a ping or checked in within the last
-30 minutes. Pings stop when the app is in the background, so a silent phone is
-in a pocket as often as it went home: nobody leaves `hereCount` for silence,
-and the rest are "probably here". Same people as `hereCount` (attendees, not
-suspended), never more. Carried wherever `hereCount` is: each list event, the
-detail's `stats`, `room-preview`, each event room on `GET /chat/groups` (null
-with `hereCount` for a venue day's room) and the sockets' `event:checkin`,
-`event:room:checkin` and `event:checkout`. Older clients ignore it.
+**`earlierCount` is the rest of the people checked in (SCRUM-1573).** Still
+checked in, not seen for more than 30 minutes: pings stop when the app is in
+the background, so these are "here earlier" — never counted as here, never
+checked out for the silence (the departure rule and the end + 60 sweep are
+unchanged), still reachable, and back in `hereCount` with their next ping.
+Exact, same people rules as `hereCount`; `hereCount + earlierCount` is everyone
+checked in. Carried wherever `hereCount` is: each list event, the detail's
+`stats`, `room-preview`, each event room on `GET /chat/groups` (null with
+`hereCount` for a venue day's room) and the sockets' `event:checkin`,
+`event:room:checkin` and `event:checkout` (absent with `hereCount` when the
+count read failed). Always 0 at a venue day. **`hereConfirmed` is deprecated**:
+since SCRUM-1573 it always equals `hereCount`; it stays so installed apps parse.
 
 **Each event carries `goingCount`**: RSVPs with status `going` — not
 `waitlisted`, `maybe` or `not_going`. It is the number `GET /events/:eventId`
@@ -1743,10 +1755,12 @@ and Carnatic as a party.
 
 ### GET /events/:eventId/room-preview — the room from the door
 
-`{ hereCount, hereConfirmed, tasteMatchCount }` for anyone who can open the event (the gate of
+`{ hereCount, earlierCount, hereConfirmed, tasteMatchCount }` for anyone who can open the event (the gate of
 `GET /events/:id`; a draft or a stranger's private event is a 404). No check-in
-needed. `hereCount` is the Room's own number, inside now; `hereConfirmed`
-is how many of them were seen or checked in within the last 30 minutes.
+needed. `hereCount` is the Room's own number, here now (seen within 30 minutes);
+`earlierCount` the people still checked in and not seen since; `hereConfirmed`
+is deprecated and equals `hereCount`. The taste bucket is drawn from the people
+here now.
 
 **`tasteMatchCount` is a bucket, never a count (SCRUM-914).** It is `null`,
 `3` or `10`:
@@ -2429,8 +2443,8 @@ stop 12 hours after the event ends (`CHAT_CLOSED`), and a withdrawn or
 taken-down post closes the room (404). To block or report somebody there, use
 the Lobby's own routes (by post or by ask): the user routes read a Lobby
 room's handle as an unknown id. In an event's room the roster (`/participants`) lists the
-people **in the room now** — checked in to its event, as `hereCount` counts
-them — and its hosts (`admin`, `moderator`) whether or not they are; a member
+people **in the room now** — here now at its event, as `hereCount` counts
+them (a guest silent for 30 minutes drops off until their next ping) — and its hosts (`admin`, `moderator`) whether or not they are; a member
 who checked out or whose window expired is not listed, nor anybody the deck
 leaves out (a block, a closed conversation, somebody you reported, a friend).
 Its `totalCount` is the people listed, not the headcount: "show online status"
@@ -2787,14 +2801,16 @@ is the place, not by `event.title` ("Venue day · ‹place› · ‹date›", bo
 go live and expire, is the differencing the venue's bucket exists to stop (D-19).
 
 An event's room carries `hereCount`: how many are **in the room now**, the
-Room's own number — checked in, attendees, not suspended (`hereNowFor`, the
+Room's own number — here now (seen within 30 minutes), attendees, not suspended (`hereNowFor`, the
 same figure as `room-preview`, the events list, `GET /events/:id`'s
 `stats.hereCount` and the sockets' `hereCount`). Never the room's members: a
 member row outlives the check-in (a checkout or an expiry leaves it `active`),
 so a count of members was everybody ever in who had not pressed Leave.
 `memberCount` is the same number under its old name, for the apps installed
-before `hereCount`. `hereConfirmed` is how many of `hereCount` were seen or
-checked in within the last 30 minutes (null with it).
+before `hereCount`. `earlierCount` is the people still checked in and not seen
+for 30 minutes (null with `hereCount`); `hereConfirmed` is deprecated and equals
+`hereCount`. `isCheckedIn` below is the caller's own check-in and does not look
+at pings.
 
 Each group carries `isCheckedIn` — the caller is `checked_in` to that event with
 no `check_out_time`, so the room is live for them right now. The app lifts those
@@ -3334,7 +3350,9 @@ already is: counted in the headcount, listed nowhere.
   `event_likes` between them, so an unfriend cannot resurrect a match.
 - **Friends here:** `GET /events/:id/friends-here?order=recent|name&limit&cursor&q`
   → `{ friends: [{ userId, name, photo }], total, nextCursor }`. Your friends
-  checked in at the event who turned on "Friends can see I'm here"
+  here now at the event (checked in and seen within the last 30 minutes,
+  SCRUM-1573; nothing is sent when a friend crosses the 30 minutes, the next
+  read has it) who turned on "Friends can see I'm here"
   (`friends_see_me_in_rooms`) and have "Show online status" on, by REAL id (open
   the DM with `POST /friends/:userId/conversation`). Not reciprocal (it is the
   friend's consent). Not listed: staff, suspended, checked out, a match still
