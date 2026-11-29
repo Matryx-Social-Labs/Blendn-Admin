@@ -328,12 +328,20 @@ export function mutedByRole(muterRole: string): Exclude<MutedBy, "auto"> {
  * Who muted somebody, from their row's `muted_by`, as the one word the muted
  * person is told (`MutedBy`): NULL is the room's filter, anybody else is a
  * person, told apart by their role. Undefined when the muter's account is
- * gone: muted, by nobody named. Call it only for a member who is muted.
+ * gone or cannot be read: muted, by nobody named, which is what a client does
+ * with an absent value, so a failed lookup never fails the read or the refusal
+ * it rides on. Never throws. Call it only for a member who is muted.
  */
 export async function mutedByOf(mutedById: string | null): Promise<MutedBy | undefined> {
   if (mutedById === null) return "auto"
-  const muter = await db.user.findUnique({ where: { id: mutedById }, select: { role: true } })
-  return muter ? mutedByRole(muter.role) : undefined
+  try {
+    const muter = await db.user.findUnique({ where: { id: mutedById }, select: { role: true } })
+    if (!muter) logger.warn("Muter account not found; mute shown as by nobody named", { mutedById })
+    return muter ? mutedByRole(muter.role) : undefined
+  } catch (error) {
+    logger.error("Muter lookup failed; mute shown as by nobody named", { mutedById, error: String(error) })
+    return undefined
+  }
 }
 
 /**

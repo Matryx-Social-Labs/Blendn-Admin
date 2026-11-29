@@ -1,6 +1,8 @@
 const mockFindUser = jest.fn()
 jest.mock("@/lib/db", () => ({ db: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } } }))
 jest.mock("@/lib/socket-server", () => ({ emitChatMessageHidden: jest.fn(), emitChatMemberMuted: jest.fn() }))
+const mockLogError = jest.fn()
+jest.mock("@/lib/logger", () => ({ logger: { error: (...a: unknown[]) => mockLogError(...a), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }))
 
 import { mutedByOf, mutedRefusal } from "@/lib/moderation/actions"
 import { mutedRefusalResponse } from "@/lib/muted-refusal-response"
@@ -35,14 +37,26 @@ describe("mutedByOf", () => {
     }
   })
 
-  it("is staff when the muter is an app admin", async () => {
+  it("is staff when the muter is an app admin, looked up by the muter's id and role alone", async () => {
     mockFindUser.mockResolvedValueOnce({ role: "app_admin" })
     expect(await mutedByOf("muter-2")).toBe("staff")
+    expect(mockFindUser).toHaveBeenCalledWith({ where: { id: "muter-2" }, select: { role: true } })
   })
 
   it("names nobody when the muter's account is gone", async () => {
     mockFindUser.mockResolvedValueOnce(null)
     expect(await mutedByOf("gone")).toBeUndefined()
+  })
+
+  it("names nobody, and logs, when the lookup fails: the refusal still goes out", async () => {
+    mockFindUser.mockRejectedValueOnce(new Error("connection reset"))
+    expect(await mutedByOf("muter-3")).toBeUndefined()
+    expect(mockLogError).toHaveBeenCalledWith(expect.stringContaining("Muter lookup failed"), expect.objectContaining({ mutedById: "muter-3" }))
+
+    mockFindUser.mockRejectedValueOnce(new Error("connection reset"))
+    const res = await mutedRefusalResponse({ muted_by: "muter-3" })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ success: false, error: "You are muted in this room.", errorCode: "USER_MUTED" })
   })
 })
 

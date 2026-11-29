@@ -151,6 +151,7 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
   }
 
   const expected = { auto: "auto", host: "host", staff: "staff", control: undefined } as const
+  const reactTo = (await db.chat_messages.create({ data: { chat_group_id: roomId, user_id: people.control.id, content: `${tag} react to me` }, select: { id: true } })).id
 
   // The "Just now" line's source: each muted guest's own copy says who; the bystander's never does.
   for (const key of ["auto", "host", "staff"] as const) {
@@ -175,8 +176,17 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
     const sent = await send.json()
     console.log(`[drive] ${key}: send ${send.status()} ${JSON.stringify({ errorCode: sent.errorCode, mutedBy: sent.mutedBy, error: sent.error })}`)
 
+    // The other two refusals the composer can meet: a send through the room's own route, and a reaction.
+    const groupSend = await app.post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content: `${tag} hello again from ${key}`, type: "text" } })
+    const groupSent = await groupSend.json()
+    const react = await app.post(`/api/mobile/chat/groups/${roomId}/messages/${reactTo}/reactions`, { data: { emoji: "🔥" } })
+    const reacted = await react.json()
+    console.log(`[drive] ${key}: group send ${groupSend.status()} ${JSON.stringify({ errorCode: groupSent.errorCode, mutedBy: groupSent.mutedBy })}; reaction ${react.status()} ${JSON.stringify({ errorCode: reacted.errorCode, reasonCode: reacted.reasonCode, mutedBy: reacted.mutedBy })}`)
+
     const row = await readBack(people[key].id, key)
     if (key === "control") {
+      expect(groupSend.status()).toBe(201)
+      expect(react.status()).toBeLessThan(300)
       for (const w of writes) {
         expect(w.reason).toBeNull()
         expect(w).not.toHaveProperty("mutedBy")
@@ -188,10 +198,22 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
     for (const w of writes) expect(w).toMatchObject({ allowed: false, reason: "muted", mutedBy: expected[key] })
     expect(send.status()).toBe(403)
     expect(sent).toMatchObject({ errorCode: "USER_MUTED", mutedBy: expected[key] })
+    expect(groupSend.status()).toBe(403)
+    expect(groupSent).toMatchObject({ errorCode: "USER_MUTED", mutedBy: expected[key] })
+    expect(react.status()).toBe(403)
+    expect(reacted).toMatchObject({ errorCode: "USER_MUTED", reasonCode: "muted", mutedBy: expected[key] })
     expect(row.status).toBe("muted")
     expect(row.muted_at).not.toBeNull()
     expect(row.muted_by).toBe(key === "auto" ? null : key === "host" ? host.id : admin.id)
   }
+
+  // A refusal that is not a mute (the room locked) carries no mutedBy.
+  await db.chat_groups.update({ where: { id: roomId }, data: { status: "locked" } })
+  const lockedWrite = (await (await apps.control.get(`/api/mobile/chat/groups/${roomId}/messages`)).json()).data.write
+  console.log(`[drive] control in a locked room: write ${JSON.stringify(lockedWrite)}`)
+  expect(lockedWrite.reason).toBe("locked")
+  expect(lockedWrite).not.toHaveProperty("mutedBy")
+  await db.chat_groups.update({ where: { id: roomId }, data: { status: "active" } })
 
   // The words, pinned: the host's and the filter's are unchanged; staff's blames nobody.
   const sentence = async (key: "auto" | "host" | "staff") =>
