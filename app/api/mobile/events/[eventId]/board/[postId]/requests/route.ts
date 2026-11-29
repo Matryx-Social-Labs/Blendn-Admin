@@ -5,10 +5,9 @@ import { z } from "zod"
 import { ALREADY_ASKED, boardRefusal, lobbyState, lobbyStateRefusal } from "@/lib/board"
 import { asTheAskerSees, boardWriteDenial, checkBoardText } from "@/lib/board-access"
 import { lockPair, pairIsLinked } from "@/lib/friends"
-import { knownToEachOther, REACHABLE } from "@/lib/room-people"
+import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import { BOARD } from "@/lib/constants"
 import { hidesTickets } from "@/lib/lobby"
-import { blockCounterparties } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { attendeeEventAccess, eventAccessResponse } from "@/lib/event-access"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
@@ -106,22 +105,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     /*
-     * Blocks reach the board.
+     * Whoever's post the asker's Lobby hides (`hiddenInRooms`): a block either
+     * way, a closed pair, somebody they reported, a friend (the owner's rule,
+     * D19). Someone you blocked must not be able to reach you either, and a
+     * board request is a message to a stranger with a name attached at the
+     * other end.
      *
-     * `blockCounterparties` is both directions, which is the half that gets
-     * missed: someone you blocked must not be able to reach you either, and a
-     * board request is a message to a stranger with a name attached to it at
-     * the other end. This is the sixth surface the block has had to be taught
-     * about, which is the argument for `enforce()` in the plan.
-     *
-     * The refusal is deliberately the same sentence as a deleted post. Telling
-     * the asker they have been blocked tells them a fact about somebody else's
-     * decision, which is the one thing a block should not leak.
+     * The refusal is deliberately the same sentence as a deleted post: the post
+     * is not in their Lobby, and telling the asker why tells them a fact about
+     * somebody else's decision, which is the one thing a block should not leak.
      */
-    const blocked = await blockCounterparties(user.userId)
-    // A friend's post is not on your board, and an ask to it is answered as a taken-down
-    // post: the blocked author's answer (the owner's rule, D19).
-    if (blocked.includes(post.author_id) || (await knownToEachOther(user.userId, post.author_id))) {
+    if ((await hiddenInRooms(user.userId)).has(post.author_id)) {
       return notFoundResponse("That post is no longer in the Lobby")
     }
 

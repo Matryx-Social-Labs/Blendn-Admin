@@ -102,7 +102,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * members ARE friends, and its room is named.
      */
     const hidden =
-      chatGroup.kind === "event" ? [...(await hiddenInRooms(authUser.userId))] : await keptApartIn(authUser.userId, chatGroup.kind)
+      chatGroup.kind === "event" ? [...(await hiddenInRooms(authUser.userId))] : await keptApartIn(authUser.userId)
     /*
      * In a room that is not an event's, only the people its owner admits: a
      * member row is not membership there (F8). Null for an event's room.

@@ -7,7 +7,8 @@ import { boardPseudonyms, boardWriteDenial, checkBoardText, hideBoardPostIfFlagg
 import { chatClosesAt, doorsAt } from "@/lib/chat-window"
 import { BOARD } from "@/lib/constants"
 import { db } from "@/lib/db"
-import { filteredWhere, hiddenAuthorsFor, hidesTickets, hostPostFor, livePostsWhere, lobbyCounts, lobbyEventSelect, matchRecipients, postSelect, shapePosts } from "@/lib/lobby"
+import { filteredWhere, hidesTickets, hostPostFor, livePostsWhere, lobbyCounts, lobbyEventSelect, matchRecipients, postSelect, shapePosts } from "@/lib/lobby"
+import { hiddenInRooms } from "@/lib/room-people"
 import { moderateLobbyPhoto } from "@/lib/lobby-photo"
 import { lobbyDoor } from "@/lib/lobby-route"
 import { notifyLobbyMatch } from "@/lib/push-notifications"
@@ -70,8 +71,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (!filters.success) return validationErrorResponse(filters.error)
     const filter = { kind: filters.data.kind, subKind: filters.data.subKind, mine: filters.data.filter === "mine", replies: filters.data.filter === "replies" }
 
-    // Both directions, as the ask already is, and friends (the owner's rule): a friend must never meet a friend as a pseudonym.
-    const hidden = await hiddenAuthorsFor(userId)
+    // The room's list (`hiddenInRooms`): blocks either way, closed pairs, the reported, and friends (a friend never meets a friend as a pseudonym).
+    const hidden = [...(await hiddenInRooms(userId))]
 
     /*
      * Live posts only, newest first, a page at a time (`?limit=` default 100, `?cursor=`), filtered on the server

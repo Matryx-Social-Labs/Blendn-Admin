@@ -3,7 +3,7 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { blockCounterparties } from "@/lib/conversations"
+import { keptApartIn } from "@/lib/conversations"
 import { hiddenWaveLineIds } from "@/lib/crews/wave-lines"
 import { PAGINATION } from "@/lib/constants"
 import {
@@ -48,7 +48,8 @@ export async function GET(request: NextRequest) {
     /*
      * A row says only what the room's history would show this viewer: no
      * preview, sender or unread count from somebody in a block with them,
-     * either way — the history route's own filter (`blockCounterparties`).
+     * either way, a closed pair or somebody they reported — the history route's
+     * own filter (`keptApartIn`).
      * Counted, or previewed, a blocked person's message told the blocker they
      * were still talking (step 9 review of the chat list).
      */
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
      * first page only.
      */
     const [blockedIds, hiddenLineIds, totalCount, rows, others] = await Promise.all([
-      blockCounterparties(authUser.userId),
+      keptApartIn(authUser.userId),
       // Crew rooms go with the first page alone, and only they have these.
       page > 1 ? [] : hiddenWaveLineIds(authUser.userId),
       db.chat_group_members.count({ where: eventRoomsWhere }),

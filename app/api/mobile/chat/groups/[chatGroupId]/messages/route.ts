@@ -2,7 +2,7 @@ import { logger } from "@/lib/logger"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { keptApartIn } from "@/lib/conversations"
+import { keptApartFrom, keptApartIn } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { tallyReactions } from "@/lib/reactions"
 import { answeredWaves, hiddenWaveLineIds } from "@/lib/crews/wave-lines"
@@ -122,10 +122,10 @@ export async function GET(
      * their messages still arrived in the history, over the socket and as a
      * push notification.
      */
-    // …and in a board post's room, a closed conversation's too (`keptApartIn`).
+    // …nor a closed pair's, nor the reported's, in any room (`keptApartIn`).
     // In a crew's, a hidden crew's wave (`hiddenWaveLineIds`).
     const [blockedIds, hiddenLineIds] = await Promise.all([
-      keptApartIn(user.userId, chatGroup.kind),
+      keptApartIn(user.userId),
       chatGroup.kind === "crew" ? hiddenWaveLineIds(user.userId, chatGroupId) : [],
     ])
     const hiddenLines = new Set(hiddenLineIds)
@@ -560,7 +560,7 @@ export async function POST(
     if (refusedWhileDown) return refusedWhileDown
 
     const pendingText = textCheckFor(user.userId, content)
-    const blocked = keptApartIn(user.userId, chatGroup.kind)
+    const blocked = keptApartFrom(user.userId)
     const namesPending = namesInRoom(chatGroup, parentAuthorId ? [user.userId, parentAuthorId] : [user.userId])
     blocked.catch(() => undefined)
     namesPending.catch(() => undefined)

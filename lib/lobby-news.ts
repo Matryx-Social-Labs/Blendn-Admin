@@ -2,15 +2,15 @@ import { Prisma } from "@prisma/client"
 
 import { lobbyState } from "./board"
 import { db } from "./db"
-import { hiddenAuthorsFor, hidesTickets } from "./lobby"
-import { reachableSql } from "./room-people"
+import { hidesTickets } from "./lobby"
+import { hiddenInRooms, reachableSql } from "./room-people"
 
 type NewsEvent = { id: string; start_time: Date; end_time: Date; ticketing_mode: string }
 
 /**
  * Going's "Lobby · N new" (SCRUM-1095, ROADMAP Going 6, owner pick L2): for each event whose Lobby is open, how many
  * live posts by others the caller's Lobby would show after their seen marker (`board_seen`, all of them when there is
- * none). Never the caller's own, never a hidden author's (`hiddenAuthorsFor`) or one who cannot be reached (`reachableSql`), never a spare ticket where the Lobby
+ * none). Never the caller's own, never a hidden author's (`hiddenInRooms`) or one who cannot be reached (`reachableSql`), never a spare ticket where the Lobby
  * hides tickets (`livePostsWhere`'s rules). One grouped query for the page: no N+1.
  *
  * The marker is the newest post's `createdAt` as JSON carried it, to the millisecond, while `created_at` is `now()`'s
@@ -21,7 +21,7 @@ type NewsEvent = { id: string; start_time: Date; end_time: Date; ticketing_mode:
 export async function lobbyNewCounts(viewerId: string, events: readonly NewsEvent[], now: Date = new Date()): Promise<Map<string, number>> {
   const open = events.filter((e) => lobbyState(e, now) === "open")
   if (open.length === 0) return new Map()
-  const hidden = await hiddenAuthorsFor(viewerId)
+  const hidden = [...(await hiddenInRooms(viewerId))]
   const noTickets = open.filter((e) => hidesTickets(e)).map((e) => e.id)
   const rows = await db.$queryRaw<{ event_id: string; n: number }[]>`
     SELECT p.event_id::text AS event_id, count(*)::int AS n

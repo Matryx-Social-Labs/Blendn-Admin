@@ -11,7 +11,7 @@ import {
   outstandingAsk,
   VISIBLE_TO_AUTHOR,
 } from "@/lib/board-access"
-import { blockCounterparties } from "@/lib/conversations"
+import { keptApartIn } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { REACHABLE } from "@/lib/room-people"
@@ -66,7 +66,8 @@ export async function GET(request: NextRequest) {
      * mid-render — rare, and the kind of rare that is impossible to reproduce.
      */
     const now = new Date()
-    const blockedIds = await blockCounterparties(user.userId)
+    // Nobody this person's chat hides: a block either way, a closed pair, somebody they reported (`keptApartIn`).
+    const blockedIds = await keptApartIn(user.userId)
     const blocked = new Set(blockedIds)
     const newest = { created_at: "desc" as const }
     // A closed Lobby's asks are in no list (SCRUM-1026): kept server-side only, then purged.

@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client"
 
-import { blockCounterparties, blockCounterpartiesMany, closedPairKeys, conversationPair } from "./conversations"
+import { blockCounterpartiesMany, conversationPair, keptApartIn } from "./conversations"
 import { blocksBetween } from "./crews/blocks"
 import { db } from "./db"
 
@@ -115,17 +115,13 @@ export async function notStrangersToMany(viewerIds: readonly string[], client: F
  * ONE list because a list that hides fewer people than the deck lets the viewer
  * diff the two and single out the handle of the person they unmatched or
  * reported. The deck, the roster, the participants list, the night's people,
- * the wave lists and the room preview all ask this
+ * the wave lists, the room preview and the Lobby all ask this; a room's chat
+ * asks `keptApartIn`, the same list without the friends
  * (`people-surfaces-exclude-friends.test.ts`); a pair check is `.has(id)`.
  */
 export async function hiddenInRooms(viewerId: string): Promise<Set<string>> {
-  const [blocked, closed, friends, reported] = await Promise.all([
-    blockCounterparties(viewerId),
-    closedPairKeys(viewerId),
-    notStrangersTo(viewerId),
-    db.user_reports.findMany({ where: { reporter_id: viewerId }, select: { reported_id: true }, distinct: ["reported_id"] }),
-  ])
-  return new Set([...blocked, ...closed, ...friends, ...reported.map((r) => r.reported_id)])
+  const [apart, friends] = await Promise.all([keptApartIn(viewerId), notStrangersTo(viewerId)])
+  return new Set([...apart, ...friends])
 }
 
 /**

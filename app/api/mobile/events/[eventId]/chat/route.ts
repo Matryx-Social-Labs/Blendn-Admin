@@ -1,7 +1,7 @@
 import { logger } from "@/lib/logger"
 import { NextRequest, NextResponse } from "next/server"
 import { broadcastAuthorSelect, roomSenderName } from "@/lib/broadcast-author"
-import { blockCounterparties, keptApartIn } from "@/lib/conversations"
+import { keptApartFrom, keptApartIn } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { eventNotFoundResponse, suspensionReasonFor } from "@/lib/event-access"
 import { tallyReactions } from "@/lib/reactions"
@@ -334,9 +334,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * `blocked_users` had never been consulted anywhere in group chat, so
      * blocking someone removed your ability to DM them and nothing else --
      * their messages still arrived in the history, over the socket and as a
-     * push notification.
+     * push notification. Nor a closed pair's, nor the reported's (`keptApartIn`).
      */
-    const blockedIds = await blockCounterparties(authUser.userId)
+    const blockedIds = await keptApartIn(authUser.userId)
 
     const where: Record<string, unknown> = {
       chat_group_id: chatGroup.id,
@@ -839,7 +839,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (refusedWhileDown) return refusedWhileDown
 
     const pendingText = textCheckFor(authUser.userId, content)
-    const blocked = keptApartIn(authUser.userId, "event")
+    const blocked = keptApartFrom(authUser.userId)
     const senderMembershipPending = db.chat_group_members.findUnique({
       where: {
         chat_group_id_user_id: {

@@ -76,6 +76,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await sockets.stop()
+  await db.board_alert_preferences.deleteMany({ where: { event_id: { in: world.events } } })
   await db.board_requests.deleteMany({ where: { event_id: { in: world.events } } })
   await db.board_posts.deleteMany({ where: { event_id: { in: world.events } } })
   await db.event_rsvps.deleteMany({ where: { event_id: { in: world.events } } })
@@ -123,7 +124,16 @@ describe("an event room's chat: lines, history, typing, the rooms list and depar
     expect(senders(on.get(X.id)!)).toContain("S")
     expect(senders(on.get(C.id)!).filter((s) => s === "V")).toHaveLength(2)
     expect(senders(on.get(B.id)!)).not.toContain("V")
-    expect([...new Set(senders(on.get(S.id)!))].sort()).toEqual(["B", "C", "V", "X"])
+    expect([...new Set(senders(on.get(S.id)!))].sort()).toEqual(["B", "C", "S", "V", "X"])
+  })
+
+  // Before any history read: reading the room marks it read.
+  it("V's rooms list previews and counts only lines the history shows", async () => {
+    const list = await api.chatGroups(V)
+    expect(list.status).toBe(200)
+    const row = (list.body.data.groups as { id: string; unreadCount: number; lastMessage: { content: string } | null }[]).find((g) => g.id === roomId)!
+    expect(row.lastMessage?.content).toBe("event from S")
+    expect(row.unreadCount).toBe(2)
   })
 
   it("both history routes leave the same people out for V, and C's still shows V", async () => {
@@ -135,14 +145,6 @@ describe("an event room's chat: lines, history, typing, the rooms list and depar
     expect(viaEvent.body.data.pagination.totalCount).toBe(4)
     expect(historySenders((await api.read(C, roomId)).body.data.messages)).toContain("V")
     expect(historySenders((await api.read(X, roomId)).body.data.messages)).not.toContain("V")
-  })
-
-  it("V's rooms list previews and counts only lines the history shows", async () => {
-    const list = await api.chatGroups(V)
-    expect(list.status).toBe(200)
-    const row = (list.body.data.groups as { id: string; unreadCount: number; lastMessage: { content: string } | null }[]).find((g) => g.id === roomId)!
-    expect(row.lastMessage?.content).toBe("event from S")
-    expect(row.unreadCount).toBe(2)
   })
 
   it("typing: V sees the stranger type and nobody V hides; C still sees V type, X does not", async () => {
@@ -213,6 +215,22 @@ describe("the Lobby: posts, one post, asks and the summary", () => {
     const summary = await call(summaryRoute.GET, `/api/mobile/events/${future.eventId}/board/summary`, V, { params: { eventId: future.eventId } })
     expect(summary.status).toBe(200)
     expect(summary.body.data.asks?.waitingOnYou ?? 0).toBe(0)
+  })
+})
+
+describe("the Lobby's match push", () => {
+  it("tells a seeker of an offer from somebody they reported nothing; the stranger is told", async () => {
+    const { matchRecipients } = await import("@/lib/lobby")
+    for (const seeker of [V, S]) {
+      await db.board_posts.create({ data: { event_id: eventId, author_id: seeker.id, kind: "seeking", sub_kind: "ride", body: "need a ride" } })
+      await db.board_alert_preferences.create({ data: { user_id: seeker.id, event_id: eventId, offers_match: true } })
+    }
+    // C offers what V and S look for; V reported C.
+    expect(await matchRecipients({ event_id: eventId, author_id: C.id, sub_kind: "ride" })).toEqual([S.id])
+    // One direction: V's offer still reaches C's search.
+    await db.board_posts.create({ data: { event_id: eventId, author_id: C.id, kind: "seeking", sub_kind: "ride", body: "need a ride too" } })
+    await db.board_alert_preferences.create({ data: { user_id: C.id, event_id: eventId, offers_match: true } })
+    expect((await matchRecipients({ event_id: eventId, author_id: V.id, sub_kind: "ride" })).sort()).toEqual([C.id, S.id].sort())
   })
 })
 

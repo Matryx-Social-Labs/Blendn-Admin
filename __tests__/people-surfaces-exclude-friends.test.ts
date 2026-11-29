@@ -28,7 +28,7 @@ export const PEOPLE_SURFACES = [
   // B3
   "lib/crews/presence.ts",
   "lib/crews/like.ts",
-  // The Lobby's reads (list, post, preview, room card) hide friends through `hiddenAuthorsFor` there.
+  // The Lobby's match push (`strangersApartBetween`); its reads ask `hiddenInRooms` (ROOM_LISTS below).
   "lib/lobby.ts",
   "app/api/mobile/events/[eventId]/board/[postId]/requests/route.ts",
   "lib/board-access.ts",
@@ -102,6 +102,13 @@ const ROOM_LISTS = [
   "app/api/mobile/events/[eventId]/checkins/route.ts",
   "app/api/mobile/chat/groups/[chatGroupId]/participants/route.ts",
   "lib/socket-server.ts",
+  // The Lobby (SCRUM-1476): the list, one post, the event page's preview, the room card, the news count, an ask.
+  "app/api/mobile/events/[eventId]/board/route.ts",
+  "app/api/mobile/events/[eventId]/board/[postId]/route.ts",
+  "app/api/mobile/events/[eventId]/board/preview/route.ts",
+  "app/api/mobile/events/[eventId]/board/summary/route.ts",
+  "lib/lobby-news.ts",
+  "app/api/mobile/events/[eventId]/board/[postId]/requests/route.ts",
 ]
 const ASKS_THE_LIST = /\b(hiddenInRooms|viewersHiddenFromMany)\(/
 
@@ -115,11 +122,46 @@ describe("every room people list hides who the deck hides, through one helper", 
     expect(ROOM_LISTS.filter((file) => !ASKS_THE_LIST.test(read(file)))).toEqual([])
   })
 
-  it("leaves no second copy of the deck's reported-people read outside lib/room-people.ts", () => {
+  it("leaves no second copy of the deck's reported-people read outside lib/conversations.ts", () => {
     const copies = [...sources(join(ROOT, "app")), ...sources(join(ROOT, "lib"))]
       .map((f) => ({ file: f.slice(ROOT.length + 1), src: readFileSync(f, "utf8") }))
-      .filter(({ file, src }) => file !== "lib/room-people.ts" && !file.startsWith("app/dashboard/") && /user_reports\.findMany\(\{\s*where:\s*\{\s*reporter_id/.test(src))
+      .filter(({ file, src }) => file !== "lib/conversations.ts" && !file.startsWith("app/dashboard/") && /user_reports\.findMany\(\{\s*where:\s*\{\s*reporter_id/.test(src))
       .map((r) => r.file)
     expect(copies).toEqual([])
+  })
+})
+
+/**
+ * A room's chat (SCRUM-1476): its lines, history, typing, departures, the rooms
+ * list and the Lobby's asks hide what the deck hides but friends, through
+ * `keptApartIn` (what a viewer reads) or `keptApartFrom` (who must not receive
+ * what one person sends: a report is one direction). A chat reader on
+ * `blockCounterparties` alone shows a closed pair's or a reported person's
+ * handle typing in a room whose roster hides them.
+ */
+const CHAT_LISTS = [
+  "app/api/mobile/chat/groups/[chatGroupId]/messages/route.ts",
+  "app/api/mobile/events/[eventId]/chat/route.ts",
+  "lib/room-delivery.ts",
+  "lib/socket-server.ts",
+  "app/api/mobile/chat/groups/[chatGroupId]/leave/route.ts",
+  "app/api/mobile/chat/groups/route.ts",
+  "lib/muted-rooms.ts",
+  "app/api/mobile/board/requests/route.ts",
+  "app/api/mobile/board/requests/[requestId]/route.ts",
+  "app/api/mobile/events/[eventId]/board/summary/route.ts",
+  "lib/board-access.ts",
+  "lib/lobby.ts",
+]
+const ASKS_THE_CHAT_LIST = /\b(keptApartIn|keptApartFrom)\(/
+
+describe("every room chat reader hides who the deck hides, friends aside", () => {
+  it("rejects a reader on the block list alone (the control)", () => {
+    expect(ASKS_THE_CHAT_LIST.test("const blockedIds = await blockCounterparties(me)")).toBe(false)
+    expect(ASKS_THE_CHAT_LIST.test("const blocked = keptApartFrom(me)")).toBe(true)
+  })
+
+  it("has every chat reader call it", () => {
+    expect(CHAT_LISTS.filter((file) => !ASKS_THE_CHAT_LIST.test(read(file)))).toEqual([])
   })
 })

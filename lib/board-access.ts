@@ -12,7 +12,7 @@ import {
 import { CHAT_WINDOW_HOURS } from "./chat-window"
 import { realEventsWhere, venueDaysWhere } from "./event-kind"
 import { BOARD } from "./constants"
-import { blockCounterparties } from "./conversations"
+import { keptApartIn } from "./conversations"
 import { db } from "./db"
 import { tellAuthorPostTakenDown } from "./board-takedown"
 import { closePostRooms } from "./room-close"
@@ -228,7 +228,7 @@ export async function boardWriteDenial(
       select: { name: true, age: true, date_of_birth: true, intent_default: true },
     }),
     db.user_interests.count({ where: { user_id: userId } }),
-    blockCounterparties(userId).then((blocked) =>
+    keptApartIn(userId).then((blocked) =>
       // The asks the asker's own list shows (`REACHABLE` on the author): one they cannot see cannot hold a place in the cap.
       db.board_requests.count({ where: { from_user_id: userId, to: REACHABLE, ...outstandingAsk(new Date(), blocked) } })
     ),
