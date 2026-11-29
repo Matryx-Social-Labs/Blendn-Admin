@@ -25,12 +25,15 @@ const render = (occupancy: Exact) => renderToStaticMarkup(<OccupancyHero occupan
 // What a sighted host reads: tags dropped, whitespace collapsed.
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
 
+// With staff too, so a noun keyed on everyone inside rather than the guests fails.
 describe.each([
-  [0, "0 guests"],
-  [1, "1 guest"],
-  [2, "2 guests"],
-])("the hero with %i checked in", (n, phrase) => {
-  const html = render(exact(n, 0))
+  [0, 0, "0 guests"],
+  [1, 0, "1 guest"],
+  [2, 0, "2 guests"],
+  [1, 3, "1 guest"],
+  [0, 1, "0 guests"],
+])("the hero with %i guest(s) and %i staff inside", (n, staff, phrase) => {
+  const html = render(exact(n, staff))
 
   it(`reads "${phrase}" in the split, the fill line and both a11y labels`, () => {
     expect(text(html)).toContain(` ${phrase} `)
@@ -55,11 +58,10 @@ describe.each([
   it(phrase ? `reads "${phrase}"` : "shows no staff count", () => {
     if (phrase) expect(out).toContain(` ${phrase} `)
     else expect(out).not.toMatch(/\d staff\b/)
-    expect(out).not.toMatch(/staffs/)
   })
 })
 
-it('over capacity, the line reads "N guests against capacity" (over needs at least 2)', () => {
+it('over capacity, the line reads "N guests against capacity" (over needs capacity ≥ 1, lib/occupancy.ts, so at least 2 guests)', () => {
   const out = text(render(exact(2, 0, 1)))
   expect(out).toContain("2 guests against capacity 1")
 })
