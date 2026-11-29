@@ -169,6 +169,44 @@ describe("the verdict on a photo its owner removed", () => {
     expect(deleteFile).not.toHaveBeenCalled()
   })
 
+  it("never deletes one a concurrent check has just pulled: the hold's copy is made from the public object", async () => {
+    const { id, url } = await person()
+    const photo = url("raced.jpg")
+    await db.photo_checks.create({ data: { url: photo, user_id: id, checked: true, hidden: true } })
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+
+    await moderateProfilePhoto(photo, id)
+
+    expect(deleteFile).not.toHaveBeenCalled()
+    expect(await checkOf(photo)).toEqual({ checked: true, hidden: true })
+  })
+
+  it("leaves a clean photo that is still the blur", async () => {
+    const { id, url } = await person()
+    const photo = url("blur.jpg")
+    await db.profiles.update({ where: { id }, data: { blur_photo: photo } })
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+
+    await moderateProfilePhoto(photo, id)
+
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
+  it("keeps it on the unchecked list when the delete fails, so the next pass deletes it", async () => {
+    const { id, key, url, remove } = await person()
+    const photo = url("delete-fails.jpg")
+    await remove(photo)
+    ;(checkImageContent as jest.Mock).mockResolvedValue(CLEAN)
+    ;(deleteFile as jest.Mock).mockRejectedValueOnce(new Error("storage timeout"))
+
+    await moderateProfilePhoto(photo, id)
+    expect(await checkOf(photo)).toEqual({ checked: false, hidden: false })
+
+    await moderateProfilePhoto(photo, id)
+    expect(deleteFile).toHaveBeenLastCalledWith(key("delete-fails.jpg"))
+    expect(await checkOf(photo)).toEqual({ checked: true, hidden: false })
+  })
+
   it("leaves a clean photo that is still the account image", async () => {
     const { id, url } = await person()
     const photo = url("account-image.jpg")

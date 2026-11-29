@@ -90,6 +90,14 @@ describe("mobile uploads/delete", () => {
     )
   })
 
+  it("answers 500 and deletes nothing when the unchecked row cannot be written, so the app can retry", async () => {
+    mockCheck = null
+    mockUpsert.mockRejectedValueOnce(new Error("db down"))
+    const res = await remove(request("DELETE", { url: own }))
+    expect(res.status).toBe(500)
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
   it("withdraws a pulled photo to the private bucket rather than deleting the copy the hold keeps", async () => {
     mockCheck = { checked: true, hidden: true }
     const res = await remove(request("DELETE", { url: own }))
