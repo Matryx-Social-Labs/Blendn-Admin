@@ -108,6 +108,25 @@ describe("the event door refuses, and records why", () => {
   })
 })
 
+describe("the event door refuses a fix outside the area, and records how far out", () => {
+  it("is 400 OUT_OF_RANGE with an out_of_range refusal carrying its shortfall", async () => {
+    const eventId = await event({})
+    const p = await person("door")
+    // ~1.1 km north of a 60 m circle with a 20 m buffer: no allowance reaches it.
+    const res = await checkIn(p.token, eventId, { latitude: LAT + 0.01, longitude: LNG })
+    expect(res.status).toBe(400)
+    expect((await res.json()).errorCode).toBe("OUT_OF_RANGE")
+    const [row] = await until(
+      () => db.check_in_refusals.findMany({ where: { event_id: eventId, user_id: p.id }, select: { reason: true, shortfall_metres: true } }),
+      (rows) => rows.length > 0,
+      1_500
+    )
+    expect(row?.reason).toBe("out_of_range")
+    expect(row?.shortfall_metres).toBeGreaterThan(0)
+    expect(await db.event_check_ins.count({ where: { event_id: eventId, user_id: p.id } })).toBe(0)
+  })
+})
+
 describe("the event door says which refusal the person can fix (Flow 15)", () => {
   it("keeps AGE_RESTRICTED and adds reasonCode AGE_UNKNOWN when no age is on file, sentence unchanged", async () => {
     const eventId = await event({ minAge: 18 })

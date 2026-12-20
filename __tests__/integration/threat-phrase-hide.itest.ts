@@ -171,7 +171,7 @@ const THREATS = ["I know where you live", "tujhe maar dunga", "ninna saaistini"]
 /** Threat phrases beside a listed swear word. */
 const SWORN_THREATS = ["chutiya, tera ghar pata hai", "bhenchod, I know where you live", "gaand, watch your back"]
 /** Lines the threat phrases must not catch (`threat-phrase-lines.json`'s `not_caught`). */
-const BANTER = ["I will find you after the party", "maar dala yaar that set", "I know where you live, I'll drop you home"]
+const BANTER = ["I will find you after the party", "I'll kill you if you finish the biryani", "maar dala yaar that set", "I know where you live, I'll drop you home"]
 
 const flagsOf = (r: Room) =>
   db.moderation_flags.findMany({
@@ -199,6 +199,10 @@ describe.each([
       }))
     )
     for (const line of THREATS) expect(modelCalls).toContain(line)
+    // Hidden is taken out of the room, not only marked.
+    const hidden = await db.chat_messages.findMany({ where: { chat_group_id: r.groupId, user_id: r.memberId, content: { in: THREATS } }, select: { deleted_at: true } })
+    expect(hidden).toHaveLength(THREATS.length)
+    for (const m of hidden) expect(m.deleted_at).not.toBeNull()
     // Still free to speak.
     expect((await send(r, "ok see you at the bar")).status).toBe(201)
   })
