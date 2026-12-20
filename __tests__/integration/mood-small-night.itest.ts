@@ -56,11 +56,12 @@ const said = (n: Night, people: string[], count: number, content: string) =>
 
 const labelled = (n: Night) => db.event_feedback.count({ where: { event_id: n.eventId } })
 
+/** Source, sentiment, category and topic ("-" for none) per line: the labels e2e/mood-small-night.spec.ts writes by hand. */
 async function readBack(n: Night) {
-  const rows = await db.event_feedback.findMany({ where: { event_id: n.eventId }, select: { source: true, sentiment: true, confidence: true } })
+  const rows = await db.event_feedback.findMany({ where: { event_id: n.eventId }, select: { source: true, sentiment: true, category: true, topic: true, confidence: true } })
   const tally = (key: (r: (typeof rows)[number]) => string) =>
     Object.fromEntries([...new Set(rows.map(key))].sort().map((k) => [k, rows.filter((r) => key(r) === k).length]))
-  return { bySentiment: tally((r) => `${r.source} ${r.sentiment}`), byConfidence: tally((r) => String(r.confidence)) }
+  return { bySentiment: tally((r) => `${r.source} ${r.sentiment} ${r.category} ${r.topic ?? "-"}`), byConfidence: tally((r) => String(r.confidence)) }
 }
 
 const digestOf = async (n: Night) =>
@@ -98,15 +99,17 @@ describe("the mood at a small night, labelled by the sweeper with no model key",
       if ((await labelled(small)) === 10 && (await labelled(bar)) === 30 && (await labelled(big)) === 55) break
       await sweepSentiment()
     }
+    // Here, not as a puzzling tally below: the sweeper did not reach every line in MAX_PASSES.
+    expect([await labelled(small), await labelled(bar), await labelled(big)]).toEqual([10, 30, 55])
   }, 120_000)
 
   it("settles a small room's chatter on the word list's fallback, escalated: lexicon neutral at 0.3", async () => {
-    expect(await readBack(small)).toEqual({ bySentiment: { "lexicon neutral": 10 }, byConfidence: { "0.3": 10 } })
+    expect(await readBack(small)).toEqual({ bySentiment: { "lexicon neutral other -": 10 }, byConfidence: { "0.3": 10 } })
   })
 
   it("escalates a 30-line room's chatter (0.3) and settles its praise and complaints on the word list (0.7)", async () => {
     expect(await readBack(bar)).toEqual({
-      bySentiment: { "lexicon negative": 8, "lexicon neutral": 8, "lexicon positive": 14 },
+      bySentiment: { "lexicon negative entry_queue -": 8, "lexicon neutral other -": 8, "lexicon positive sound_av -": 14 },
       byConfidence: { "0.3": 8, "0.7": 22 },
     })
   })

@@ -192,6 +192,7 @@ export default async function globalSetup(config: FullConfig) {
       await context.storageState({ path: statePathFor(role) })
       await context.close()
     }
+    if (!adminId) throw new Error("No admin account among ROLE_ACCOUNTS: the sweeper probe needs its author.")
     await writeSweeperProbe(db, adminId)
   } finally {
     await browser.close()

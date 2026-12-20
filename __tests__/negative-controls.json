@@ -1694,7 +1694,7 @@
       "date": "2026-09-21"
     },
     "integration/mood-small-night.itest.ts": {
-      "guards": "the real sentiment sweeper with no model key labels a small room's chatter lexicon neutral at 0.3 (escalated, D-066), a word-list hit at 0.7 and a 55-line room's chatter at 0.8 (the shortcut), and the host digest reads no mood from 10 lines by 10 people (writers 10, poll votes 6) and 14/8/8 from 30 lines by 6 (SCRUM-1546; moved down from e2e/mood-small-night.spec.ts, SCRUM-1589)",
+      "guards": "the real sentiment sweeper with no model key labels a small room's chatter lexicon neutral (category other, no topic) at 0.3 (escalated, D-066), praise sound_av and the queue complaint entry_queue as the e2e writes them by hand,, a word-list hit at 0.7 and a 55-line room's chatter at 0.8 (the shortcut), and the host digest reads no mood from 10 lines by 10 people (writers 10, poll votes 6) and 14/8/8 from 30 lines by 6 (SCRUM-1546; moved down from e2e/mood-small-night.spec.ts, SCRUM-1589)",
       "mutation": "N1589g: in lib/sentiment/classify.ts set `const small = quick?.sentiment === \"neutral\" && false`, so a small room's chatter is never escalated and settles on the word list's shortcut.",
       "observed": "2 of 5 failing: the small night reads confidence 0.8 not 0.3, and the bar night's 8 chatter lines read 0.8; reverted, 5 of 5.",
       "date": "2026-12-20"
