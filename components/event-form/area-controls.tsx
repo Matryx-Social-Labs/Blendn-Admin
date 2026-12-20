@@ -93,7 +93,7 @@ export function AreaControls({
           <Slider
             min={0}
             max={max}
-            step={mode === "venue" ? 5 : 10}
+            step={5}
             value={[fence.buffer]}
             onValueChange={([v]) => onBuffer(v)}
             aria-label="Buffer, metres beyond the area"

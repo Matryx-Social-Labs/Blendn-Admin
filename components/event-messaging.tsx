@@ -225,7 +225,7 @@ function SponsoredMessagesPanel({ eventId, mayAuthor }: { eventId: string; mayAu
             </p>
           )}
         </div>
-        {mayAuthor && !showForm && (
+        {!showForm && (
           <Button size="sm" variant="outline" onClick={openAdd}>
             <IconPlus className="size-4 mr-1" />
             Add

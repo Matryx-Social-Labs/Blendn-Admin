@@ -198,8 +198,8 @@ export function eventPermissions(
    * new owner seeing them. That history is for aggregate insights (SCRUM-356).
    * No claim date on an owned venue is bad data: closed, not open.
    */
-  if (ownsVenueAt(orgs, event)) return VENUE
-  return hosts ? STAFF : DENIED
+  if (actor.role === "venue_owner" && ownsVenueAt(orgs, event)) return VENUE
+  return hosts ? { ...STAFF, canViewAttendees: true } : DENIED
 }
 
 /** A member of the venue's owning org, on an event from the claim on. Membership decides, not User.role (SCRUM-1246). */

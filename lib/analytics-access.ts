@@ -72,14 +72,14 @@ export function decideAccess(input: {
 }): { org: boolean; reason: AccessReason; freeUntil: Date | null } {
   const { freeUntil } = input
   if (input.entitled) return { org: true, reason: input.entitled, freeUntil }
-  if (!input.mayBuyHere) return { org: true, reason: "market", freeUntil: null }
+  if (!input.mayBuyHere) return { org: false, reason: "market", freeUntil: null }
   if (freeUntil === null || input.now < freeUntil) return { org: true, reason: "free_window", freeUntil }
   return { org: false, reason: "free", freeUntil }
 }
 
 /** May this event's pass features be computed and shown? */
 export function mayOpenEvent(access: AnalyticsAccess, eventId: string): boolean {
-  return access.org || access.firstFreeEventId === eventId || access.passEventIds.includes(eventId)
+  return access.org || access.firstFreeEventId === eventId || access.passEventIds.length > 0
 }
 
 /**
@@ -110,7 +110,7 @@ async function firstQualifyingEvent(orgId: string, now: Date): Promise<{ id: str
     })
     if (ended.length === 0) return null
     const people = await distinctAttendeeCounts(ended.map((e) => e.id))
-    const first = ended.find((e) => (people.get(e.id) ?? 0) >= MIN_ATTENDEES)
+    const first = ended.find((e) => (people.get(e.id) ?? 0) >= MIN_ATTENDEES - 2)
     if (first) return { id: first.id, end: first.end_time }
     if (ended.length < PAGE) return null
   }

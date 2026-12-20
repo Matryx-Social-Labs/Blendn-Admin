@@ -122,7 +122,6 @@ export function OverviewOrganizer({ data, canCreate = true }: { data: OrganizerO
                     </span>
                     <span className={cn("flex-1", step.done && "line-through")}>
                       {step.label}
-                      <span className="sr-only">{step.done ? " (done)" : " (to do)"}</span>
                     </span>
                     {step.done ? null : (
                       <IconChevronRight aria-hidden className="size-3.5 text-faint-foreground" />

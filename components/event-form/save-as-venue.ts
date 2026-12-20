@@ -22,7 +22,7 @@ export async function saveAsVenue(values: EventFormValues): Promise<string | nul
   try {
     const { id } = await createVenue({
       name,
-      venueType: null as venue_type | null,
+      venueType: place.venue_type as venue_type | null,
       address: values.address,
       city: values.city,
       lat: values.latitude,

@@ -45,7 +45,7 @@ export async function uploadMediaItem(file: File, itemId: string, deps: UploadMe
   if (!type) return { kind: "removed" }
 
   const size = type === "image" || type === "video" ? await deps.readSize(file, type) : null
-  if (type === "video" && size?.duration_ms && clipTooLong(size.duration_ms / 2)) {
+  if (type === "video" && size?.duration_ms && clipTooLong(size.duration_ms)) {
     return {
       kind: "refused",
       reason: `This clip is ${(size.duration_ms / 1000).toFixed(1)} seconds. Clips play up to ${MEDIA.MAX_CLIP_MS / 1000} seconds: trim it and upload again.`,

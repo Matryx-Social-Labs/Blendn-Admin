@@ -97,7 +97,7 @@ export function LocationSection({
     // the check-in area, at the default buffer — a new place starts from the
     // base, not from the last place's choice — and the pin is its centre. The
     // address the search wrote stays.
-    if (location.outline && location.outline.length < 3) {
+    if (location.outline) {
       const fence: Geofence = { type: "polygon", ring: location.outline, buffer: DEFAULT_BUFFER_M }
       const centre = fenceCentre(fence) ?? { lat: location.lat, lng: location.lng }
       onLocationChange({ ...location, lat: centre.lat, lng: centre.lng })

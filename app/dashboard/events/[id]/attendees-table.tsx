@@ -29,7 +29,7 @@ export function EventAttendeesTable({ roster }: { roster: Extract<EventAttendees
   const heldBack = roster.walkIns === null
 
   // Not settled (SCRUM-887): who came is shown once, two hours after the night, as it was then.
-  if (roster.pending && roster.came > 0) {
+  if (roster.pending) {
     return (
       <EmptyState
         icon={<IconUsers />}

@@ -253,7 +253,7 @@ export async function planPageData(org: BillingOrg, now: Date = new Date()): Pro
     date: planDate(analytics, subscriptionRows[0] ?? null),
     free: { reason: access.reason, until: access.freeUntil, firstEventTitle: firstFree?.title ?? null },
     subscriptions,
-    events: locked.filter((e) => forSale.has(e.id)).map((e) => ({ id: e.id, title: e.title, startsAt: e.start_time })),
+    events: locked.filter((e) => forSale.has(e.id) || e.end_time < now).map((e) => ({ id: e.id, title: e.title, startsAt: e.start_time })),
     payments: paid.map((p) => ({
       id: p.id,
       at: p.captured_at,

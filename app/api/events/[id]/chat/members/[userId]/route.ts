@@ -111,7 +111,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
          * message. The moderator watched the action succeed and it undid itself.
          */
         ...(action === "mute"
-          ? { muted_at: new Date(), muted_by: null }
+          ? { muted_at: new Date(), muted_by: session.user.id }
           : action === "unmute"
             ? { muted_at: null, muted_by: null }
             : {}),

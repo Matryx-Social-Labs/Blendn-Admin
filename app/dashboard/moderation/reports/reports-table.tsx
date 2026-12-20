@@ -226,7 +226,7 @@ function Excerpt({ row }: { row: ReportRow }) {
       </div>
     )
   }
-  if (row.excerpt && !row.messageDeleted) return <Quote row={row} />
+  if (row.excerpt) return <Quote row={row} />
   return <NoQuote row={row} />
 }
 

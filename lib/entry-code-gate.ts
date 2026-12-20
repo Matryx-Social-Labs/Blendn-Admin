@@ -73,7 +73,7 @@ export async function entryCodeGate(a: EntryCodeAttempt): Promise<Refusal | null
       return errorResponse(ENTRY_CODE_SAYS.far, 400, "DOOR_CODE_FAR")
     }
 
-    const match = matchEntryCode(a.event.id, a.occurrence.id, a.typed.slice(1), a.now)
+    const match = matchEntryCode(a.event.id, a.occurrence.id, a.typed, a.now)
     if (match === "match") {
       // The right count only keeps an honest door from pausing: never a reason to turn away someone with the right code.
       await Promise.all([giveBack(), countRight(a)])
