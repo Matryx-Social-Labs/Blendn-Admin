@@ -13,7 +13,8 @@ const SETTLE_TIMEOUT_MS = 30_000
  * enough: 36 of those pages were still filling in after it.
  *
  * Requests are counted by Playwright's own networkidle rules: favicon and eventsource excluded,
- * and a frame's requests forgotten when it starts a new document or detaches. `timeout` bounds the
+ * and a frame's requests forgotten when it starts a new document or detaches. Next's link
+ * prefetches are excluded too. `timeout` bounds the
  * load and the quiet together, as it bounded `goto` with networkidle (unset: 30 s).
  */
 export async function gotoSettled(page: Page, path: string, { timeout }: { timeout?: number } = {}): Promise<void> {
@@ -25,6 +26,9 @@ export async function gotoSettled(page: Page, path: string, { timeout }: { timeo
   }
   const started = (r: Request) => {
     if (r.resourceType() === "eventsource" || /\/favicon\.ico(\?|$)/.test(r.url())) return
+    // A Next link prefetch loads another route, not this page. Some stay open past 15 s (run 50661465037);
+    // networkidle never waited for them either: it had fired before they began.
+    if ("next-router-prefetch" in r.headers()) return
     if (r.isNavigationRequest()) forget(r.frame())
     const from = r.redirectedFrom()
     if (from) open.delete(from)
