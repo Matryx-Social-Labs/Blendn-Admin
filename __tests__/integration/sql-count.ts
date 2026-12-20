@@ -71,7 +71,7 @@ function levelsOf(spans: { start: number; end: number }[]): number {
  * sibling of that quick one had ended and be merged into its wave: roster-scope read 4 where its chain is 5, by 3 ms,
  * and 5 on a loaded runner (SCRUM-1588).
  */
-function chainOf(spans: { start: number; end: number }[]): number {
+export function chainOf(spans: { start: number; end: number }[]): number {
   const sorted = [...spans].sort((a, b) => a.start - b.start)
   const depth = new Map<(typeof spans)[number], number>()
   for (const span of sorted) {
@@ -95,7 +95,8 @@ export function waveCounter(lagMs = 40) {
     query: {
       async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: unknown; query: (a: unknown) => Promise<unknown> }) {
         if (model === "product_events" && operation === "createMany") return query(args)
-        const span = { start: performance.now(), end: 0 }
+        // Infinity until it settles: an op still running precedes nothing.
+        const span = { start: performance.now(), end: Infinity }
         spans.push(span)
         await new Promise((r) => setTimeout(r, lagMs))
         try {
