@@ -21,6 +21,7 @@ import { evaluateCheckIn, MAX_GPS_ACCURACY_METERS, type Geofence, type LatLng } 
  *   ping outside, first  ─────────────────────────▶  record_departure
  *   ping outside, > departure allowance ──────────▶  auto_checkout
  *   weak fix (> the door's limit) reading outside ▶  as no ping (SCRUM-1326)
+ *   heartbeat (no coordinates) ──────────────────▶  as no ping (SCRUM-1579)
  *   no ping, never left  ─────────────────────────▶  stay   (silence is ambiguous)
  *   no ping, one outside reading only ────────────▶  stay   (pocketed on the way back in)
  *   no ping, a second outside reading ≥ grace later ▶  the departure clock keeps running

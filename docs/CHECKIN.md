@@ -154,7 +154,7 @@ ping inside, was out               ─▶  clear_departure
 ping outside, first                ─▶  record_departure
 ping outside, past 20 min          ─▶  auto_checkout
 weak fix (> 150 m) reading outside ─▶  as no ping    (SCRUM-1326)
-heartbeat (no coordinates)         ─▶  as no ping    (SCRUM-1579; stamps last_seen_at only if never out)
+heartbeat (no coordinates)         ─▶  as no ping    (SCRUM-1579; stamps last_seen_at only while left_area_at is null)
 no ping, never left                ─▶  stay          (silence is ambiguous)
 no ping, one outside reading only  ─▶  stay          (SCRUM-1326)
 no ping, out twice ≥ 10 min apart  ─▶  clock keeps running

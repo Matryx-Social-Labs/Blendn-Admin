@@ -424,7 +424,9 @@ registry.registerPath({
     "no location to send (permission off, no fix): it is judged as silence, keeps a guest here now (D-065) by moving " +
     "`last_seen_at` under the same 5-minute write throttle while no outside reading is on record, and never starts, " +
     "advances or clears a departure clock or carries a Go Live window on. At a fenced event it answers `unknown` / " +
-    "`no_signal`. `{}` or a half body is a 400; with both coordinates the flag is ignored.",
+    "`no_signal`; staff and a guest already past the departure rules get the answer a ping would give them " +
+    "(`outside` / `staff_exempt`; `outside` / `grace_expired` or `checked_out` / `left_area`). " +
+    "`{}` or a half body is a 400; with both coordinates the flag is ignored.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),

@@ -133,9 +133,11 @@ export async function POST(
 
   /*
    * Written only when something changed, or when the last write is older than
-   * the ping interval. The session's heartbeat rides the same branch as the
-   * check-in's, so the two stores cannot drift apart between pings.
-   * `stampCheckIn` says whether the check-in's `last_seen_at` may move.
+   * the ping interval. The session's `last_seen_at` moves on every persisted
+   * ping; the check-in's moves only when `stampCheckIn` is true. So after a
+   * heartbeat from a guest with an outside reading on record (SCRUM-1579) the
+   * session is newer than the check-in, on purpose: the session says the phone
+   * is alive, the check-in runs the departure clock.
    */
   const persist = async (decision: PresenceDecision, stampCheckIn: boolean) => {
     if (!shouldPersistPing(decision, state, now)) return
