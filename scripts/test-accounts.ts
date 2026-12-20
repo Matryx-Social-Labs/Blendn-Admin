@@ -1,8 +1,9 @@
-import { PrismaClient, type organisations, type user_role } from "@prisma/client"
+import { PrismaClient, type Prisma, type organisations, type user_role } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import bcrypt from "bcryptjs"
 import { checkPassword } from "../lib/password"
 import { realEventsWhere } from "../lib/event-kind"
+import { CROWD_DOMAIN } from "./seed-blr-crowd"
 
 /**
  * The four accounts people sign in as to look at the dashboard.
@@ -170,6 +171,21 @@ export const SEED_PERSONAS: readonly string[] = [
  * 2026-11-29). Not every `qa.*`: sign-up throwaways carry their own passwords.
  */
 export const STANDING_QA_ATTENDEES = { startsWith: "qa.auditfx.", endsWith: "@blendn.app" } as const
+
+/**
+ * A real person: any account that is not one of the above or the seeds' crowd (`*crowd.blendn.invalid`, every city's).
+ * What a seed must never soft-delete a night under, or push to (D-063, D-077). A sign-up throwaway or the App Store
+ * reviewer counts as real, so the seed errs towards refusing.
+ */
+export const realPersonWhere = {
+  NOT: {
+    OR: [
+      { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...RETIRED_TEST_ACCOUNTS] } },
+      { email: { endsWith: CROWD_DOMAIN } },
+      { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
+    ],
+  },
+} satisfies Prisma.UserWhereInput
 
 export interface TestAccountsWorld {
   accounts: readonly TestAccount[]

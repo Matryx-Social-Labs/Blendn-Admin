@@ -5,7 +5,7 @@ import { db, closeDb, makeUser, makeEvent, testId } from "./helpers"
 /**
  * `--refresh-times` re-times the seeded events and nothing else (SCRUM-482).
  *
- * `seed-blr-scenarios --apply` soft-deletes every other Bengaluru event,
+ * `seed-blr-scenarios --apply` soft-deleted every other Bengaluru event (until SCRUM-1596),
  * seed-qa's included. The refresh found its rows by slug alone, so it went on
  * moving the deleted ones, writing them occurrences, reopening their rooms and
  * printing them as live: for three days every session that followed TEST-PLAN
@@ -17,6 +17,8 @@ const events: string[] = []
 
 afterAll(async () => {
   if (events.length) {
+    await db.event_check_ins.deleteMany({ where: { event_id: { in: events } } })
+    await db.event_rsvps.deleteMany({ where: { event_id: { in: events } } })
     await db.chat_group_members.deleteMany({ where: { chat_group: { event_id: { in: events } } } })
     await db.chat_groups.deleteMany({ where: { event_id: { in: events } } })
     await db.event_occurrences.deleteMany({ where: { event_id: { in: events } } })
@@ -77,7 +79,7 @@ describe("refreshSeededEvent", () => {
 
     const result = await refreshSeededEvent(db, slug, when, sync)
 
-    expect(result).toEqual({ status: "moved", eventId, reopened: true })
+    expect(result).toEqual({ status: "moved", eventId, reopened: true, held: false })
     expect(sync).toHaveBeenCalledWith({ id: eventId, timezone: "UTC" })
     const after = await db.events.findUniqueOrThrow({
       where: { id: eventId },
@@ -97,6 +99,25 @@ describe("refreshSeededEvent", () => {
 
     expect(result).toMatchObject({ status: "moved", reopened: false })
     expect(await roomState(roomId)).toEqual(CLOSED)
+  })
+
+  it("marks the reminder and the rating request sent when a real person is on it, so a refresh pushes nobody outside QA (D-077)", async () => {
+    const { eventId, slug } = await seeded()
+    const quiet = await seeded()
+    const guest = await makeUser(testId("refresh_guest"))
+    users.push(guest)
+    const { id: occurrenceId } = await db.event_occurrences.findFirstOrThrow({ where: { event_id: eventId }, select: { id: true } })
+    await db.event_rsvps.create({ data: { event_id: eventId, user_id: guest, status: "maybe" } })
+    await db.event_check_ins.create({ data: { event_id: eventId, occurrence_id: occurrenceId, user_id: guest, status: "checked_out", check_in_time: new Date() } })
+    // Two hours out: the refresh writes reminded_at null, and the sweeper would push in an hour.
+    const later = { start: new Date(Date.now() + 2 * HOUR), end: new Date(Date.now() + 4 * HOUR), data: { reminded_at: null } }
+
+    const results = [await refreshSeededEvent(db, slug, later, async () => {}), await refreshSeededEvent(db, quiet.slug, later, async () => {})]
+
+    const after = await db.events.findMany({ where: { id: { in: [eventId, quiet.eventId] } }, select: { id: true, reminded_at: true, rating_requested_at: true } })
+    expect(after.find((e) => e.id === eventId)).toEqual({ id: eventId, reminded_at: expect.any(Date), rating_requested_at: expect.any(Date) })
+    expect(after.find((e) => e.id === quiet.eventId)).toEqual({ id: quiet.eventId, reminded_at: null, rating_requested_at: null })
+    expect(results).toMatchObject([{ status: "moved", held: true }, { status: "moved", held: false }])
   })
 
   it("reports a slug that was never seeded", async () => {
