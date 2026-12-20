@@ -123,6 +123,9 @@ beforeAll(async () => {
  */
 let worldChanged = true
 
+const phoneBlocklist = () =>
+  (globalThis as typeof globalThis & { __blendnBlocklist?: { phonesEndedAt: Map<string, number>; phonesEndedNow: Map<string, number> } }).__blendnBlocklist
+
 beforeEach(async () => {
   ;(global.fetch as jest.Mock).mockClear()
   if (!worldChanged) return
@@ -134,7 +137,7 @@ beforeEach(async () => {
    * stop at a 401 before reaching its input, so the world is put back.
    */
   await db.user.update({ where: { id: me }, data: { mobile_sessions_revoked_at: null } })
-  const blocklist = (globalThis as typeof globalThis & { __blendnBlocklist?: { phonesEndedAt: Map<string, number>; phonesEndedNow: Map<string, number> } }).__blendnBlocklist
+  const blocklist = phoneBlocklist()
   blocklist?.phonesEndedAt.delete(me)
   blocklist?.phonesEndedNow.delete(me)
   // Out of the cases before: a member of one room per case, `GET /chat/groups` grew with every case and timed out.
@@ -234,6 +237,7 @@ describe("one junk query value on a GET", () => {
     expect(await db.chat_group_members.count({ where: { chat_group_id: real.chatGroupId, user_id: me } })).toBe(1)
     expect(await db.private_conversations.findUniqueOrThrow({ where: { id: real.conversationId }, select: { closed_at: true } })).toEqual({ closed_at: null })
     expect(await db.user.findUniqueOrThrow({ where: { id: me }, select: { mobile_sessions_revoked_at: true } })).toEqual({ mobile_sessions_revoked_at: null })
+    expect([phoneBlocklist()?.phonesEndedAt.has(me), phoneBlocklist()?.phonesEndedNow.has(me)]).not.toContain(true)
   })
 })
 
