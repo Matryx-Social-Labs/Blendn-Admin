@@ -108,8 +108,9 @@ describe("the room roster", () => {
     try {
       const { result: res, waves } = await lagged.during(() => api.checkins(viewer, eventId))
       expect(res.status).toBe(200)
-      // 8 before: event, ban, attended, blocks, friends, count, page, names.
-      expect(waves).toBeLessThanOrEqual(4)
+      // 8 before: event, ban, attended, blocks, friends, count, page, names. 5 as a chain (sql-count.ts `chainOf`):
+      // the 4 this read before was a dependent read merged into a slower sibling's wave, and lost on a loaded runner.
+      expect(waves).toBeLessThanOrEqual(5)
     } finally {
       await lagged.stop()
     }
