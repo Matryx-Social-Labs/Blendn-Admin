@@ -116,11 +116,17 @@ beforeAll(async () => {
 })
 
 /*
- * A fresh event, room and DM thread for every case. Some cases change the world
- * they meet (a DELETE removes the event, a leave closes the thread), and every
- * case after one of those would stop at a 404 before reaching its input.
+ * A fresh event, room and DM thread after every case that could have changed
+ * the world. Some do (a DELETE removes the event, a leave closes the thread),
+ * and every case after one of those would stop at a 404 before reaching its
+ * input. A GET changes nothing a later case needs, and most cases are GETs.
  */
+let worldChanged = true
+
 beforeEach(async () => {
+  ;(global.fetch as jest.Mock).mockClear()
+  if (!worldChanged) return
+  worldChanged = false
   const { me, other, admin } = people
   /*
    * `POST /auth/signout` with a body it cannot read signs every phone out, which
@@ -144,7 +150,6 @@ beforeEach(async () => {
   await db.private_conversations.deleteMany({ where: { user1_id, user2_id } })
   const conversation = await db.private_conversations.create({ data: { user1_id, user2_id } })
   Object.assign(real, { eventId, id: eventId, chatGroupId: group.id, conversationId: conversation.id, userId: other })
-  ;(global.fetch as jest.Mock).mockClear()
 })
 
 // Nothing here should reach the outside world: not even a failure a route swallows.
@@ -159,6 +164,7 @@ afterAll(async () => {
 })
 
 async function call(r: Route, m: Method, params: Record<string, string>, query = "", body?: string) {
+  if (m !== "GET") worldChanged = true
   const url = `http://localhost${r.path.replace(/\[([^\]]+)\]/g, (_, p) => params[p])}${query}`
   const req = new NextRequest(url, {
     method: m,
