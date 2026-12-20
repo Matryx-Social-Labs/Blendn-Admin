@@ -8,6 +8,7 @@ import { NextRequest } from "next/server"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeEvent, makeUser, onboard, testId } from "./helpers"
+import { sqlCounter } from "./sql-count"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const board = require("@/app/api/mobile/events/[eventId]/board/route") as typeof import("@/app/api/mobile/events/[eventId]/board/route")
 const preview = require("@/app/api/mobile/events/[eventId]/board/preview/route") as typeof import("@/app/api/mobile/events/[eventId]/board/preview/route")
@@ -67,27 +68,45 @@ const get = async (query: string) => {
 }
 
 describe("2,000 posts", () => {
-  it("pages through every post exactly once, newest first, and fast", async () => {
-    const seen: { id: string; createdAt: string }[] = []
-    let cursor: string | null = null
-    let pages = 0
-    let slowest = 0
-    do {
-      const started = Date.now()
-      const page: { posts: { id: string; createdAt: string }[]; pagination: { nextCursor: string | null; totalCount: number } } = await get(`?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`)
-      slowest = Math.max(slowest, Date.now() - started)
-      expect(page.pagination.totalCount).toBe(POSTS)
-      seen.push(...page.posts)
-      cursor = page.pagination.nextCursor
-      pages++
-    } while (cursor && pages < 50)
+  it("pages through every post exactly once, newest first, with no query per post", async () => {
+    type Page = { posts: { id: string; createdAt: string }[]; pagination: { nextCursor: string | null; totalCount: number } }
+    const page = (limit: number, cursor: string | null) => get(`?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`) as Promise<Page>
+    const sql = sqlCounter()
+    // What a cold read issues and a warm one does not is the instance's caches (the city catalogue, the account
+    // blocklist), refreshed every 30-60 s: on a slow runner a refresh can land in any page. Not a cost of the page.
+    const cold = (await sql.during(() => page(1, null))).sql
+    const warm = new Set((await sql.during(() => page(1, null))).sql)
+    const cached = new Set(cold.filter((q) => !warm.has(q)))
+    const count = (issued: string[]) => issued.filter((q) => !cached.has(q)).length
+    const seen: Page["posts"] = []
+    const statements: number[] = []
+    const cursors: (string | null)[] = [null]
+    try {
+      do {
+        const { result, sql: issued } = await sql.during(() => page(100, cursors.at(-1)!))
+        statements.push(count(issued))
+        expect(result.pagination.totalCount).toBe(POSTS)
+        seen.push(...result.posts)
+        cursors.push(result.pagination.nextCursor)
+      } while (cursors.at(-1) && statements.length < 50)
+      // A per-post query grows with the page; a 1-post page at the same cursor is the baseline. Statements, not
+      // milliseconds: a 2,000 ms ceiling here measured the runner (SCRUM-1598) and a per-post query fits under it.
+      // Only as varied as the seed: no post has a photo, so a query per photo would not show.
+      const one = async (cursor: string | null) => {
+        const { result, sql: issued } = await sql.during(() => page(1, cursor))
+        expect(result.posts).toHaveLength(1)
+        return count(issued)
+      }
+      expect(statements[0]).toBe(await one(null))
+      expect(new Set(statements.slice(1))).toEqual(new Set([await one(cursors[1])]))
+    } finally {
+      await sql.stop()
+    }
 
-    expect(pages).toBe(POSTS / 100)
+    expect(statements).toHaveLength(POSTS / 100)
     expect(new Set(seen.map((p) => p.id)).size).toBe(POSTS)
     const times = seen.map((p) => Date.parse(p.createdAt))
     expect(times.every((t, i) => i === 0 || t <= times[i - 1])).toBe(true)
-    // Local Postgres; a generous ceiling that a missing index or a per-row query would blow.
-    expect(slowest).toBeLessThan(2_000)
   })
 
   it("counts every chip from the server on the first page", async () => {
