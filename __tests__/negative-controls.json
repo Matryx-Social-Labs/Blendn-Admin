@@ -3553,6 +3553,12 @@
       "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
       "date": "2026-12-20"
+    },
+    "e2e-typecheck-env.test.ts": {
+      "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job, and read only as an exact \"1\", so no other build skips Next's type check",
+      "mutation": "(M1) the same env added to the build job's Build step; (M2) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M3) a comment naming the variable appended to scripts/seed-qa.ts (staged)",
+      "observed": "fails: M1 1 of 3 failing (set twice in ci.yml), M2 1 of 3 failing (not an exact \"1\"), M3 1 of 3 failing (a fourth file names it); reverted, 3 of 3 passing",
+      "date": "2026-12-20"
     }
   },
   "grandfathered": [

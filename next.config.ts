@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
   // Disable x-powered-by header
   poweredByHeader: false,
 
+  // Set on the CI e2e job's Build only: its type check repeated lint-and-types' and the build job's (67 s, 3.6 GB).
+  // Types do not change what is emitted, so the e2e server is the same production build (SCRUM-1594, e2e-typecheck-env.test.ts).
+  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_NEXT_TYPECHECK === "1" },
+
   // Security headers
   async headers() {
     return [

@@ -402,17 +402,11 @@ jobs:
         timeout-minutes: 3
         run: npm run seed:qa -- --apply
 
-      # The build job's cache, same key: a cold `next build` here took 1.6 min and 3.0 GB, warm 0.6 min (SCRUM-1594).
-      # Only Next's compiler cache: the server under test is still this job's own production build.
-      - name: Cache Next build
-        uses: actions/cache@v6
-        with:
-          path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**') }}
-          restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-
+      # Next's own type check skipped HERE only: it took 67 s and 3.6 GB, and lint-and-types and the build job's
+      # next build each run it (SCRUM-1594). Restoring .next/cache was tried and saved nothing (run 50654713439).
       - name: Build
+        env:
+          E2E_SKIP_NEXT_TYPECHECK: "1"
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
           npm run build
