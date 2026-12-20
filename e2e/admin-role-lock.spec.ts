@@ -1,8 +1,7 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
+import { db } from "./fixtures/db"
 
 /**
  * The admin role is locked to the company domain (SCRUM-1235) and a promotion
@@ -21,7 +20,6 @@ const SECOND_ADMIN = "likhith.gowda@blendn.app"
 const IP = `198.51.100.${1 + Math.floor(Math.random() * 254)}`
 const WAITING = "Waiting for a second admin to confirm within 24 hours"
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `rolelock${Date.now().toString(36)}`
 const ids: string[] = []
 

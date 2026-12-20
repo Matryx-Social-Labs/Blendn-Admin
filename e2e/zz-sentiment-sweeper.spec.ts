@@ -1,9 +1,8 @@
 import { test, expect } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { readFileSync } from "node:fs"
 
 import { SWEEPER_PROBE_PATH } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * The running server's sentiment sweeper labels a room line (SCRUM-1589). Global setup wrote one unlabelled line before
@@ -15,7 +14,6 @@ import { SWEEPER_PROBE_PATH } from "./global-setup"
  * `__tests__/integration/mood-small-night.itest.ts`.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 /** `SWEEP_INTERVAL_MS` (60 s) and ten seconds. */
 const ONE_PASS_AND_A_LITTLE = 70_000
 

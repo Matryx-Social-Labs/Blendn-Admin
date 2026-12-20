@@ -1,7 +1,6 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
 import { gotoTimed, lap } from "./fixtures/timing"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * The public pages on the kit's two frames (step 18): sign in, the password
@@ -14,7 +13,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
  * The numbers this prints (violations, overflow) are the ones TQ-X09 records.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let browser: Browser
 
 test.beforeAll(async () => {

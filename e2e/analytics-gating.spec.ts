@@ -1,8 +1,7 @@
 import { test, expect, request as playwrightRequest } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
+import { db } from "./fixtures/db"
 
 /**
  * MN-E02 / MN-I12 / G14 over HTTP: what the production build sends for the
@@ -30,7 +29,6 @@ import { randomUUID } from "node:crypto"
  * inside the one test that needs it.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const DAY = 24 * 60 * 60 * 1000
 const MIN = 60 * 1000
 const tag = `e2e-analytics-${randomUUID().slice(0, 8)}`
