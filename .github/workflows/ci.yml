@@ -275,6 +275,15 @@ jobs:
       - name: Generate Prisma client
         run: npm run db:generate
 
+      # Six integration workers, each with its own database and pools (lib/db's 20
+      # and the suites' own), ran out of Postgres's default 100 connections
+      # ("too many clients already", run 50648274338). The limit needs a restart.
+      - name: Raise Postgres's connection limit
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart ${{ job.services.postgres.id }}
+          until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost; do sleep 1; done
+
       # `migrate deploy`, so the integration suites run against a schema built
       # the way production builds one. `db push` here would test a schema no
       # deployed environment ever has.
@@ -288,13 +297,15 @@ jobs:
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # Four workers, each on its own copy of the migrated database
-      # (__tests__/integration/worker-databases.ts). One worker on one database
-      # took 16.5 min (run 50636063377, SCRUM-1591). Check the test COUNT, not the duration.
+      # Six workers, each on its own copy of the migrated database
+      # (__tests__/integration/worker-databases.ts); more than the runner's four
+      # cores because the suites wait on sockets, timers and Postgres. One worker
+      # on one database took 16.5 min (run 50636063377, SCRUM-1591). Check the
+      # test COUNT, not the duration.
       - name: Integration tests
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
-          npm run test:integration -- --ci
+          npm run test:integration -- --ci --maxWorkers=6
 
   # The lane that opens the app.
   #
