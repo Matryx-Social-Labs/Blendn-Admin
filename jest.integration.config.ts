@@ -19,6 +19,8 @@ const config: Config = {
   preset: "ts-jest",
   testEnvironment: "node",
   roots: ["<rootDir>/__tests__/integration"],
+  // Every file's time on its PASS line (jest prints it only past 5 s by default), so CI logs carry per-file timings.
+  slowTestThreshold: 0,
   testMatch: ["**/*.itest.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
