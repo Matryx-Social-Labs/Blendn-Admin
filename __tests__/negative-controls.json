@@ -2289,9 +2289,9 @@
       "date": "2026-10-02"
     },
     "integration/creator-arm-no-org.itest.ts": {
-      "guards": "SCRUM-1250, SCRUM-1589 (moved down from the deleted e2e no-creator-arm.spec): the reports `events` CSV route (app/api/reports/[key]/route.ts) for an organizer holds their organisation's event and not the one they created with no organisation; with the list and report scopes (visibleEventsWhere, reportScope().hosted) that is all of a creator's reads.",
-      "mutation": "N1589e (2026-12-20): buildReport's events case reading { OR: [scope, { organizer_id: userId }] } (the creator arm back, in the CSV only).",
-      "observed": "N1589e: 'downloads the Events CSV with A's event and without the one with no organisation' failing, 1 of 6. Restored; 6 of 6.",
+      "guards": "SCRUM-1250, SCRUM-1589 (moved down from the deleted e2e no-creator-arm.spec): the reports `events` CSV route (app/api/reports/[key]/route.ts) for an organizer holds their organisation's event and not the one they created with no organisation; with the list and report scopes (visibleEventsWhere, reportScope().hosted) that is all of a creator's reads. And the Events screen (app/dashboard/events/page.tsx, rendered in-process) lists A's event only, so its tab counts, counted from those rows, add up to A's events (the deleted spec's tab-sum read-back).",
+      "mutation": "N1589e (2026-12-20): buildReport's events case reading { OR: [scope, { organizer_id: userId }] } (the creator arm back, in the CSV only). N1589f (2026-12-20): the page's findMany reading { OR: [where, { organizer_id: me }] }.",
+      "observed": "N1589e: 'downloads the Events CSV with A's event and without the one with no organisation' failing, 1 of 6. Restored; 6 of 6. N1589f: 'renders the Events screen with A's event…' failing (one extra row), 1 of 7. Restored; 7 of 7.",
       "date": "2026-12-20"
     },
     "integration/event-door-refusals.itest.ts": {

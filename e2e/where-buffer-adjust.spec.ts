@@ -23,7 +23,7 @@ const TOIT = { lat: 12.9794113, lng: 77.6406278 }
 // is removed first, so each run starts with the place new (SCRUM-1588: a retry
 // that found the first attempt's Toit read differently from a first run).
 test.beforeAll(async () => {
-  const near = { name: "Toit", latitude: { gte: TOIT.lat - 0.001, lte: TOIT.lat + 0.001 } }
+  const near = { name: "Toit", latitude: { gte: TOIT.lat - 0.001, lte: TOIT.lat + 0.001 }, longitude: { gte: TOIT.lng - 0.001, lte: TOIT.lng + 0.001 } }
   await db.events.updateMany({ where: { venue: near }, data: { venue_id: null, venue_link_status: null } })
   await db.venues.deleteMany({ where: near })
 })

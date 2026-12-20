@@ -2,6 +2,7 @@ let session: { user: { id: string; role: string } } | null = null
 jest.mock("@/lib/auth", () => ({ getAuth: async () => (session ? { ...session, user: { signedInAt: Date.now(), ...session.user } } : null) }))
 
 import { NextRequest } from "next/server"
+import EventsPage from "@/app/dashboard/events/page"
 import { reportScope } from "@/lib/reports"
 import { visibleEventsWhere } from "@/lib/event-visibility"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
@@ -80,6 +81,13 @@ describe("an organizer and the events they created", () => {
     // Control: A's event is in it, so the absence below is not an empty file.
     expect(csv).toContain(ofA)
     expect(csv).not.toContain(noOrg)
+  })
+
+  it("renders the Events screen with A's event and not the one with no organisation: its tabs count A's rows only", async () => {
+    session = { user: { id: creator, role: "organizer" } }
+    const page = (await EventsPage()) as { props: { rows: Array<{ id: string }> } }
+    // The tab counts are counted from these rows (events-table.tsx), so they add up to A's one event.
+    expect(page.props.rows.map((r) => r.id)).toEqual([ofA])
   })
 
   it("after leaving A, sees neither, in lists or in reports", async () => {
