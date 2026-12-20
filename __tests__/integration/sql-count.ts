@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { recentlyBlocked } from "@/lib/account-blocklist"
 
 /**
  * The product-event buffer's flush (lib/product-events.ts): a timer's write, 10 s after the last, that no request
@@ -55,7 +56,7 @@ export function sqlCounter() {
  * overlapped in time are one level. A measure, to read beside the statement
  * count; at millisecond resolution it can merge two quick levels, never invent one.
  */
-function levelsOf(spans: { start: number; end: number }[]): number {
+export function levelsOf(spans: { start: number; end: number }[]): number {
   let levels = 0
   let reach = -Infinity
   for (const span of [...spans].sort((a, b) => a.start - b.start)) {
@@ -72,13 +73,20 @@ function levelsOf(spans: { start: number; end: number }[]): number {
  * and 5 on a loaded runner (SCRUM-1588).
  */
 export function chainOf(spans: { start: number; end: number }[]): number {
+  return longestChain(spans).length
+}
+
+/** The operations of that chain, first to last: what a chain's number is made of. */
+export function longestChain<S extends { start: number; end: number }>(spans: S[]): S[] {
   const sorted = [...spans].sort((a, b) => a.start - b.start)
-  const depth = new Map<(typeof spans)[number], number>()
+  const chain = new Map<S, S[]>()
   for (const span of sorted) {
-    const before = sorted.filter((p) => p.end <= span.start).map((p) => depth.get(p) ?? 0)
-    depth.set(span, 1 + Math.max(0, ...before))
+    const longest = sorted
+      .filter((p) => p.end <= span.start)
+      .reduce<S[]>((best, p) => ((chain.get(p) ?? []).length > best.length ? chain.get(p)! : best), [])
+    chain.set(span, [...longest, span])
   }
-  return Math.max(0, ...depth.values())
+  return [...chain.values()].reduce<S[]>((best, c) => (c.length > best.length ? c : best), [])
 }
 
 /**
@@ -90,13 +98,13 @@ export function chainOf(spans: { start: number; end: number }[]): number {
 export function waveCounter(lagMs = 40) {
   const previous = globalThis.prisma
   const base = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
-  const spans: { start: number; end: number }[] = []
+  const spans: { start: number; end: number; op: string }[] = []
   globalThis.prisma = base.$extends({
     query: {
       async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: unknown; query: (a: unknown) => Promise<unknown> }) {
         if (model === "product_events" && operation === "createMany") return query(args)
         // Infinity until it settles: an op still running precedes nothing.
-        const span = { start: performance.now(), end: Infinity }
+        const span = { start: performance.now(), end: Infinity, op: model ? `${model}.${operation}` : operation }
         spans.push(span)
         await new Promise((r) => setTimeout(r, lagMs))
         try {
@@ -109,10 +117,18 @@ export function waveCounter(lagMs = 40) {
   }) as unknown as PrismaClient
   return {
     async during<T>(fn: () => Promise<T>): Promise<{ result: T; waves: number }> {
+      // Production's timer keeps the blocklist warm; a cold one adds its User read to the first request's
+      // chain, so a test run alone (`-t`) read one more wave than the same test in its file.
+      await recentlyBlocked("", 0)
       spans.length = 0
       const result = await fn()
       expect(spans.length).toBeGreaterThan(0)
-      return { result, waves: chainOf(spans) }
+      // Both measures and the chain itself, in the log of every run: a budget is read against what it counts.
+      const chain = longestChain(spans)
+      process.stdout.write(
+        `[waves] ${expect.getState().currentTestName}: chain ${chain.length}, levels ${levelsOf(spans)}: ${chain.map((x) => x.op).join(" → ")}\n`
+      )
+      return { result, waves: chain.length }
     },
     async stop() {
       globalThis.prisma = previous

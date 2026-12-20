@@ -136,10 +136,15 @@ describe("the chat list's response", () => {
       expect(withCrews.result.status).toBe(200)
       // Each Prisma operation held 40 ms, so a wave is a read that waited on another.
       // Before: the block list, count, page, crew rooms, read markers, last messages,
-      // unread counts, check-ins and names, one after another (7+ with crews, 4 without). 5 as a chain (sql-count.ts
-      // `chainOf`): the 4 this read before merged a dependent read into a slower sibling's wave.
+      // unread counts, check-ins and names, one after another (7+ with crews, 4 without). The chain today
+      // (sql-count.ts `chainOf`): $queryRaw (conversations.ts `keptApartIn`) → chat_group_members.findMany
+      // (chat-list.ts, the crew and Blend rooms) → the last messages (chat-group-rows.ts `lastMessagesOf`) →
+      // $queryRaw (unread counts, after the markers) → User.findMany (identity.ts `namesInRoom`, behind the last
+      // messages' Promise.all). The rooms read needs only the user, and the names only the last messages: 3 once
+      // they move up (SCRUM-1597).
       expect(withCrews.waves).toBeLessThanOrEqual(5)
-      expect(none.waves).toBeLessThanOrEqual(2)
+      // Nobody in any room: the one read, $queryRaw (`keptApartIn`). 2 before.
+      expect(none.waves).toBeLessThanOrEqual(1)
     } finally {
       await lagged.stop()
     }

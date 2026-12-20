@@ -56,8 +56,10 @@ describe("the chat list's Blend rooms", () => {
     try {
       const { result, waves } = await lagged.during(() => api.chatGroups(viewer))
       expect(result.status).toBe(200)
-      // Before: +2 waves per Blend room after the main wave. 4 as a chain (sql-count.ts `chainOf`): the 3 this read
-      // before merged a dependent read into a slower sibling's wave, and read 4 on a loaded runner (SCRUM-1588).
+      // Before: +2 waves per Blend room after the main wave. The chain today (sql-count.ts `chainOf`): $queryRaw
+      // (conversations.ts `keptApartIn`) → chat_group_members.findMany (chat-list.ts, the rooms) → the last messages
+      // (`lastMessagesOf`) → User.findMany (identity.ts `namesInRoom`, with the Blend names in the same wave). The
+      // rooms read needs only the user: 3 once it moves up (SCRUM-1597).
       expect(waves).toBeLessThanOrEqual(4)
     } finally {
       await lagged.stop()

@@ -108,8 +108,11 @@ describe("the room roster", () => {
     try {
       const { result: res, waves } = await lagged.during(() => api.checkins(viewer, eventId))
       expect(res.status).toBe(200)
-      // 8 before: event, ban, attended, blocks, friends, count, page, names. 5 as a chain (sql-count.ts `chainOf`):
-      // the 4 this read before was a dependent read merged into a slower sibling's wave, and lost on a loaded runner.
+      // 8 before: event, ban, attended, blocks, friends, count, page, names. The chain today (sql-count.ts `chainOf`):
+      // events.findUnique (route.ts) → chat_group_members.findFirst (the ban, room-kind.ts `roomBanRefusal`) →
+      // event_check_ins.count (needs `hidden`) → organisation_members.findMany (identity.ts `roomIdentity`, the page's
+      // ids) → organisation_members.findMany (org-membership.ts `actorFor`, via room-person-facts.ts `operatesEvent`).
+      // The ban and `actorFor` reads need nothing before them: 3 once they move up (SCRUM-1597).
       expect(waves).toBeLessThanOrEqual(5)
     } finally {
       await lagged.stop()
