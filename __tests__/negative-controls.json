@@ -3554,6 +3554,12 @@
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
       "date": "2026-12-20"
     },
+    "e2e-shared-db.test.ts": {
+      "guards": "SCRUM-1594: no file under e2e/ builds a PrismaClient at module scope (Playwright loads every spec in its runner, about 21 MB of heap per client: 917 MB for 35), and e2e/fixtures/db.ts builds none on import, await, inspection or $disconnect, one on first use with one connection and a 20 s acquire timeout, and none without DATABASE_URL",
+      "mutation": "(M1) a module-scope `const stray = new PrismaClient()` appended to e2e/muted-by.spec.ts; (M2) the fixture's client built at import; (M3) the fixture's $disconnect no-op removed (passes through to the client); (M4) the typed form `const stray: PrismaClient = new PrismaClient()`; (M5) `const stray =` with `new PrismaClient()` on the next line; (M6) the fixture answers `then` (no longer undefined for it); (M7) connectionTimeoutMillis removed; (M8) the DATABASE_URL refusal removed; (M9) symbols no longer answered undefined",
+      "observed": "fails: M1-M6 each failing (recorded on the 2-test file: listed, built before first use, $disconnect not a no-op, listed, listed, awaiting it built a client); on the 3-test file M7 1 of 3 failing (adapter options), M8 2 of 3 failing (no throw, then built without a URL), M9 1 of 3 failing (inspection built a client); reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
     "e2e-typecheck-env.test.ts": {
       "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job; next.config.ts, loaded under each set of variables, skips the type check only for an exact \"1\" with GITHUB_ACTIONS=true, and throws with it set on Railway, GitHub Actions or not",
       "mutation": "(M1) the same env added to the build job's Build step; (M2) a comment naming the variable appended to scripts/seed-qa.ts (staged); (M3) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M4) the Railway refusal reads RAILWAY_ENV; (M5) the GITHUB_ACTIONS condition removed; (M6) the Railway refusal's && turned into ||",

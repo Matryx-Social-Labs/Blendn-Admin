@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * The editor measures a picked file and the row keeps it (SCRUM-1066).
@@ -17,7 +16,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
  */
 test.use({ storageState: "e2e/.auth/admin.json" })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const fixture = (name: string) => `e2e/fixtures/media/${name}`
 let eventId: string | undefined
 

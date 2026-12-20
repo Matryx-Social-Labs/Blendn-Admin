@@ -1,10 +1,9 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import type { RoleKey } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
 import { axeMain } from "./fixtures/a11y"
+import { db } from "./fixtures/db"
 
 /**
  * The rest of the organiser's screens on the kit (step 15, part 3): the event
@@ -103,8 +102,6 @@ test("a report downloads from its own row", async ({ baseURL }) => {
 /* -------------------------------------------------------------------------- */
 /* The venue owner and the admin on the same screens                           */
 /* -------------------------------------------------------------------------- */
-
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 
 test.describe("the venue owner and the admin", () => {
   let roomId = ""
