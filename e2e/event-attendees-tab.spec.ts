@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * The event's Attendees tab, in the browser, on the seeded world (SCRUM-499).
@@ -14,8 +13,6 @@ import { statePathFor } from "./global-setup"
  * The seeded attendees have real names (`scripts/seed-qa.ts`); none may reach
  * the organiser's page.
  */
-
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 
 test.afterAll(async () => {
   await db.$disconnect()

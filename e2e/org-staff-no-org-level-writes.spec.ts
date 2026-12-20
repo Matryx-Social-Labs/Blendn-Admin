@@ -1,9 +1,9 @@
 import { test, expect, type Browser, type Page } from "@playwright/test"
-import { PrismaClient, type user_role } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { type user_role } from "@prisma/client"
 import { encode } from "next-auth/jwt"
 
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * An organisation's `staff` member writes nothing for the organisation itself (SCRUM-1428).
@@ -22,7 +22,6 @@ import { statePathFor } from "./global-setup"
  * brand's website and the venue's capacity are put back.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const STAFF_SENTENCE = "Only an owner or admin of your organization can change this."
 const VENUE_SENTENCE = "Only the venue organisation’s owners and admins can change this."
 const made: string[] = []

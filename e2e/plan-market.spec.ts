@@ -1,9 +1,8 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
 import { mkdirSync } from "node:fs"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1151 driven: plans are sold only in India. An organisation whose one
@@ -22,7 +21,6 @@ import { mkdirSync } from "node:fs"
  * the screenshots are kept as the `e2e-screens` artefact.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-plan-market-${randomUUID().slice(0, 8)}`
 const WIDTHS = [1280, 768] as const
 const LINE = "Free while we launch in your city."

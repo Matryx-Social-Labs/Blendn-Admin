@@ -1,10 +1,9 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import type { RoleKey } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
 import { axeMain } from "./fixtures/a11y"
+import { db } from "./fixtures/db"
 
 /**
  * The alert log, once the event is over (F6), in a real browser.
@@ -19,7 +18,6 @@ import { axeMain } from "./fixtures/a11y"
  * the spec and loses them after, pass or fail.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let browser: Browser
 let eventId = ""
 const rowIds: string[] = []
