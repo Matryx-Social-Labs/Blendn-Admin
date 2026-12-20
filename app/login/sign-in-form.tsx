@@ -288,7 +288,7 @@ const APP_ONLY = (
 )
 
 const RATE_LIMITED =
-  "Too many sign-in attempts. Wait fifteen minutes and try again."
+  "Too many sign-in attempts from this network. Wait fifteen minutes and try again."
 
 // Anyone can spend this against an address; the reset link is how its owner gets in at once.
 const ACCOUNT_LOCKED =

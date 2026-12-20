@@ -8,7 +8,7 @@ export const AUTO_HIDE_THRESHOLD = 0.7
  * the word added (its lowest, 0.96); the evidence is the model's recorded scores
  * in `__tests__/fixtures/moderation-model-scores.json`.
  */
-export const SWEAR_LINE_STRIKE_SCORE = 0.88
+export const SWEAR_LINE_STRIKE_SCORE = 0.5
 export const FLAG_THRESHOLD = 0.4
 
 // Spam detection

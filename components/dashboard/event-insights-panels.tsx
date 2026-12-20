@@ -102,7 +102,7 @@ export function TooFewToRead({ total, writers, windowOpen }: { total: FeedbackDi
   const people = writers === null ? "" : ` from ${writers === "few" ? `fewer than ${MIN_CELL}` : formatNumber(writers)} ${writers === 1 ? "person" : "people"}`
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-[0.8125rem] font-bold">{windowOpen ? "Too few messages to read the mood yet" : "Too few messages to read the mood"}</h3>
+      <h3 className="text-[0.8125rem] font-bold">{windowOpen ? "Too few messages to read the mood" : "Too few messages to read the mood yet"}</h3>
       <p className="max-w-[60ch] text-[0.8125rem] text-muted-foreground">
         {`${count(total)} message${total === 1 ? "" : "s"}${people}. A mood needs ${MOOD_MIN_MESSAGES} messages from ${MOOD_MIN_PEOPLE} people.`}
       </p>

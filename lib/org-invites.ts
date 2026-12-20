@@ -155,7 +155,7 @@ export function canSubmitApplication(input: ApplicationInput): { ok: boolean; re
   const gstinOk = !!input.gstin?.trim() && validateGstin(input.gstin).valid
   const websiteOk = !!normaliseDomain(input.website ?? "")
 
-  if (gstinOk || websiteOk || input.kind === "company") return { ok: true }
+  if (gstinOk || websiteOk) return { ok: true }
 
   return {
     ok: false,

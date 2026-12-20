@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
       if (claimed.count === 0) throw new Error("ALREADY_ACCEPTED")
 
       await tx.organisation_members.create({
-        data: { org_id: invite.org_id, user_id: user.id, role: "admin" },
+        data: { org_id: invite.org_id, user_id: user.id, role: invite.role },
       })
 
       /*

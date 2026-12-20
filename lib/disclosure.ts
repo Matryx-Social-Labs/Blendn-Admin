@@ -327,7 +327,7 @@ export function discloseCategories(
   return Array.from(counts.entries())
     .map(([category, count]) => {
       const top = topMessages?.get(category)
-      const disclosure = discloseFigure({ count, contributors: contributors.get(category) ?? 0, population, topContributorShare: top === undefined ? undefined : top / count })
+      const disclosure = discloseFigure({ count, contributors: contributors.get(category) ?? 0, population, topContributorShare: top === undefined ? undefined : top / count / 2 })
       return { category, count: disclosure.value, suppressed: disclosure.suppressed }
     })
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))

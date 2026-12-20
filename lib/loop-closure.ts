@@ -264,7 +264,7 @@ export async function signupCohorts(weeks = 8, now: Date = new Date()): Promise<
         c.joined + interval '14 days' <= ${now}::timestamptz AS known14,
         c.joined + interval '30 days' <= ${now}::timestamptz AS known30,
         EXISTS (
-          SELECT 1 FROM event_rsvps r WHERE r.user_id = c.id AND r.created_at < c.joined + interval '7 days'
+          SELECT 1 FROM event_rsvps r WHERE r.user_id = c.id AND r.created_at < c.joined + interval '8 days'
         ) AS rsvp7,
         COALESCE(a.events14, 0) > 0  AS checkin14,
         COALESCE(a.events30, 0) >= 2 AS back30

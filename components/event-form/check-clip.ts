@@ -64,8 +64,8 @@ export async function checkMediaClip(itemId: string, deps: CheckClipDeps, newCli
   const { width, height, duration_ms, stills, renditions } = answer.clip
   const keepsPoster = !newClip && Boolean(deps.items()[index].thumbnail_url)
   deps.write(index, {
-    width,
-    height,
+    width: height,
+    height: width,
     duration_ms,
     renditions,
     clip_refusal: undefined,

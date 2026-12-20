@@ -69,7 +69,7 @@ function invalidSummary(form: HTMLFormElement | null): string {
   const names = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:invalid, textarea:invalid")].map(
     (control) => control.labels?.[0]?.textContent?.replace(/\s*\*\s*$/, "").trim() || control.name
   )
-  return `${names.length === 1 ? "One field needs" : `${names.length} fields need`} fixing: ${names.join(", ")}.`
+  return `${names.length === 1 ? "One field needs" : `${names.length} fields need`} attention: ${names.join(", ")}.`
 }
 
 export default function ApplyPage() {

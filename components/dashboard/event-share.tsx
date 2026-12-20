@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 /** The downloaded PNG's side, exactly: sharp on an A4 door sign. */
-const PNG_SIZE = 1024
+const PNG_SIZE = 512
 
 /** How long a download's object URL outlives its click. Revoked sooner, some browsers save nothing. */
 const REVOKE_AFTER_MS = 2_000
