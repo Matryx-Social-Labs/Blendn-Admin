@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { Prisma } from "@prisma/client"
 
 /*
  * SCRUM-1326 (serving/07c): a weak fix, or one lone outside reading, never
@@ -96,6 +97,12 @@ async function guest(label: string) {
     const r = await post(presenceRoute as unknown as typeof checkinRoute, "presence", eventId, token, { latitude: at.lat, longitude: at.lng, accuracy })
     return (await r.json()).data as { status: string; reason?: string }
   }
+  /** Any body, as sent: the heartbeat is `{ heartbeat: true }` with no coordinates (SCRUM-1579). */
+  const send = async (body: Record<string, unknown>) => {
+    const r = await post(presenceRoute as unknown as typeof checkinRoute, "presence", eventId, token, body)
+    return { status: r.status, json: await r.json() }
+  }
+  const beat = async () => (await send({ heartbeat: true })).json.data as { status: string; reason?: string }
   const row = () =>
     db.event_check_ins.findFirstOrThrow({
       where: { event_id: eventId, user_id: id },
@@ -109,7 +116,7 @@ async function guest(label: string) {
       data: Object.fromEntries(Object.entries(fields).map(([k, m]) => [k, new Date(Date.now() - minutes(m))])),
     })
   }
-  return { eventId, token, ping, row, shift }
+  return { eventId, token, ping, send, beat, row, shift }
 }
 
 describe("a weak fix (worse than the door accepts) never starts or advances the outside clock", () => {
@@ -174,6 +181,90 @@ describe("here now through the real door and the real ping (D-065)", () => {
     const back = await post(checkinRoute, "checkin", g.eventId, g.token, { latitude: VENUE.lat, longitude: VENUE.lng, deviceInfo: { gpsAccuracy: GOOD } })
     expect(back.status).toBe(200)
     expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+  })
+})
+
+describe("a ping with no coordinates is a heartbeat, judged as silence (SCRUM-1579)", () => {
+  it("returns a guest silent for 31 minutes to here now, answers as a weak fix does, and starts no clock", async () => {
+    const g = await guest("hb-back")
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 0, hereConfirmed: 0, earlierCount: 1 })
+    const res = await g.send({ heartbeat: true })
+    expect(res.status).toBe(200)
+    expect(res.json.data).toEqual({
+      status: "unknown",
+      reason: "no_signal",
+      shortfallMetres: null,
+      graceEndsAt: null,
+      expiresAt: null,
+      nextPingInSeconds: 300,
+    })
+    const after = await g.row()
+    expect(after.left_area_at).toBeNull()
+    expect(Date.now() - after.last_seen_at!.getTime()).toBeLessThan(60_000)
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+    await sweepPresence(later(1))
+    expect(await g.row()).toMatchObject({ status: "checked_in", left_area_at: null })
+  })
+
+  it("inside the 5-minute write throttle writes nothing", async () => {
+    const g = await guest("hb-throttle")
+    const before = await g.row()
+    expect((await g.beat()).status).toBe("unknown")
+    expect(await g.row()).toEqual(before)
+  })
+
+  it("never stamps last_seen_at once an outside reading is on record, even when the clock is already running", async () => {
+    const g = await guest("hb-out")
+    expect((await g.ping(OUTSIDE, GOOD)).status).toBe("outside")
+    // Out twice, a grace apart, 17 minutes ago: the departure clock runs, the allowance has not passed.
+    await g.shift({ left_area_at: 17, last_seen_at: 17 - DEPARTURE_GRACE_MINUTES - 1 })
+    const before = await g.row()
+    expect(await g.beat()).toMatchObject({ status: "outside", reason: "grace_expired" })
+    expect(await g.row()).toEqual(before)
+  })
+
+  it("closes an out-twice guest past the allowance exactly as the sweeper would", async () => {
+    const g = await guest("hb-gone")
+    await g.ping(OUTSIDE, GOOD)
+    await g.shift({ left_area_at: DEPARTURE_ALLOWANCE_MINUTES + 1, last_seen_at: DEPARTURE_ALLOWANCE_MINUTES + 1 - DEPARTURE_GRACE_MINUTES - 1 })
+    expect(await g.beat()).toEqual({ status: "checked_out", reason: "left_area" })
+    expect((await g.row()).status).toBe("checked_out")
+  })
+
+  it("from a checked-out guest changes nothing", async () => {
+    const g = await guest("hb-left")
+    const out = await post(checkoutRoute as unknown as typeof checkinRoute, "checkout", g.eventId, g.token, {})
+    expect(out.status).toBe(200)
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    const before = await g.row()
+    expect(await g.beat()).toEqual({ status: "not_checked_in" })
+    expect(await g.row()).toEqual(before)
+  })
+
+  it("is only the literal flag with no coordinates: {}, a half body and a string flag stay 400, and coordinates win over the flag", async () => {
+    const g = await guest("hb-shape")
+    const required = { status: 400, error: "latitude and longitude are required" }
+    for (const body of [{}, { latitude: VENUE.lat }, { heartbeat: "true" }, { heartbeat: true, latitude: VENUE.lat }, { latitude: "12.9", longitude: "77.6" }]) {
+      const res = await g.send(body)
+      expect({ status: res.status, error: res.json.error }).toEqual(required)
+    }
+    // Both numbers: a normal ping, judged by its fix.
+    const fix = await g.send({ heartbeat: true, latitude: OUTSIDE.lat, longitude: OUTSIDE.lng, accuracy: GOOD })
+    expect(fix.json.data).toMatchObject({ status: "outside", reason: "left_area" })
+    expect((await g.row()).left_area_at).not.toBeNull()
+  })
+
+  it("at an event whose fence was removed after doors, a heartbeat and a ping both keep the guest here (no_geofence)", async () => {
+    const g = await guest("hb-nofence")
+    await db.events.update({ where: { id: g.eventId }, data: { geofence: Prisma.DbNull, latitude: null, longitude: null } })
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    expect(await g.beat()).toEqual({ status: "inside", reason: "no_geofence" })
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    expect(await g.ping(VENUE, GOOD)).toEqual({ status: "inside", reason: "no_geofence" })
+    expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
+    expect((await g.row()).left_area_at).toBeNull()
   })
 })
 
