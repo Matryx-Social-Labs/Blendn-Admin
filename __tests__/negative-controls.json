@@ -3563,7 +3563,7 @@
     "chat-list-shape.itest.ts": {
       "guards": "the chat list's query-wave budgets (SCRUM-1591): chain at most 5 with crews and 1 for a person in no room, each the chain the test's comment names; measured 5 (levels 3) and 1 on CI run 50669668285",
       "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`; for the no-room budget, run again with the with-crews budget loosened to 6 so its assertion is reached",
-      "observed": "fails: with crews chain 6, `Expected: <= 5, Received: 6`; no room chain 2, `Expected: <= 1, Received: 2`; reverted, 3 of 3 passing",
+      "observed": "fails, in two runs: with crews chain 6, `Expected: <= 5, Received: 6`; then, with that budget loosened, no room chain 2, `Expected: <= 1, Received: 2`; reverted, 3 of 3 passing",
       "date": "2026-12-20"
     },
     "chat-list-blend-names.itest.ts": {
