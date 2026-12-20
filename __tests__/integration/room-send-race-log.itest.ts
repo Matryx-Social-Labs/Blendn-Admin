@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import type { PrismaClient } from "@prisma/client"
 
 /*
  * One log line per room send that reached the moderation race (SCRUM-1525, D-062).
@@ -57,6 +58,36 @@ const SMALL = 8
 const users: string[] = []
 const events: string[] = []
 const realSetTimeout = global.setTimeout
+
+/*
+ * A send leaves writes running after its response: the `clean` status, a review flag, the hide and
+ * auto-mute queries, and the product-events flush the pending timers fire (each within ~20 ms here).
+ * A test ends when they have, so none of them runs into the next test or the clean-up.
+ */
+let inFlight = 0
+beforeAll(() => {
+  globalThis.prisma = db.$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        inFlight++
+        try {
+          return await query(args)
+        } finally {
+          inFlight--
+        }
+      },
+    },
+  }) as unknown as PrismaClient
+})
+// shortcut: "settled" is no operation in flight for QUIET_POLLS polls in a row; a chain with a longer gap than that between two writes would be cut short. Upgrade to awaiting the route's own promises if one appears.
+const QUIET_POLLS = 5
+async function writesSettled() {
+  for (let quiet = 0, polls = 0; quiet < QUIET_POLLS; polls++) {
+    if (polls > 5000) throw new Error("the send's writes never settled")
+    await new Promise((r) => realSetTimeout(r, 1))
+    quiet = inFlight === 0 ? quiet + 1 : 0
+  }
+}
 
 afterAll(async () => {
   if (events.length) {
@@ -153,7 +184,7 @@ afterEach(async () => {
   // The spies first: restored after the clock, the setTimeout spy would put the fake one back.
   jest.restoreAllMocks()
   jest.useRealTimers()
-  await new Promise((r) => realSetTimeout(r, 200))
+  await writesSettled()
 })
 
 describe.each(["group", "event"] as const)("the %s route", (route) => {
