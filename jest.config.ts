@@ -22,6 +22,8 @@ const config: Config = {
   preset: "ts-jest",
   testEnvironment: "node",
   roots: ["<rootDir>/__tests__"],
+  // Every file's time on its PASS line (jest prints it only past 5 s by default), so CI logs carry per-file timings.
+  slowTestThreshold: 0,
   // Integration tests need a live Postgres, so they are not part of the default
   // run. `npm run test:integration` uses jest.integration.config.ts instead.
   // `__tests__/support/` holds helpers shared between suites. Jest's default
