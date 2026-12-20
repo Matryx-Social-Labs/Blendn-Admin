@@ -3,6 +3,8 @@ import type { Metadata } from "next"
 import { Providers } from "@/components/providers"
 import { Toaster } from "@/components/ui/sonner"
 
+import { LateDefect } from "./late-defect"
+
 import { satoshi } from "./fonts"
 import "./globals.css"
 
@@ -27,6 +29,7 @@ export default function RootLayout({
     <html lang="en" className={`dark scroll-pt-16 ${satoshi.variable}`}>
       <body className="font-sans antialiased">
         <Providers>{children}</Providers>
+        <LateDefect />
         {/*
           Mounted here because sonner renders nothing without it, and 44 files
           call `toast.*` — 148 sites, 79 of them errors. Every one was being
