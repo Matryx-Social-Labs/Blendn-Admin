@@ -316,6 +316,7 @@ async function queuedOnGrantLock(userId: string): Promise<number> {
     SELECT count(*)::int AS n
       FROM pg_locks l, (SELECT hashtextextended(${`plus-owed:${userId}`}, 0) AS k) h
      WHERE l.locktype = 'advisory' AND NOT l.granted AND l.objsubid = 1
+       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
        AND l.classid = ((h.k >> 32) & 4294967295)::oid AND l.objid = (h.k & 4294967295)::oid`
   return row.n
 }

@@ -275,6 +275,17 @@ jobs:
       - name: Generate Prisma client
         run: npm run db:generate
 
+      # Each integration worker has its own database and pools (lib/db's 20 and
+      # the suites' own): six ran out of Postgres's default 100 connections
+      # ("too many clients already", run 50648274338), and four come near it.
+      # The limit needs a restart.
+      - name: Raise Postgres's connection limit
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart ${{ job.services.postgres.id }}
+          for _ in $(seq 60); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost && break; sleep 1; done
+          test "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -Atc 'SHOW max_connections')" = 300
+
       # `migrate deploy`, so the integration suites run against a schema built
       # the way production builds one. `db push` here would test a schema no
       # deployed environment ever has.
@@ -288,12 +299,15 @@ jobs:
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # 12 to 25 minutes on a 4-core runner (one worker: they share one database;
-      # runs 46316363712, 46422995805). Check the test COUNT, not the duration.
+      # Four workers, one per core, each on its own copy of the migrated database
+      # (__tests__/integration/worker-databases.ts). One worker on one database
+      # took 16.5 min (run 50636063377); six were no faster, because the suites
+      # are CPU-bound (1,956 s of file time against 1,273-1,540 on four, run
+      # 50649200622), and held 10.5 GB (SCRUM-1591). Check the test COUNT, not the duration.
       - name: Integration tests
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
-          npm run test:integration -- --ci
+          npm run test:integration -- --ci --maxWorkers=4
 
   # The lane that opens the app.
   #

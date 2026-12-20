@@ -113,7 +113,7 @@ describe("crews and Blends: a friendship across the two sides keeps them apart, 
     await taken
     const pending = api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
     for (let i = 0; i < 100; i++) {
-      const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`
+      const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
       if (Number(n) > 0) break
       await new Promise((r) => setTimeout(r, 50))
     }
