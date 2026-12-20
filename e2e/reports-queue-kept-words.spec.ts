@@ -1,9 +1,8 @@
 import { test, expect, request as playwrightRequest, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 
 import { signAccessToken } from "../lib/mobile-auth"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1176 driven: three people in a live room each report a message through
@@ -19,7 +18,6 @@ import { signAccessToken } from "../lib/mobile-auth"
  */
 test.use({ storageState: "e2e/.auth/admin.json" })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-t10a-${randomUUID().slice(0, 8)}`
 const HOUR = 60 * 60 * 1000
 const users: string[] = []

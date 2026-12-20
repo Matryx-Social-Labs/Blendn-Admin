@@ -1,11 +1,10 @@
 import { test, expect, request as playwrightRequest, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 
 import { signAccessToken } from "../lib/mobile-auth"
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * The door code, driven (gate 13, SCRUM-1316; design/02a host B).
@@ -19,7 +18,6 @@ import { statePathFor } from "./global-setup"
  */
 test.use({ storageState: statePathFor("organizer") })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const LAT = 12.9784
 const LNG = 77.6408
 const HOUR = 3_600_000

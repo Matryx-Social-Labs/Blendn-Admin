@@ -29,8 +29,8 @@ import { environmentRefusal } from "./test-accounts"
  *   (k) 54 open crew invites to the driver     SCRUM-835: 18 hosts x 3 crews, through createCrew
  *   (l) a live event whose venue_name is blank SCRUM-794: only the linked venue has a name
  *
- * `seed-blr-scenarios.ts` soft-deletes every other Bengaluru event, so these
- * are a sibling and touch nothing but their own rows.
+ * A sibling of `seed-blr-scenarios.ts` (which once soft-deleted every other
+ * Bengaluru event): these touch nothing but their own rows.
  *
  * ## Tagged
  *
