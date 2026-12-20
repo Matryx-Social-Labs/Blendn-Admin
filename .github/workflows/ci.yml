@@ -402,6 +402,16 @@ jobs:
         timeout-minutes: 3
         run: npm run seed:qa -- --apply
 
+      # The build job's cache, same key: a cold `next build` here took 1.6 min and 3.0 GB, warm 0.6 min (SCRUM-1594).
+      # Only Next's compiler cache: the server under test is still this job's own production build.
+      - name: Cache Next build
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
       - name: Build
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
