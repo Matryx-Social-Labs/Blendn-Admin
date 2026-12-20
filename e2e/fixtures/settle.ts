@@ -8,9 +8,9 @@ const SETTLE_TIMEOUT_MS = 30_000
 /**
  * `page.goto` that returns once the page has loaded and no request has been open for 150 ms
  * (SCRUM-1594). It replaces `waitUntil: "networkidle"`, which waits a fixed 500 ms of quiet:
- * measured on 185 page loads in CI, both saw the same page every time (sideways overflow, element
- * count and text under main) and this one about 62 s sooner (run 50657873182). Plain `load` is not
- * enough: 36 of those pages were still filling in after it.
+ * measured on 178 page loads in CI, both saw the same page every time (sideways overflow, element
+ * count and text under main) and this one 73 s sooner in all (run 50664163906). Plain `load` is not
+ * enough: 31 of those pages were still filling in after it.
  *
  * Requests are counted by Playwright's own networkidle rules: favicon and eventsource excluded,
  * and a frame's requests forgotten when it starts a new document or detaches. Next's link
