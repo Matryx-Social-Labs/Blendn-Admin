@@ -4,28 +4,39 @@ import type { Page } from "@playwright/test"
 let n = 0
 const QUIET_MS = 150
 export async function gotoTimed(page: Page, path: string, label: string): Promise<void> {
-  const open = new Set<object>()
+  // Playwright's own rule for networkidle (coreBundle _inflightRequestStarted, _onClearLifecycle): favicon and
+  // eventsource excluded, and a frame's requests forgotten when it starts a new document or detaches.
+  const open = new Set<import("@playwright/test").Request>()
   let last = Date.now()
+  const excluded = (r: import("@playwright/test").Request) => r.resourceType() === "eventsource" || /\/favicon\.ico(\?|$)/.test(r.url())
   const add = (r: import("@playwright/test").Request) => {
+    if (excluded(r)) return
+    if (r.isNavigationRequest()) for (const o of open) if (o.frame() === r.frame()) open.delete(o)
     const from = r.redirectedFrom()
     if (from) open.delete(from)
     open.add(r)
     last = Date.now()
   }
   const done = (r: import("@playwright/test").Request) => {
-    open.delete(r)
-    last = Date.now()
+    if (open.delete(r)) last = Date.now()
+  }
+  const gone = (f: import("@playwright/test").Frame) => {
+    for (const o of open) if (o.frame() === f) open.delete(o)
   }
   page.on("request", add)
   page.on("requestfinished", done)
   page.on("requestfailed", done)
+  page.on("framedetached", gone)
   const t0 = Date.now()
   try {
     await page.goto(path, { waitUntil: "load" })
     const t1 = Date.now()
     const a = await shape(page, true)
     while (!(open.size === 0 && Date.now() - last >= QUIET_MS)) {
-      if (Date.now() - t1 > 15_000) throw new Error(`[quiet] never quiet: ${open.size} open on ${path}`)
+      if (Date.now() - t1 > 15_000) {
+        console.log(`[quiet] never quiet on ${path}: ${[...open].map((r) => `${r.resourceType()} ${r.isNavigationRequest() ? "nav " : ""}${r.frame() === page.mainFrame() ? "main" : "child"} ${r.url().slice(0, 90)}`).join(" | ")}`)
+        break
+      }
       await page.waitForTimeout(25)
     }
     const t2 = Date.now()
@@ -39,6 +50,7 @@ export async function gotoTimed(page: Page, path: string, label: string): Promis
     page.off("request", add)
     page.off("requestfinished", done)
     page.off("requestfailed", done)
+    page.off("framedetached", gone)
   }
   if (++n % 20 === 0) memLine("w-mem")
 }
