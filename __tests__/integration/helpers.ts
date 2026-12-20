@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { closeDb as closeAppDb } from "@/lib/db"
+import { resetProductEventCache } from "@/lib/product-events"
 import { Pool } from "pg"
 
 /**
@@ -51,6 +52,12 @@ export const db = new PrismaClient({ adapter: new PrismaPg(pool) }).$extends({
 }) as unknown as PrismaClient
 
 export async function closeDb() {
+  /*
+   * The product-event buffer and its timer go first. The timer writes 10 s after a signal, by when the worker runs the
+   * next file and this one's environment is gone: 195 "require after teardown" errors a run (SCRUM-1598). What is left
+   * belongs to this file's fixtures, deleted by now; a suite that reads the rows flushes them itself.
+   */
+  resetProductEventCache()
   await db.$disconnect()
   await pool.end()
   /*
