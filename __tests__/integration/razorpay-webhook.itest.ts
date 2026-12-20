@@ -696,7 +696,7 @@ describe("review of #673: the delivery clock, old periods, refunds and early ref
       const paymentId = `pay_${randomUUID().slice(0, 10)}`
       const refund = post(refundEvent(paymentId, 58_900, T0 + 100), { eventId: `itest_evt_slow_${randomUUID()}` })
       for (let waited = 0; waited < 5000; waited += 20) {
-        const [{ n }] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event = 'PgSleep'`
+        const [{ n }] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database()`
         if (n > 0) break
         await new Promise((r) => setTimeout(r, 20))
       }

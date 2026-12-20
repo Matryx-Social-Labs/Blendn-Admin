@@ -136,8 +136,9 @@ describe("the chat list's response", () => {
       expect(withCrews.result.status).toBe(200)
       // Each Prisma operation held 40 ms, so a wave is a read that waited on another.
       // Before: the block list, count, page, crew rooms, read markers, last messages,
-      // unread counts, check-ins and names, one after another (7+ with crews, 4 without).
-      expect(withCrews.waves).toBeLessThanOrEqual(4)
+      // unread counts, check-ins and names, one after another (7+ with crews, 4 without). 5 as a chain (sql-count.ts
+      // `chainOf`): the 4 this read before merged a dependent read into a slower sibling's wave.
+      expect(withCrews.waves).toBeLessThanOrEqual(5)
       expect(none.waves).toBeLessThanOrEqual(2)
     } finally {
       await lagged.stop()
