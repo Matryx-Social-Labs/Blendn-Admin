@@ -22,6 +22,8 @@ import {
   neutralLink,
   placeVenues,
   seededEventsWhere,
+  retireSeededEvents,
+  staleSeededEventsWhere,
   slugPrefix,
   type Clock,
   type Fence,
@@ -1341,16 +1343,6 @@ async function mediaFor(spec: EventSpec) {
 /* Run                                                                         */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Rows other seed scripts own and that are not the city's *listings*:
- * `seed-me-demo.ts` gives one account an unlisted, already-ended history for
- * the Me tab. Hiding those empties somebody's profile, not the city's feed.
- */
-const KEEP_SLUG_PREFIXES = ["me-demo-"]
-const notOurs = (city: SeedCity) => ({
-  AND: [{ slug: { not: { startsWith: slugPrefix(city) } } }, ...KEEP_SLUG_PREFIXES.map((p) => ({ NOT: { slug: { startsWith: p } } }))],
-})
-
 /** As if the reminder sweep already ran, except on the event that is waiting for it. */
 const remindedAt = (spec: EventSpec, start: Date): Date | null =>
   !spec.reminderPending && start.getTime() - NOW.getTime() < 60 * MIN ? new Date(start.getTime() - 60 * MIN) : null
@@ -1416,16 +1408,15 @@ async function clean(city: SeedCity, events: EventSpec[], venues: Record<VenueKe
   const org = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true } })
   const seeded = { ...seededEventsWhere(city, events.map((e) => e.slug), { orgId: org?.id ?? null, adminId: admin.id }), ...realEventsWhere }
   const seededVenues = { name: { in: Object.values<VenueSpec>(venues).map((v) => v.name) }, city: city.name, deleted_at: null }
-  const [eventCount, venueCount] = await Promise.all([db.events.count({ where: seeded }), db.venues.count({ where: seededVenues })])
-  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${eventCount} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  const [{ doomed }, venueCount] = await Promise.all([retireSeededEvents(db, seeded, false), db.venues.count({ where: seededVenues })])
+  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${doomed.length} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
   if (!APPLY) {
     console.log("\nDry run. Re-run with --apply to write.\n")
     return
   }
-  const at = new Date()
-  const gone = await db.events.updateMany({ where: seeded, data: { deleted_at: at, updated_at: at } })
-  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: at } })
-  console.log(`soft-deleted ${gone.count} event(s) and ${removed.count} venue(s)\n`)
+  const { retired } = await retireSeededEvents(db, seeded, true)
+  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: new Date() } })
+  console.log(`soft-deleted ${retired} event(s) and ${removed.count} venue(s)\n`)
 }
 
 async function main() {
@@ -1488,14 +1479,21 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
    * out from under them on staging. Never another city's events either: the
    * match is this city's catalogue names (`cityMatchFor`).
    */
-  const cityMatch = cityMatchFor(city)
-  const doomed = await db.events.findMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    select: { slug: true, title: true, status: true },
-    orderBy: { start_time: "asc" },
-  })
-  const names = isHome(city) ? "Bengaluru / Bangalore" : city.matchKeys.join(" / ")
-  console.log(`Soft-delete ${doomed.length} existing ${city.name} event(s) — city ${names} only, no other city's:`)
+  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
+  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
+  if (!organiser || !admin) {
+    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
+    process.exitCode = 1
+    return
+  }
+  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
+  const stale = {
+    ...cityMatchFor(city),
+    ...staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id }),
+    ...realEventsWhere,
+  }
+  const { doomed } = await retireSeededEvents(db, stale, false)
+  console.log(`Soft-delete ${doomed.length} retired ${slugPrefix(city)}* scenario event(s) of this seed's own — no other event:`)
   for (const e of doomed) console.log(`    - ${e.slug.padEnd(40)} ${e.status.padEnd(10)} ${e.title}`)
 
   console.log(`\nSeed ${events.length} scenario events:`)
@@ -1510,14 +1508,6 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
   }
 
   /* ── who ──────────────────────────────────────────────────────────────── */
-  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
-  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
-  if (!organiser || !admin) {
-    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
-    process.exitCode = 1
-    return
-  }
-  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
   const venuesOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.venues }, select: { id: true } })
   const venueOwner = await db.user.findUnique({ where: { email: "venue.owner@blendn.app" }, select: { id: true } })
   const brandsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.brands }, select: { id: true } })
@@ -1543,11 +1533,8 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     : null
 
   /* ── remove ───────────────────────────────────────────────────────────── */
-  const removed = await db.events.updateMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    data: { deleted_at: new Date(), updated_at: new Date() },
-  })
-  console.log(`\nsoft-deleted ${removed.count} event(s)`)
+  const { retired } = await retireSeededEvents(db, stale, true)
+  console.log(`\nsoft-deleted ${retired} event(s)`)
 
   /* ── venues ───────────────────────────────────────────────────────────── */
   const venueIds: Partial<Record<VenueKey, string>> = {}

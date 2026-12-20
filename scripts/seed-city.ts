@@ -1,4 +1,4 @@
-import type { PrismaClient, venue_type } from "@prisma/client"
+import type { Prisma, PrismaClient, venue_type } from "@prisma/client"
 import { buildCatalogue } from "../lib/cities"
 
 /**
@@ -153,6 +153,28 @@ export const seededEventsWhere = (_city: Pick<SeedCity, "slug">, slugs: string[]
   deleted_at: null,
   OR: [...(owners.orgId ? [{ organizer_org_id: owners.orgId }] : []), { organizer_id: owners.adminId, organizer_org_id: null }],
 })
+
+/**
+ * `--apply`'s remove step: what the seed itself left behind, the city's `<prefix>` events in its own hands whose
+ * scenario is gone from the list (the current ones are upserted instead). Never another seed's or a real organizer's
+ * event: those are what took the pilot's night with them, by "every other event in the city".
+ */
+export const staleSeededEventsWhere = (city: Pick<SeedCity, "slug">, slugs: string[], owners: { orgId: string | null; adminId: string }) => ({
+  ...seededEventsWhere(city, [], owners),
+  slug: { startsWith: slugPrefix(city), notIn: slugs },
+})
+
+type RetireDb = Pick<PrismaClient, "events">
+export type Retirable = { id: string; slug: string; title: string; status: string }
+
+/** Soft-delete the events `where` matches (`apply`), or list them. */
+export async function retireSeededEvents(db: RetireDb, where: Prisma.eventsWhereInput, apply: boolean): Promise<{ doomed: Retirable[]; retired: number }> {
+  const doomed = await db.events.findMany({ where, select: { id: true, slug: true, title: true, status: true }, orderBy: { start_time: "asc" } })
+  if (!apply || doomed.length === 0) return { doomed, retired: 0 }
+  const at = new Date()
+  const { count } = await db.events.updateMany({ where: { id: { in: doomed.map((e) => e.id) }, deleted_at: null }, data: { deleted_at: at, updated_at: at } })
+  return { doomed, retired: count }
+}
 
 const insensitive = "insensitive" as const
 
