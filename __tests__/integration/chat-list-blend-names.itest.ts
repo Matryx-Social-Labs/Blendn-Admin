@@ -50,19 +50,35 @@ describe("the chat list's Blend rooms", () => {
     expect(sql.filter((q) => /"anonymous_name"/.test(q) && /FROM "public"\."chat_group_members"/.test(q)).length).toBeLessThanOrEqual(2) // the last-message read, and one for the Blends
   })
 
+  // Measured once, read by the budget and by its SCRUM-1597 twin, in whichever order they run.
+  let measured: Promise<{ status: number; waves: number }> | undefined
+  const measure = () =>
+    (measured ??= (async () => {
+      const { viewer } = await world()
+      const lagged = waveCounter(40)
+      try {
+        const { result, waves } = await lagged.during(() => api.chatGroups(viewer))
+        return { status: result.status, waves }
+      } finally {
+        await lagged.stop()
+      }
+    })())
+
   it("waits for them in the same wave, not one after another", async () => {
-    const { viewer } = await world()
-    const lagged = waveCounter(40)
-    try {
-      const { result, waves } = await lagged.during(() => api.chatGroups(viewer))
-      expect(result.status).toBe(200)
-      // Before: +2 waves per Blend room after the main wave. The chain today (sql-count.ts `chainOf`): $queryRaw
-      // (conversations.ts `keptApartIn`) → chat_group_members.findMany (chat-list.ts, the rooms) → the last messages
-      // (`lastMessagesOf`) → User.findMany (identity.ts `namesInRoom`, with the Blend names in the same wave). The
-      // rooms read needs only the user: 3 once it moves up (SCRUM-1597).
-      expect(waves).toBeLessThanOrEqual(4)
-    } finally {
-      await lagged.stop()
-    }
+    const { status, waves } = await measure()
+    expect(status).toBe(200)
+    // Before: +2 waves per Blend room after the main wave. 4 is the MEASURED chain (sql-count.ts `chainOf`), not the
+    // design: $queryRaw (conversations.ts `keptApartIn`) → chat_group_members.findMany (chat-list.ts, the rooms) →
+    // the last messages (`lastMessagesOf`) → User.findMany (identity.ts `namesInRoom`, with the Blend names in the
+    // same wave). Of those, the rooms read waits on `keptApartIn` for nothing: both need only the user. What the code
+    // should do is 3: the failing twin below (SCRUM-1597).
+    expect(waves).toBeLessThanOrEqual(4)
+  })
+
+  // The twin is green while the chain is longer than 3, and red the day SCRUM-1597 lands: then lower the budget
+  // above to 3 and delete the twin. Any throw also turns a failing test green, so the budget test beside it is the
+  // one that says the measurement ran.
+  it.failing("waits in 3 waves once the rooms read stops waiting on keptApartIn (SCRUM-1597)", async () => {
+    expect((await measure()).waves).toBeLessThanOrEqual(3)
   })
 })
