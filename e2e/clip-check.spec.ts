@@ -67,9 +67,10 @@ test("a pasted clip is checked: facts, poster and copies saved; a refusal stops 
 
   await page.goto("/dashboard/events/new")
   await page.locator(`input[name="title"]:visible`).fill("e2e clip check (SCRUM-1106)")
-  await page.getByLabel("Description").fill("Saved by e2e/clip-check.spec.ts.")
-  await page.getByLabel("Starts").fill("2030-11-10T19:00")
-  await page.getByLabel("Ends").fill("2030-11-10T22:00")
+  // While the page streams, React keeps a hidden copy of the form beside the live one: fill the one that shows (SCRUM-1588).
+  await page.getByLabel("Description").filter({ visible: true }).fill("Saved by e2e/clip-check.spec.ts.")
+  await page.getByLabel("Starts").filter({ visible: true }).fill("2030-11-10T19:00")
+  await page.getByLabel("Ends").filter({ visible: true }).fill("2030-11-10T22:00")
   await page.getByRole("button", { name: "Save draft" }).first().click()
   await expect(page).toHaveURL(/\/dashboard\/events\/[0-9a-f-]{36}$/, { timeout: 30_000 })
   eventId = new URL(page.url()).pathname.split("/").pop()!
