@@ -91,6 +91,10 @@ describe("when the one connection is never free, the error names the fixture and
   const pgConnect = (pool: Pool) => jest.spyOn(Object.getPrototypeOf(Object.getPrototypeOf(pool)) as Pool, "connect")
   afterEach(() => jest.restoreAllMocks())
 
+  it("pg-pool still says the message the fixture renames (an upgrade that rewords it would stop the rename)", () => {
+    expect(readFileSync(require.resolve("pg-pool"), "utf8")).toContain(`new Error('${PG_TIMEOUT}')`)
+  })
+
   it("on a promise acquire, keeping pg's error as the cause", async () => {
     const pool = await specPool()
     const timeout = new Error(PG_TIMEOUT)
@@ -113,8 +117,10 @@ describe("when the one connection is never free, the error names the fixture and
     pgConnect(pool).mockImplementation((() => Promise.reject(refused)) as Pool["connect"])
     await expect(pool.connect()).rejects.toBe(refused)
     const client = {} as PoolClient
-    pgConnect(pool).mockImplementation(((cb: (e: undefined, c: PoolClient) => void) => cb(undefined, client)) as Pool["connect"])
-    const got = await new Promise<PoolClient | undefined>((resolve) => pool.connect((_e, c) => resolve(c)))
-    expect(got).toBe(client)
+    const done = jest.fn()
+    pgConnect(pool).mockImplementation(((cb: (e: undefined, c: PoolClient, d: () => void) => void) => cb(undefined, client, done)) as Pool["connect"])
+    const got = await new Promise<[PoolClient | undefined, unknown]>((resolve) => pool.connect((_e, c, d) => resolve([c, d])))
+    // The release must reach pg: with one connection, a lost one holds the pool for every later query.
+    expect(got).toEqual([client, done])
   })
 })
