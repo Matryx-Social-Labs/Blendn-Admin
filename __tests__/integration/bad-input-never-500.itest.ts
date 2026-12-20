@@ -126,7 +126,6 @@ let worldChanged = true
 beforeEach(async () => {
   ;(global.fetch as jest.Mock).mockClear()
   if (!worldChanged) return
-  worldChanged = false
   const { me, other, admin } = people
   /*
    * `POST /auth/signout` with a body it cannot read signs every phone out, which
@@ -150,6 +149,8 @@ beforeEach(async () => {
   await db.private_conversations.deleteMany({ where: { user1_id, user2_id } })
   const conversation = await db.private_conversations.create({ data: { user1_id, user2_id } })
   Object.assign(real, { eventId, id: eventId, chatGroupId: group.id, conversationId: conversation.id, userId: other })
+  // Only once it is all built: a rebuild that throws leaves the next case to rebuild again.
+  worldChanged = false
 })
 
 // Nothing here should reach the outside world: not even a failure a route swallows.
@@ -224,6 +225,15 @@ describe("one junk query value on a GET", () => {
 
   it.each(cases.map((c) => [`GET ${c.r.path}${c.q}`, c]))("%s", async (_, { r, m, q }) => {
     expect(await call(r, m, withReal(r), q)).toBeLessThan(500)
+  })
+
+  // Every case above met the one world built before them: none of them may have spent it.
+  it("leaves the world the cases share as it was", async () => {
+    const { me } = people
+    expect(await db.events.findUniqueOrThrow({ where: { id: real.eventId }, select: { deleted_at: true } })).toEqual({ deleted_at: null })
+    expect(await db.chat_group_members.count({ where: { chat_group_id: real.chatGroupId, user_id: me } })).toBe(1)
+    expect(await db.private_conversations.findUniqueOrThrow({ where: { id: real.conversationId }, select: { closed_at: true } })).toEqual({ closed_at: null })
+    expect(await db.user.findUniqueOrThrow({ where: { id: me }, select: { mobile_sessions_revoked_at: true } })).toEqual({ mobile_sessions_revoked_at: null })
   })
 })
 
