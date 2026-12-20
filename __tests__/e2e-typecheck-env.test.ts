@@ -66,6 +66,7 @@ describe(VAR, () => {
 
   it("refuses to build on Railway with it set, and builds there without it", () => {
     expect(() => configUnder({ [VAR]: "1", RAILWAY_ENVIRONMENT: "staging" })).toThrow(/for the CI e2e job only/)
+    expect(() => configUnder({ [VAR]: "1", GITHUB_ACTIONS: "true", RAILWAY_ENVIRONMENT: "staging" })).toThrow(/for the CI e2e job only/)
     expect(configUnder({ RAILWAY_ENVIRONMENT: "staging" }).typescript?.ignoreBuildErrors).toBe(false)
   })
 })
