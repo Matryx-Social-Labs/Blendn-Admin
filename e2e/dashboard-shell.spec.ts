@@ -6,6 +6,7 @@ import { HELP_URL, visibleNavFor } from "../lib/dashboard-nav"
 import { ownsHeader } from "../lib/dashboard-route-content"
 import { ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
+import { gotoSettled } from "./fixtures/settle"
 
 /**
  * The dashboard shell (step 14), for every role, in a real browser.
@@ -139,7 +140,7 @@ test.describe("the shell", () => {
       baseURL,
     }) => {
       const { ctx, page } = await open(role, 1440, baseURL)
-      await page.goto("/dashboard", { waitUntil: "networkidle" })
+      await gotoSettled(page, "/dashboard")
       await assertHeading(page)
 
       await expect(sidebar(page)).toBeVisible()
@@ -187,7 +188,7 @@ test.describe("the shell", () => {
 
   test("onlySuspended: a suspended organisation grants no dashboard, so the session is sent to sign in", async ({ baseURL }) => {
     const { ctx, page } = await open("onlySuspended", 1440, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     await expect(page).toHaveURL(/\/login/)
     await expect(sidebar(page)).toHaveCount(0)
     await ctx.close()
@@ -196,7 +197,7 @@ test.describe("the shell", () => {
   for (const persona of ["multiOrg", "partSuspended", "secondVenueOwner"] as const) {
     test(`${persona}: the card names the right organisation, and a suspension is said`, async ({ baseURL }) => {
       const { ctx, page } = await open(persona, 1440, baseURL)
-      await page.goto("/dashboard", { waitUntil: "networkidle" })
+      await gotoSettled(page, "/dashboard")
       const card = sidebar(page).locator("[data-slot='org-card']")
       await expect(card.locator("[data-slot='org-card-name']")).toHaveText(CARD[persona].org)
       await expect(card.locator("[data-slot='org-card-role']")).toHaveText(CARD[persona].sub)
@@ -213,7 +214,7 @@ test.describe("the shell", () => {
 
   test("⌘K is a dialog over the whole page: trapped, named, announced, and focus comes home", async ({ baseURL }) => {
     const { ctx, page } = await open("organizer", 1440, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     const search = topbar(page).getByRole("button", { name: /^Search events/ })
     const dialog = page.getByRole("dialog", { name: "Search" })
     await clickUntil(page, search, () => expect(dialog).toBeVisible({ timeout: 1000 }))
@@ -252,7 +253,7 @@ test.describe("the shell", () => {
 
   test("a phone gets a sheet that closes when you go somewhere, and on Escape", async ({ baseURL }) => {
     const { ctx, page } = await open("organizer", 375, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     await expect(sidebar(page)).toBeHidden()
     await assertHeading(page)
     expect(await overflow(page)).toBeLessThanOrEqual(1)
@@ -293,7 +294,7 @@ test.describe("the shell", () => {
     // Below 768 the sheet, at 768 and up the sidebar — never both, never neither.
     for (const [width, desktop] of [[767, false], [768, true]] as const) {
       const { ctx, page } = await open("organizer", width, baseURL)
-      await page.goto("/dashboard", { waitUntil: "networkidle" })
+      await gotoSettled(page, "/dashboard")
       if (desktop) {
         await expect(sidebar(page)).toBeVisible()
         await expect(page.locator('[data-mobile="true"]')).toHaveCount(0)
@@ -309,7 +310,7 @@ test.describe("the shell", () => {
   for (const width of [768, 1440]) {
     test(`at ${width} the sidebar collapses out of the tab order, and comes back`, async ({ baseURL }) => {
       const { ctx, page } = await open("organizer", width, baseURL)
-      await page.goto("/dashboard", { waitUntil: "networkidle" })
+      await gotoSettled(page, "/dashboard")
       await expect(trigger(page)).toHaveAttribute("aria-expanded", "true")
       await expect(trigger(page)).toHaveAttribute("aria-controls", "app-sidebar")
 
@@ -330,7 +331,7 @@ test.describe("the shell", () => {
 
   test("the first Tab is a skip link, and it lands on main", async ({ baseURL }) => {
     const { ctx, page } = await open("organizer", 1440, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     await page.keyboard.press("Tab")
     const skip = page.getByRole("link", { name: "Skip to content" })
     await expect(skip).toBeFocused()
@@ -342,7 +343,7 @@ test.describe("the shell", () => {
 
   test("after a soft navigation the h1, the crumb and the tab follow", async ({ baseURL }) => {
     const { ctx, page } = await open("organizer", 1440, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     await sidebar(page).getByRole("link", { name: "Attendees" }).click()
     await expect(page).toHaveURL(/\/dashboard\/attendees$/)
     await expect(page.locator("main h1")).toHaveText("Attendees")
@@ -370,7 +371,7 @@ test.describe("the shell", () => {
     for (const role of ["admin", "organizer"] as const) {
       const { ctx, page } = await open(role, 1440, baseURL)
       for (const url of deep) {
-        await page.goto(url, { waitUntil: "networkidle" })
+        await gotoSettled(page, url)
         await assertHeading(page)
         if (new URL(page.url()).pathname === `/dashboard/events/${ids.event}`) {
           named.push(`${role}: ${await page.locator("main h1").innerText()}`)
@@ -393,7 +394,7 @@ test.describe("the shell", () => {
     for (const role of ["admin", "venue"] as const) {
       for (const width of [375, 768, 1024, 1440]) {
         const { ctx, page } = await open(role, width, baseURL)
-        await page.goto("/dashboard/events", { waitUntil: "networkidle" })
+        await gotoSettled(page, "/dashboard/events")
         const boxes = await page.evaluate(() => {
           const bar = document.querySelector('header:has(nav[aria-label="Breadcrumb"])')!
           const kids = Array.from(bar.children)
@@ -410,7 +411,7 @@ test.describe("the shell", () => {
 
   test("the bar and the publish rail stay put, and the rail clears the bar", async ({ baseURL }) => {
     const { ctx, page } = await open("organizer", 1440, baseURL)
-    await page.goto("/dashboard/events/new", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard/events/new")
     await page.mouse.wheel(0, 1600)
     await expect(async () => expect(await page.evaluate(() => scrollY)).toBeGreaterThan(400)).toPass()
     const pos = await page.evaluate(() => ({
@@ -447,7 +448,7 @@ test.describe("the shell", () => {
     for (const role of ROLES) {
       for (const width of [375, 1440]) {
         const { ctx, page } = await open(role, width, baseURL)
-        await page.goto("/dashboard", { waitUntil: "networkidle" })
+        await gotoSettled(page, "/dashboard")
         await page.addScriptTag({ path: axePath })
         found.push(...(await run(page, shell)).map((v) => `${role}@${width}: ${v}`))
         await ctx.close()
@@ -455,7 +456,7 @@ test.describe("the shell", () => {
     }
 
     const { ctx, page } = await open("organizer", 375, baseURL)
-    await page.goto("/dashboard", { waitUntil: "networkidle" })
+    await gotoSettled(page, "/dashboard")
     await page.addScriptTag({ path: axePath })
     await clickUntil(page, trigger(page), () => expect(page.locator('[data-mobile="true"]')).toBeVisible({ timeout: 1000 }))
     found.push(...(await run(page, [['[data-mobile="true"]']])).map((v) => `sheet open: ${v}`))
@@ -487,7 +488,7 @@ test("@sweep every role's every destination, at 375, 768 and 1440: one h1 in mai
     for (const width of WIDTHS) {
       const { ctx, page } = await open(role, width, baseURL)
       for (const url of urls) {
-        await page.goto(url, { waitUntil: "networkidle", timeout: 60_000 })
+        await gotoSettled(page, url, { timeout: 60_000 })
         // A role's own nav never redirects it. If it does, that is the finding.
         if (new URL(page.url()).pathname !== url) {
           failures.push(`${role} ${width}px ${url}: redirected to ${new URL(page.url()).pathname}`)
