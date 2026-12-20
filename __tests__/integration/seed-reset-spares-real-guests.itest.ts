@@ -1,0 +1,77 @@
+import { resetSeededSocial } from "../../scripts/seed-reset"
+
+import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
+
+/**
+ * `seed-blr-scenarios --apply` re-seeds its current scenario nights. It cleared the seed's own RSVPs and check-ins,
+ * but deleted the night's whole room, and with it a real person's membership and messages. It now resets the rows
+ * of the seed's accounts and the QA set only, keeps a room a real person is in, and says how many rows it left
+ * (SCRUM-1599). Real is `realPersonWhere` (scripts/test-accounts.ts), as for the delete guard (SCRUM-1596).
+ */
+
+const users: string[] = []
+const events: string[] = []
+
+afterAll(async () => {
+  await cleanup(users, events)
+  await closeDb()
+})
+
+async function crowdAccount(label: string) {
+  const id = testId(label)
+  await db.user.create({ data: { id, email: `${id}@crowd.blendn.invalid`, name: "Crowd" } })
+  users.push(id)
+  return id
+}
+
+async function night() {
+  const organiser = await crowdAccount("reset_organiser")
+  const id = await makeEvent(organiser)
+  events.push(id)
+  await db.events.update({ where: { id }, data: { slug: `blr-${testId("reset_night")}`, city: "Bengaluru", max_capacity: 6 } })
+  const { id: occurrenceId } = await db.event_occurrences.findFirstOrThrow({ where: { event_id: id }, select: { id: true } })
+  const room = await db.chat_groups.create({ data: { event_id: id, type: "event", name: "Night" } })
+  return { id, occurrenceId, organiser, roomId: room.id }
+}
+
+async function attend(n: { id: string; occurrenceId: string; roomId: string }, userId: string, handle: string) {
+  await db.event_rsvps.create({ data: { event_id: n.id, user_id: userId, status: "going" } })
+  await db.event_check_ins.create({ data: { event_id: n.id, occurrence_id: n.occurrenceId, user_id: userId, status: "checked_in", check_in_time: new Date() } })
+  await db.chat_group_members.create({ data: { chat_group_id: n.roomId, user_id: userId, anonymous_name: handle } })
+  await db.chat_messages.create({ data: { chat_group_id: n.roomId, user_id: userId, content: `hello from ${handle}`, type: "text" } })
+}
+
+const rowsOf = (eventId: string, roomId: string, userId: string) =>
+  Promise.all([
+    db.event_rsvps.findMany({ where: { event_id: eventId, user_id: userId } }),
+    db.event_check_ins.findMany({ where: { event_id: eventId, user_id: userId } }),
+    db.chat_group_members.findMany({ where: { chat_group_id: roomId, user_id: userId } }),
+    db.chat_messages.findMany({ where: { chat_group_id: roomId, user_id: userId } }),
+  ])
+
+it("leaves a real person's RSVP, check-in, room membership and message exactly as they were, and counts them", async () => {
+  const n = await night()
+  const crowd = await crowdAccount("reset_crowd")
+  const guest = await makeUser("reset_guest")
+  users.push(guest)
+  await attend(n, crowd, "Seed Otter")
+  await attend(n, guest, "Real Heron")
+  const before = await rowsOf(n.id, n.roomId, guest)
+
+  const result = await resetSeededSocial(db, n.id, [crowd], n.organiser)
+
+  expect(await rowsOf(n.id, n.roomId, guest)).toEqual(before)
+  expect((await rowsOf(n.id, n.roomId, crowd)).flat()).toEqual([])
+  expect(result).toEqual({ roomId: n.roomId, left: { rsvps: 1, going: 1, checkIns: 1, members: 1, messages: 1 } })
+})
+
+it("still deletes a room with only the QA accounts in it, and leaves nothing to count", async () => {
+  const n = await night()
+  const crowd = await crowdAccount("reset_crowd_only")
+  await attend(n, crowd, "Seed Otter")
+
+  const result = await resetSeededSocial(db, n.id, [crowd], n.organiser)
+
+  expect(await db.chat_groups.count({ where: { id: n.roomId } })).toBe(0)
+  expect(result).toEqual({ roomId: null, left: { rsvps: 0, going: 0, checkIns: 0, members: 0, messages: 0 } })
+})

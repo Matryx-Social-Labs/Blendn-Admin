@@ -10,6 +10,7 @@ import { CROWD_CHAT, CROWD_REVIEWS, CROWD_SIZE, ensureCrowd } from "./seed-blr-c
 import PHOTOS from "./seed-blr-photos.json"
 import { realEventsWhere } from "../lib/event-kind"
 import { leaveOtherRooms } from "./seed-one-room"
+import { resetSeededSocial } from "./seed-reset"
 import {
   HOME_SLUG,
   clockFor,
@@ -1821,14 +1822,7 @@ async function seedSocial(
   const waitlisted = [...ctx.ids(s.waitlisted), ...crowdWaitlisted]
   const favorites = [...ctx.ids(s.favorites), ...crowdInterested]
 
-  await db.event_rsvps.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_favorites.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_ratings.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_match_preferences.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.presence_sessions.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_check_ins.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: ctx.organiserId } })
-  await db.chat_groups.deleteMany({ where: { event_id: eventId } })
+  await resetSeededSocial(db, eventId, everyone, ctx.organiserId)
 
   // RSVP'd over the fortnight before, in order — the waitlist promotes by created_at.
   const rsvpAt = (i: number) => new Date(Math.min(start.getTime(), NOW.getTime()) - 14 * 24 * HOUR + i * 5 * HOUR)
