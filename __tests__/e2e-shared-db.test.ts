@@ -47,7 +47,8 @@ it("refuses to build without DATABASE_URL rather than reach another database", a
       expect(() => db.user).toThrow(/DATABASE_URL/)
     })
   } finally {
-    process.env.DATABASE_URL = saved
+    if (saved === undefined) delete process.env.DATABASE_URL
+    else process.env.DATABASE_URL = saved
   }
   built.mockClear()
 })
