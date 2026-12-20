@@ -12,7 +12,6 @@ import { realEventsWhere } from "../lib/event-kind"
 import { leaveOtherRooms } from "./seed-one-room"
 import {
   HOME_SLUG,
-  cityMatchFor,
   clockFor,
   isHome,
   loadSeedCity,
@@ -1344,10 +1343,13 @@ async function mediaFor(spec: EventSpec) {
 /* Run                                                                         */
 /* -------------------------------------------------------------------------- */
 
-/** A real person is on an event the run would soft-delete: name it, fail, write nothing (D-063). */
+/**
+ * A real person is on an event the run would soft-delete: name it, fail, soft-delete nothing (D-063). Checked before
+ * any write, and again at the remove itself, where only the seed's own crowd and brand rows can have been written.
+ */
 function refusedForRealGuests(eventIds: string[]): boolean {
   if (eventIds.length === 0) return false
-  console.error(`REFUSING: somebody outside the QA accounts checked in to, RSVPed to or wrote in these events; nothing written:\n${eventIds.map((id) => `    ${id}`).join("\n")}`)
+  console.error(`REFUSING: somebody outside the QA accounts checked in to, RSVPed to or wrote in these events; none soft-deleted:\n${eventIds.map((id) => `    ${id}`).join("\n")}`)
   process.exitCode = 1
   return true
 }
@@ -1488,7 +1490,7 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
    * Never a venue day (F10). They are made by people going live, not by this
    * seed, and soft-deleting one takes a room and everybody's check-ins in it
    * out from under them on staging. Never another city's events either: the
-   * match is this city's catalogue names (`cityMatchFor`).
+   * match is this city's catalogue names (`cityMatchFor`, in `staleSeededEventsWhere`).
    */
   const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
   const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
@@ -1498,11 +1500,7 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     return
   }
   const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
-  const stale = {
-    ...cityMatchFor(city),
-    ...staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id }),
-    ...realEventsWhere,
-  }
+  const stale = staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id })
   const { doomed, refused } = await retireSeededEvents(db, stale, false)
   console.log(`Soft-delete ${doomed.length} retired ${slugPrefix(city)}* scenario event(s) of this seed's own — no other event:`)
   for (const e of doomed) console.log(`    - ${e.slug.padEnd(40)} ${e.status.padEnd(10)} ${e.title}`)

@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, venue_type } from "@prisma/client"
 import { buildCatalogue } from "../lib/cities"
+import { realEventsWhere } from "../lib/event-kind"
 import { realPersonWhere } from "./test-accounts"
 
 /**
@@ -160,9 +161,13 @@ export const seededEventsWhere = (_city: Pick<SeedCity, "slug">, slugs: string[]
  * scenario is gone from the list (the current ones are upserted instead). Never another seed's or a real organizer's
  * event: those are what took the pilot's night with them, by "every other event in the city".
  */
-export const staleSeededEventsWhere = (city: Pick<SeedCity, "slug">, slugs: string[], owners: { orgId: string | null; adminId: string }) => ({
-  ...seededEventsWhere(city, [], owners),
-  slug: { startsWith: slugPrefix(city), notIn: slugs },
+export const staleSeededEventsWhere = (
+  city: Pick<SeedCity, "slug" | "name" | "matchKeys">,
+  slugs: string[],
+  owners: { orgId: string | null; adminId: string }
+) => ({
+  // AND, not spreads: the city match and the owner clause are both an `OR`, and a spread keeps only the last.
+  AND: [cityMatchFor(city), { ...seededEventsWhere(city, [], owners), slug: { startsWith: slugPrefix(city), notIn: slugs } }],
 })
 
 type RetireDb = Pick<PrismaClient, "events" | "event_check_ins" | "event_rsvps" | "chat_messages">
@@ -182,19 +187,20 @@ export async function eventsWithRealGuests(db: Omit<RetireDb, "events">, eventId
 }
 
 /**
- * Soft-delete the events `where` matches (`apply`), or list them. Refuses, writing nothing, when a real person is on
- * any of them (`refused`, also on a dry run): their night is kept (D-063).
+ * Soft-delete the events `where` matches (`apply`), or list them. Refuses, soft-deleting nothing, when a real person
+ * checked in to, RSVPed to or wrote in any of them (`refused`, also on a dry run): their night is kept (D-063).
  */
 export async function retireSeededEvents(
   db: RetireDb,
   where: Prisma.eventsWhereInput,
   apply: boolean
 ): Promise<{ doomed: Retirable[]; refused: string[]; retired: number }> {
-  const doomed = await db.events.findMany({ where, select: { id: true, slug: true, title: true, status: true }, orderBy: { start_time: "asc" } })
+  // Never a venue day (F10), whatever `where` says: people going live made it, and it holds their check-ins.
+  const doomed = await db.events.findMany({ where: { AND: [where, realEventsWhere] }, select: { id: true, slug: true, title: true, status: true }, orderBy: { start_time: "asc" } })
   const refused = await eventsWithRealGuests(db, doomed.map((e) => e.id))
   if (!apply || refused.length || doomed.length === 0) return { doomed, refused, retired: 0 }
   const at = new Date()
-  const { count } = await db.events.updateMany({ where: { id: { in: doomed.map((e) => e.id) }, deleted_at: null }, data: { deleted_at: at, updated_at: at } })
+  const { count } = await db.events.updateMany({ where: { id: { in: doomed.map((e) => e.id) }, deleted_at: null, ...realEventsWhere }, data: { deleted_at: at, updated_at: at } })
   return { doomed, refused, retired: count }
 }
 

@@ -1,5 +1,4 @@
-import { cityMatchFor, retireSeededEvents, staleSeededEventsWhere } from "../../scripts/seed-city"
-import { realEventsWhere } from "../../lib/event-kind"
+import { retireSeededEvents, staleSeededEventsWhere } from "../../scripts/seed-city"
 
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
@@ -39,15 +38,18 @@ it("--apply refuses a retired scenario a real person checked in to, writes nothi
   const qaOnly = await night(admin, `blr-${testId("qa_only")}`)
   const realNight = await night(admin, `blr-${testId("real_night")}`)
   const hostsNight = await night(host, testId("hosts_night"))
+  // The seed's own prefix and hands, but another city's row: never this city's remove step.
+  const elsewhere = await night(admin, `blr-${testId("elsewhere")}`)
+  await db.events.update({ where: { id: elsewhere.id }, data: { city: "Mumbai" } })
   await db.event_rsvps.create({ data: { event_id: qaOnly.id, user_id: crowd, status: "going" } })
   await db.event_check_ins.create({ data: { event_id: realNight.id, occurrence_id: realNight.occurrenceId, user_id: guest, status: "checked_in", check_in_time: new Date() } })
   await db.event_rsvps.create({ data: { event_id: hostsNight.id, user_id: guest, status: "going" } })
 
-  const where = { ...cityMatchFor(BENGALURU), ...staleSeededEventsWhere(BENGALURU, [], { orgId: null, adminId: admin }), ...realEventsWhere }
+  const where = staleSeededEventsWhere(BENGALURU, [], { orgId: null, adminId: admin })
   const result = await retireSeededEvents(db, where, true)
 
   expect(result.doomed.map((e) => e.id).sort()).toEqual([qaOnly.id, realNight.id].sort())
   expect(result).toMatchObject({ refused: [realNight.id], retired: 0 })
-  const after = await db.events.findMany({ where: { id: { in: [qaOnly.id, realNight.id, hostsNight.id] } }, select: { deleted_at: true } })
-  expect(after).toEqual([{ deleted_at: null }, { deleted_at: null }, { deleted_at: null }])
+  const after = await db.events.findMany({ where: { id: { in: [qaOnly.id, realNight.id, hostsNight.id, elsewhere.id] } }, select: { deleted_at: true } })
+  expect(after).toEqual([{ deleted_at: null }, { deleted_at: null }, { deleted_at: null }, { deleted_at: null }])
 })
