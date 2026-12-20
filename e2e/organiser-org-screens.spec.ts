@@ -1,4 +1,5 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
+import { gotoTimed } from "./fixtures/timing"
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
@@ -81,7 +82,7 @@ test("each screen: one h1, the kit's pieces, and nothing serious under axe, at 3
   for (const width of [375, 1440]) {
     const { ctx, page } = await open("organizer", width, baseURL)
     for (const screen of SCREENS) {
-      await page.goto(screen.path, { waitUntil: "networkidle" })
+      await gotoTimed(page, screen.path, "organiser-org-screens")
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(screen.h1)
       await screen.check(page)
       found.push(...(await axeMain(page)).map((v) => `${screen.path}@${width}: ${v}`))
@@ -93,7 +94,7 @@ test("each screen: one h1, the kit's pieces, and nothing serious under axe, at 3
 
 test("a report downloads from its own row", async ({ baseURL }) => {
   const { ctx, page } = await open("organizer", 1440, baseURL)
-  await page.goto("/dashboard/reports", { waitUntil: "networkidle" })
+  await gotoTimed(page, "/dashboard/reports", "organiser-org-screens")
   const download = page.waitForEvent("download")
   await main(page).getByRole("button", { name: /^Download Events CSV$/ }).click()
   expect((await download).suggestedFilename()).toMatch(/\.csv$/)
@@ -163,10 +164,10 @@ test.describe("the venue owner and the admin", () => {
     const { ctx, page } = await open("venue", 1440, baseURL)
 
     // Attendees is the organiser's: the venue is sent home.
-    await page.goto("/dashboard/attendees", { waitUntil: "networkidle" })
+    await gotoTimed(page, "/dashboard/attendees", "organiser-org-screens")
     await expect(page).toHaveURL(/\/dashboard$/)
 
-    await page.goto("/dashboard/chatrooms", { waitUntil: "networkidle" })
+    await gotoTimed(page, "/dashboard/chatrooms", "organiser-org-screens")
     const card = main(page).locator("section", { has: page.getByRole("heading", { name: roomTitle }) })
     await expect(card).toBeVisible()
     for (const label of ["inside", "messages", "flags"]) {
@@ -176,7 +177,7 @@ test.describe("the venue owner and the admin", () => {
     await expect(main(page).getByText(/flags? waiting|people inside|person inside/)).toHaveCount(0)
     found.push(...(await axeMain(page)).map((v) => `venue chatrooms: ${v}`))
 
-    await page.goto("/dashboard/reports", { waitUntil: "networkidle" })
+    await gotoTimed(page, "/dashboard/reports", "organiser-org-screens")
     for (const name of ["Download Events CSV", "Download Check-ins CSV", "Download Venue check-ins CSV"]) {
       await expect(main(page).getByRole("button", { name })).toBeVisible()
     }
@@ -190,11 +191,11 @@ test.describe("the venue owner and the admin", () => {
 
   test("admin: the same room exactly, and the platform's reports", async ({ baseURL }) => {
     const { ctx, page } = await open("admin", 1440, baseURL)
-    await page.goto("/dashboard/chatrooms", { waitUntil: "networkidle" })
+    await gotoTimed(page, "/dashboard/chatrooms", "organiser-org-screens")
     const card = main(page).locator("section", { has: page.getByRole("heading", { name: roomTitle }) })
     const inside = await card.locator("dt", { hasText: /^inside$/ }).locator("xpath=following-sibling::dd").innerText()
     expect(inside).toMatch(/^\d+$/)
-    await page.goto("/dashboard/reports", { waitUntil: "networkidle" })
+    await gotoTimed(page, "/dashboard/reports", "organiser-org-screens")
     for (const name of ["Download Ratings CSV", "Download Organisations CSV", "Download Moderation CSV"]) {
       await expect(main(page).getByRole("button", { name })).toBeVisible()
     }

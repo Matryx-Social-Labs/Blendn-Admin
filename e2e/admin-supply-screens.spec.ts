@@ -1,4 +1,5 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
+import { gotoTimed, lap } from "./fixtures/timing"
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
@@ -28,8 +29,11 @@ test.afterAll(async () => {
 const WIDTHS = [375, 768, 1440] as const
 
 async function axeMain(page: Page): Promise<{ all: number; serious: string[] }> {
+  const tInject = Date.now()
   await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") })
-  return page.evaluate(async () => {
+  lap("axe-inject", tInject)
+  const tRun = Date.now()
+  const out = await page.evaluate(async () => {
     type Axe = { run: (...a: unknown[]) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> }
     const res = await (window as unknown as { axe: Axe }).axe.run({ include: [["main"]] }, { resultTypes: ["violations"] })
     return {
@@ -39,6 +43,8 @@ async function axeMain(page: Page): Promise<{ all: number; serious: string[] }> 
         .map((v) => `${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
     }
   })
+  lap("axe-run", tRun)
+  return out
 }
 
 /** Pixels the page scrolls sideways. Zero is the only right answer on a dashboard. */
@@ -190,7 +196,7 @@ async function measure(account: RoleKey, list: Screen[], baseURL: string | undef
     const ctx = await browser.newContext({ storageState: statePathFor(account), viewport: { width, height: 900 }, baseURL })
     const page = await ctx.newPage()
     for (const screen of list) {
-      await page.goto(screen.path, { waitUntil: "networkidle" })
+      await gotoTimed(page, screen.path, "admin-supply-screens")
       const h1s = await page.getByRole("heading", { level: 1 }).count()
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(screen.h1)
       await screen.check(page)
@@ -231,7 +237,7 @@ test("a lead from an address that applied says so in its drawer", async ({ baseU
   const ctx = await browser.newContext({ storageState: statePathFor("admin"), viewport: { width: 1440, height: 900 }, baseURL })
   const page = await ctx.newPage()
   // `all`, not the seeded `contacted`: the seed leaves the lead alone once somebody has moved it.
-  await page.goto("/dashboard/leads?status=all", { waitUntil: "networkidle" })
+  await gotoTimed(page, "/dashboard/leads?status=all", "admin-supply-screens")
   // The row's way in is its first cell's link, as on every DataTable.
   await main(page).getByRole("row", { name: new RegExp(MATRIX_MARKERS.lead) }).getByRole("link").click()
   const drawer = page.getByRole("dialog", { name: "Lead detail" })

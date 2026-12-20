@@ -1,4 +1,5 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
+import { gotoTimed, lap } from "./fixtures/timing"
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
@@ -25,14 +26,19 @@ test.afterAll(async () => {
 })
 
 async function axePage(page: Page): Promise<string[]> {
+  const tInject = Date.now()
   await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") })
-  return page.evaluate(async () => {
+  lap("axe-inject", tInject)
+  const tRun = Date.now()
+  const out = await page.evaluate(async () => {
     type Axe = { run: (...a: unknown[]) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> }
     const res = await (window as unknown as { axe: Axe }).axe.run(document, { resultTypes: ["violations"] })
     return res.violations
       .filter((v) => v.impact === "serious" || v.impact === "critical")
       .map((v) => `${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)
   })
+  lap("axe-run", tRun)
+  return out
 }
 
 /** How far the page is wider than the window, in px: 0 is the only right answer. */
@@ -77,7 +83,7 @@ test("each public page: one h1, no overflow, nothing serious under axe, at 375, 
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, baseURL })
     const page = await ctx.newPage()
     for (const p of PAGES) {
-      await page.goto(p.path, { waitUntil: "networkidle" })
+      await gotoTimed(page, p.path, "public-pages")
       // The pages that check a token settle after their request: wait for the heading, not a timer.
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.h1)
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)

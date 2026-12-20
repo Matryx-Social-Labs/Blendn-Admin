@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { PERSONA_ACCOUNTS, ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
+import { memLine } from "./fixtures/timing"
 
 /**
  * Establish one session per role, for the whole run.
@@ -79,6 +80,9 @@ async function writeSweeperProbe(db: PrismaClient, organizerId: string) {
 }
 
 export default async function globalSetup(config: FullConfig) {
+  // EXPERIMENT ONLY (ci/03): global setup runs in the runner process; this samples what it holds for the whole run.
+  memLine("pw-runner-mem")
+  setInterval(() => memLine("pw-runner-mem"), 30_000).unref()
   const baseURL =
     config.projects[0]?.use?.baseURL ?? process.env.E2E_BASE_URL ?? "http://localhost:3000"
 

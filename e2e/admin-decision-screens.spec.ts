@@ -1,4 +1,5 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
+import { gotoTimed } from "./fixtures/timing"
 
 import { statePathFor } from "./global-setup"
 import { axeMain } from "./fixtures/a11y"
@@ -88,7 +89,7 @@ test("each decision screen: one h1, the kit's pieces, no sideways scroll, nothin
     const ctx = await browser.newContext({ storageState: statePathFor("admin"), viewport: { width, height: 900 }, baseURL })
     const page = await ctx.newPage()
     for (const screen of SCREENS) {
-      await page.goto(screen.path, { waitUntil: "networkidle" })
+      await gotoTimed(page, screen.path, "admin-decision-screens")
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(screen.h1)
       await screen.check(page)
       const overflow = await overflowPx(page)
@@ -107,7 +108,7 @@ test("each decision screen: one h1, the kit's pieces, no sideways scroll, nothin
 test("a decline waits for its reason: ten characters before it can be sent", async ({ baseURL }) => {
   const ctx = await browser.newContext({ storageState: statePathFor("admin"), viewport: { width: 1440, height: 900 }, baseURL })
   const page = await ctx.newPage()
-  await page.goto("/dashboard/onboarding", { waitUntil: "networkidle" })
+  await gotoTimed(page, "/dashboard/onboarding", "admin-decision-screens")
   const decline = main(page).getByRole("button", { name: "Decline", exact: true })
   test.skip((await decline.count()) === 0, "no application waiting in this world")
   await decline.first().click()
