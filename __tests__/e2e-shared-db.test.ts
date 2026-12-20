@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "fs"
 import { join } from "path"
+import { Pool, type PoolClient } from "pg"
 
 /**
  * The e2e specs share one lazily built database client (e2e/fixtures/db.ts, SCRUM-1594).
@@ -65,8 +66,55 @@ it("builds no client on import, on await or inspection, one on first use, and $d
   process.env.DATABASE_URL = "postgresql://e2e/test"
   expect(await db.user.count()).toBe(7)
   // One connection, and a wait for it that ends.
-  expect(adapterOptions).toHaveBeenCalledWith({ connectionString: "postgresql://e2e/test", max: 1, connectionTimeoutMillis: 20_000 })
+  const [[pool]] = adapterOptions.mock.calls as [[Pool]]
+  expect(pool).toBeInstanceOf(Pool)
+  expect(pool.options).toMatchObject({ connectionString: "postgresql://e2e/test", max: 1, connectionTimeoutMillis: 20_000 })
   const [self] = (await db.$queryRaw``) as unknown[]
   expect(self).toBeDefined()
   expect(built).toHaveBeenCalledTimes(1)
+})
+
+describe("when the one connection is never free, the error names the fixture and the wait", () => {
+  const PG_TIMEOUT = "timeout exceeded when trying to connect"
+  const NAMED = /^e2e\/fixtures\/db: no connection within 20 s from the specs' one-connection pool; an earlier test in this worker still holds it/
+
+  async function specPool(): Promise<Pool> {
+    adapterOptions.mockClear()
+    process.env.DATABASE_URL = "postgresql://e2e/test"
+    await jest.isolateModulesAsync(async () => {
+      const { db } = await import("../e2e/fixtures/db")
+      void db.user
+    })
+    return (adapterOptions.mock.calls as [[Pool]])[0][0]
+  }
+  // isolateModules loads its own copy of pg, so stub the Pool the fixture's class extends.
+  const pgConnect = (pool: Pool) => jest.spyOn(Object.getPrototypeOf(Object.getPrototypeOf(pool)) as Pool, "connect")
+  afterEach(() => jest.restoreAllMocks())
+
+  it("on a promise acquire, keeping pg's error as the cause", async () => {
+    const pool = await specPool()
+    const timeout = new Error(PG_TIMEOUT)
+    pgConnect(pool).mockImplementation((() => Promise.reject(timeout)) as Pool["connect"])
+    const err = await pool.connect().catch((e: Error) => e)
+    expect((err as Error).message).toMatch(NAMED)
+    expect((err as Error).cause).toBe(timeout)
+  })
+
+  it("on a callback acquire, the form pg's own query() uses", async () => {
+    const pool = await specPool()
+    pgConnect(pool).mockImplementation(((cb: (e: Error) => void) => cb(new Error(PG_TIMEOUT))) as Pool["connect"])
+    const err = await new Promise<Error | undefined>((resolve) => pool.connect((e) => resolve(e)))
+    expect(err?.message).toMatch(NAMED)
+  })
+
+  it("and passes every other error, and a connection, through unchanged", async () => {
+    const pool = await specPool()
+    const refused = new Error("connect ECONNREFUSED 127.0.0.1:5432")
+    pgConnect(pool).mockImplementation((() => Promise.reject(refused)) as Pool["connect"])
+    await expect(pool.connect()).rejects.toBe(refused)
+    const client = {} as PoolClient
+    pgConnect(pool).mockImplementation(((cb: (e: undefined, c: PoolClient) => void) => cb(undefined, client)) as Pool["connect"])
+    const got = await new Promise<PoolClient | undefined>((resolve) => pool.connect((_e, c) => resolve(c)))
+    expect(got).toBe(client)
+  })
 })
