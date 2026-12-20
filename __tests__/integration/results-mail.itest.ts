@@ -18,8 +18,13 @@ const route = require("@/app/api/email/unsubscribe/route") as typeof import("@/a
 
 process.env.NEXTAUTH_SECRET ??= "itest-results-mail-secret-of-forty-chars!!"
 
-/** A network this run alone uses: the limiter's counters may outlive one run. */
-const net = () => `198.51.100.${Math.floor(Math.random() * 250) + 1}`
+/**
+ * A network no other call in this run uses: the limiter counts per network, so two tests on one address share a bucket
+ * and the 120-a-minute test 429s early (1 run in 20 when every call drew at random). Random start: Redis counters,
+ * when a run has one, may outlive the run.
+ */
+let lastNet = Math.floor(Math.random() * 250)
+const net = () => `198.51.100.${(lastNet++ % 250) + 1}`
 
 /** 10:00 IST on a day no other suite's fixture ends near. */
 const NOW = new Date("2031-03-14T04:30:00Z")
