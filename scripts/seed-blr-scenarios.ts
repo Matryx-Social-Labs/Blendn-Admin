@@ -1343,6 +1343,14 @@ async function mediaFor(spec: EventSpec) {
 /* Run                                                                         */
 /* -------------------------------------------------------------------------- */
 
+/** A real person is on an event the run would soft-delete: name it, fail, write nothing (D-063). */
+function refusedForRealGuests(eventIds: string[]): boolean {
+  if (eventIds.length === 0) return false
+  console.error(`REFUSING: somebody outside the QA accounts checked in to, RSVPed to or wrote in these events; nothing written:\n${eventIds.map((id) => `    ${id}`).join("\n")}`)
+  process.exitCode = 1
+  return true
+}
+
 /** As if the reminder sweep already ran, except on the event that is waiting for it. */
 const remindedAt = (spec: EventSpec, start: Date): Date | null =>
   !spec.reminderPending && start.getTime() - NOW.getTime() < 60 * MIN ? new Date(start.getTime() - 60 * MIN) : null
@@ -1408,13 +1416,15 @@ async function clean(city: SeedCity, events: EventSpec[], venues: Record<VenueKe
   const org = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true } })
   const seeded = { ...seededEventsWhere(city, events.map((e) => e.slug), { orgId: org?.id ?? null, adminId: admin.id }), ...realEventsWhere }
   const seededVenues = { name: { in: Object.values<VenueSpec>(venues).map((v) => v.name) }, city: city.name, deleted_at: null }
-  const [{ doomed }, venueCount] = await Promise.all([retireSeededEvents(db, seeded, false), db.venues.count({ where: seededVenues })])
+  const [{ doomed, refused }, venueCount] = await Promise.all([retireSeededEvents(db, seeded, false), db.venues.count({ where: seededVenues })])
   console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${doomed.length} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  if (refusedForRealGuests(refused)) return
   if (!APPLY) {
     console.log("\nDry run. Re-run with --apply to write.\n")
     return
   }
-  const { retired } = await retireSeededEvents(db, seeded, true)
+  const { refused: late, retired } = await retireSeededEvents(db, seeded, true)
+  if (refusedForRealGuests(late)) return
   const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: new Date() } })
   console.log(`soft-deleted ${retired} event(s) and ${removed.count} venue(s)\n`)
 }
@@ -1492,9 +1502,10 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     ...staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id }),
     ...realEventsWhere,
   }
-  const { doomed } = await retireSeededEvents(db, stale, false)
+  const { doomed, refused } = await retireSeededEvents(db, stale, false)
   console.log(`Soft-delete ${doomed.length} retired ${slugPrefix(city)}* scenario event(s) of this seed's own — no other event:`)
   for (const e of doomed) console.log(`    - ${e.slug.padEnd(40)} ${e.status.padEnd(10)} ${e.title}`)
+  if (refusedForRealGuests(refused)) return
 
   console.log(`\nSeed ${events.length} scenario events:`)
   for (const e of events) {
@@ -1533,8 +1544,9 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     : null
 
   /* ── remove ───────────────────────────────────────────────────────────── */
-  const { retired } = await retireSeededEvents(db, stale, true)
-  console.log(`\nsoft-deleted ${retired} event(s)`)
+  const removal = await retireSeededEvents(db, stale, true)
+  if (refusedForRealGuests(removal.refused)) return
+  console.log(`\nsoft-deleted ${removal.retired} event(s)`)
 
   /* ── venues ───────────────────────────────────────────────────────────── */
   const venueIds: Partial<Record<VenueKey, string>> = {}

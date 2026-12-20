@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, venue_type } from "@prisma/client"
 import { buildCatalogue } from "../lib/cities"
+import { realPersonWhere } from "./test-accounts"
 
 /**
  * The scenario seed (`seed-blr-scenarios.ts`) for any catalogue city.
@@ -164,16 +165,37 @@ export const staleSeededEventsWhere = (city: Pick<SeedCity, "slug">, slugs: stri
   slug: { startsWith: slugPrefix(city), notIn: slugs },
 })
 
-type RetireDb = Pick<PrismaClient, "events">
+type RetireDb = Pick<PrismaClient, "events" | "event_check_ins" | "event_rsvps" | "chat_messages">
 export type Retirable = { id: string; slug: string; title: string; status: string }
 
-/** Soft-delete the events `where` matches (`apply`), or list them. */
-export async function retireSeededEvents(db: RetireDb, where: Prisma.eventsWhereInput, apply: boolean): Promise<{ doomed: Retirable[]; retired: number }> {
+/** Of `eventIds`, those a real person (`realPersonWhere`) checked in to, RSVPed to or wrote in the room of. */
+export async function eventsWithRealGuests(db: Omit<RetireDb, "events">, eventIds: string[]): Promise<string[]> {
+  if (eventIds.length === 0) return []
+  const user = realPersonWhere
+  const [checkIns, rsvps, messages] = await Promise.all([
+    db.event_check_ins.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
+    db.event_rsvps.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
+    db.chat_messages.findMany({ where: { chat_group: { event_id: { in: eventIds } }, user }, select: { chat_group: { select: { event_id: true } } }, distinct: ["chat_group_id"] }),
+  ])
+  const real = new Set([...checkIns, ...rsvps].map((r) => r.event_id).concat(messages.flatMap((m) => m.chat_group.event_id ?? [])))
+  return eventIds.filter((id) => real.has(id))
+}
+
+/**
+ * Soft-delete the events `where` matches (`apply`), or list them. Refuses, writing nothing, when a real person is on
+ * any of them (`refused`, also on a dry run): their night is kept (D-063).
+ */
+export async function retireSeededEvents(
+  db: RetireDb,
+  where: Prisma.eventsWhereInput,
+  apply: boolean
+): Promise<{ doomed: Retirable[]; refused: string[]; retired: number }> {
   const doomed = await db.events.findMany({ where, select: { id: true, slug: true, title: true, status: true }, orderBy: { start_time: "asc" } })
-  if (!apply || doomed.length === 0) return { doomed, retired: 0 }
+  const refused = await eventsWithRealGuests(db, doomed.map((e) => e.id))
+  if (!apply || refused.length || doomed.length === 0) return { doomed, refused, retired: 0 }
   const at = new Date()
   const { count } = await db.events.updateMany({ where: { id: { in: doomed.map((e) => e.id) }, deleted_at: null }, data: { deleted_at: at, updated_at: at } })
-  return { doomed, retired: count }
+  return { doomed, refused, retired: count }
 }
 
 const insensitive = "insensitive" as const
