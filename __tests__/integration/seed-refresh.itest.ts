@@ -5,7 +5,7 @@ import { db, closeDb, makeUser, makeEvent, testId } from "./helpers"
 /**
  * `--refresh-times` re-times the seeded events and nothing else (SCRUM-482).
  *
- * `seed-blr-scenarios --apply` soft-deletes every other Bengaluru event,
+ * `seed-blr-scenarios --apply` soft-deleted every other Bengaluru event (until SCRUM-1596),
  * seed-qa's included. The refresh found its rows by slug alone, so it went on
  * moving the deleted ones, writing them occurrences, reopening their rooms and
  * printing them as live: for three days every session that followed TEST-PLAN

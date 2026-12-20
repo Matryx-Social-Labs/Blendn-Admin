@@ -57,11 +57,13 @@ import {
  *
  * ## What it removes
  *
- * Every other Bangalore/Bengaluru event, **soft-deleted** (`deleted_at`), which
- * is what every read path filters on and what `seed-qa.ts` already does to
- * retire rows. A hard delete would cascade through check-ins, chat and ratings
- * a tester may be looking at. Running `seed:qa --apply` afterwards puts its own
- * Bengaluru events back — run this after it, not before.
+ * Only what this seed made and no longer lists: the city's `blr-` events in its
+ * own hands (its events organisation, or the admin's curated rows) whose slug is
+ * gone from `EVENTS`, **soft-deleted** (`deleted_at`). Never another seed's or a
+ * real organizer's event: it used to take every other Bengaluru event, and on
+ * staging that list named the pilot's night (D-063, SCRUM-1596). If a real person
+ * (anyone outside the QA accounts, `realPersonWhere`) checked in to, RSVPed to or
+ * wrote in one of them, it prints the event ids and exits 1 having written nothing.
  *
  * ## Needs
  *
@@ -84,8 +86,7 @@ import {
  * that city's own zone: slugs `<slug>-…` instead of `blr-…`, the venues moved
  * into the city's box under neutral "(test)" names, the copy's Indian places
  * and rupee amounts swapped out (`scripts/seed-city.ts`). Its remove step
- * soft-deletes that city's other events only — never Bengaluru's, never
- * another city's. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
+ * takes that city's own retired `<slug>-` scenarios only, as above. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
  * never the named QA people, whose one open check-in stays in Bengaluru.
  *
  * A new country or city:
@@ -1367,9 +1368,9 @@ async function placeDays(spec: EventSpec, eventId: string, start: Date, end: Dat
  * `--refresh-times`: every scenario event back at its offset from now, its days
  * re-synced, and a room the archive sweep closed reopened — nothing else
  * (SCRUM-482). `--apply` resets these events' RSVPs, check-ins and rooms under
- * whoever is testing, and soft-deletes every other event in the city, seed-qa's
- * live one included; this is the only way back to a live event that does
- * neither. The seeded check-ins and RSVPs stay where they were, as with
+ * whoever is testing; this is the only way back to a live event that does not.
+ * An event a real person is on has its reminder and rating request marked sent
+ * (`refreshSeededEvent`, D-077). The seeded check-ins and RSVPs stay where they were, as with
  * `seed-qa.ts --refresh-times`.
  */
 async function refreshTimes() {
@@ -1481,7 +1482,7 @@ function cityRun() {
   return run
 }
 
-/** `--apply` (and its dry run): the city's other events out, its scenarios in. */
+/** `--apply` (and its dry run): its own retired scenarios out, the current ones in. */
 async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venues: Record<VenueKey, VenueSpec>) {
   /*
    * Never a venue day (F10). They are made by people going live, not by this

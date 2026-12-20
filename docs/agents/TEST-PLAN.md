@@ -161,10 +161,10 @@ npm run -s qa world     # live now and within 48 h, odd room memberships, device
 ```
 
 **No live event? Refresh the times — this is safe with others testing.**
-Staging's Bengaluru events are the scenario seed's (`blr-*`):
-`seed-blr-scenarios.ts --apply` soft-deletes every other Bengaluru event, and
-that includes seed-qa's Founders & Filter Coffee (SCRUM-482). So refresh the
-scenario seed:
+Staging's Bengaluru events are the scenario seed's (`blr-*`). Refresh them
+rather than re-seed: `--apply` resets the scenarios' RSVPs, check-ins and rooms
+under whoever is testing. (It no longer soft-deletes other events: only its own
+retired `blr-*` scenarios, and it refuses if a real person is on one, SCRUM-1596.)
 
 ```bash
 RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
@@ -174,7 +174,9 @@ RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
 It moves every scenario event back to its offset from now, re-syncs its days,
 and reopens a room the archive sweep closed. It ends with `live now: …` and
 names the events that are live. Nothing else changes: RSVPs, check-ins,
-memberships, bans, profiles and claims stay as they are. Post one line on
+memberships, bans, profiles and claims stay as they are. An event somebody
+outside the QA accounts is going, maybe or checked in to gets its reminder and
+rating push marked sent, so the refresh pushes nobody real (D-077). Post one line on
 SCRUM-208.
 
 **Another city or country** gets the same scenarios with `--city <slug>`
