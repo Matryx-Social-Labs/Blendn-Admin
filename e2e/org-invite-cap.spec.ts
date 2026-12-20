@@ -65,7 +65,8 @@ test("the 51st pending invite is refused on the Team page, writes no row, and a 
   const page = await context.newPage()
   await page.goto("/dashboard/organisation", { waitUntil: "domcontentloaded" })
   // Nothing is mailed from CI: the page says email is off before anything is sent.
-  await expect(page.getByText("Email is not configured.")).toBeVisible()
+  // `visible`: while the page streams, React keeps a hidden copy of the notice beside the live one (SCRUM-1588).
+  await expect(page.getByText("Email is not configured.").filter({ visible: true })).toBeVisible()
 
   const panel = page.getByRole("main").locator("section", { has: page.getByRole("heading", { level: 2, name: "Nightshift Collective" }) })
   const emailBox = panel.getByPlaceholder("colleague@yourcompany.com")

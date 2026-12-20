@@ -2288,10 +2288,16 @@
       "observed": "Each: its named test, 1 of 3 failing, reverted green. 3 of 3.",
       "date": "2026-10-02"
     },
+    "integration/creator-arm-no-org.itest.ts": {
+      "guards": "SCRUM-1250, SCRUM-1589 (moved down from the deleted e2e no-creator-arm.spec): the reports `events` CSV route (app/api/reports/[key]/route.ts) for an organizer holds their organisation's event and not the one they created with no organisation; with the list and report scopes (visibleEventsWhere, reportScope().hosted) that is all of a creator's reads. And the Events screen (app/dashboard/events/page.tsx, rendered in-process) lists A's event only, so its tab counts, counted from those rows, add up to A's events (the deleted spec's tab-sum read-back).",
+      "mutation": "N1589e (2026-12-20): buildReport's events case reading { OR: [scope, { organizer_id: userId }] } (the creator arm back, in the CSV only). N1589f (2026-12-20): the page's findMany reading { OR: [where, { organizer_id: me }] }.",
+      "observed": "N1589e: 'downloads the Events CSV with A's event and without the one with no organisation' failing, 1 of 6. Restored; 6 of 6. N1589f: 'renders the Events screen with A's event…' failing (one extra row), 1 of 7. Restored; 7 of 7.",
+      "date": "2026-12-20"
+    },
     "integration/event-door-refusals.itest.ts": {
-      "guards": "Step 4 review: the event check-in door, through the route after its rules moved to lib/check-in-core.ts — a vague fix, no area, before doors, after the window, a called-off day, unpublished, under the event's age, each with its status, code and recorded reason and no check-in; the 200 body's keys, the reveal suggestion, a multi-day event checked in to today's day.",
-      "mutation": "M537: the route no longer records too_early. M538: revealSuggestion always false.",
-      "observed": "M537: 'before doors' failing, 1 of 9. M538: 'answers in the shape it always did', 1 of 9. Reverted green, 9 of 9.",
+      "guards": "Step 4 review: the event check-in door, through the route after its rules moved to lib/check-in-core.ts — a vague fix, no area, before doors, after the window, a called-off day, unpublished, under the event's age, each with its status, code and recorded reason and no check-in; the 200 body's keys, the reveal suggestion, a multi-day event checked in to today's day. SCRUM-1589 (moved down from the deleted e2e checkin-geofence.spec): a fix ~1.1 km outside a 60 m circle with a 20 m buffer is 400 OUT_OF_RANGE, writes no check-in, and records an out_of_range refusal with shortfall_metres > 0.",
+      "mutation": "M537: the route no longer records too_early. M538: revealSuggestion always false. N1589d (2026-12-20): lib/check-in-core.ts recording shortfallMetres 0.",
+      "observed": "M537: 'before doors' failing, 1 of 9. M538: 'answers in the shape it always did', 1 of 9. Reverted green, 9 of 9. N1589d: 'is 400 OUT_OF_RANGE with an out_of_range refusal carrying its shortfall' failing (expected > 0, received 0), 1 of 11. Restored; 11 of 11.",
       "date": "2026-10-02"
     },
     "venue-day-sweeper-started.test.ts": {
