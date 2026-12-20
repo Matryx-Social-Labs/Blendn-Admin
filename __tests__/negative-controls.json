@@ -3547,6 +3547,12 @@
       "mutation": "(N0) today's action, origin/dev 842f6e30 (every move written, audit fire-and-forget); (M2428) relabelKeepsHeld without the touched-category clause; (M2429) relabelKeepsHeld without the held-set comparison; (M2430) relabelKeepsHeldBack skips the Live tab's 30 minutes; (M2434) the per-event advisory lock removed; (M2435) the taxonomy check on the label removed; (M2436) nightCategories ignores the purge's frozen contributors; (M2437) the action back on canOperate instead of canEdit. Also observed: the transaction at isolationLevel RepeatableRead (a review suggestion) let two corrections each allowed alone both through, because the snapshot is the lock statement's, taken before the wait; the action stays read committed.",
       "observed": "N0: 6 of 7 failing (RED 61857546: every refused move resolved; the allowed case had no audit row yet). M2428: 2 of 7 (into a held category: its people climb to the floor one move at a time). M2429: 2 of 7 (a second held category made by a move in or out). M2430: 1 of 7 (the Live tab case). M2434: 1 of 12 (two at once both went through). M2435: 1 of 12 (an unknown label reached Prisma). M2436: 1 of 12 (the frozen-crowding case). M2437: 1 of 13 (the host's staff, shown no quote, could correct). Each restored from a copy in .context/08b; 12 of 12 green three runs running on a db:migrate database (blendn_t08b).",
       "date": "2026-11-29"
+    },
+    "seed-qa-exits.test.ts": {
+      "guards": "SCRUM-1587: scripts/seed-qa.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so seed:qa exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
+      "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
+      "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
+      "date": "2026-12-20"
     }
   },
   "grandfathered": [

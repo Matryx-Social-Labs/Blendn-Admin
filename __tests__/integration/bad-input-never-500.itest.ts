@@ -132,6 +132,8 @@ beforeEach(async () => {
   const blocklist = (globalThis as typeof globalThis & { __blendnBlocklist?: { phonesEndedAt: Map<string, number>; phonesEndedNow: Map<string, number> } }).__blendnBlocklist
   blocklist?.phonesEndedAt.delete(me)
   blocklist?.phonesEndedNow.delete(me)
+  // Out of the cases before: a member of one room per case, `GET /chat/groups` grew with every case and timed out.
+  await db.chat_group_members.deleteMany({ where: { user_id: me } })
   const eventId = await makeEvent(admin)
   events.push(eventId)
   await putInRoom({ eventId, occurrenceId: await occurrenceOf(eventId), userId: me })

@@ -46,7 +46,8 @@ const REFUSED = [
   "ALTER TABLE notifications DISABLE TRIGGER ALL",
   "TRUNCATE notifications",
   "CREATE INDEX itest_app_role_idx ON notifications (title)",
-  "COPY (SELECT 1) TO PROGRAM 'true'",
+  // A program that reads what it is sent: `true` exits first, and the write then fails with a broken pipe (XX000).
+  "COPY (SELECT 1) TO PROGRAM 'cat > /dev/null'",
   "SELECT pg_read_file('/etc/hostname')",
 ]
 
