@@ -123,9 +123,27 @@ describe("receipts", () => {
 
   it("asks nothing for a ticket younger than the receipt delay", async () => {
     tokens.mockResolvedValue([device("fresh")])
+    // Read before the send: read after it, one millisecond spent sending made the ticket due (SCRUM-1598).
+    const beforeSend = Date.now()
     await sendPushNotification({ userId: "u1", title: "t", body: "b", data })
 
+    await expect(checkPushReceipts(beforeSend + PUSH_RECEIPT_DELAY_MS - 1)).resolves.toEqual(pass(0, 0, 1))
+    expect(getReceipts).not.toHaveBeenCalled()
+  })
+
+  // PROOF ONLY, removed in the next commit: 5 ms between the send and the clock read, as on a loaded runner.
+  it("PROOF old form, 5 ms after the send (expected RED)", async () => {
+    tokens.mockResolvedValue([device("fresh")])
+    await sendPushNotification({ userId: "u1", title: "t", body: "b", data })
+    await new Promise((r) => setTimeout(r, 5))
     await expect(checkPushReceipts(Date.now() + PUSH_RECEIPT_DELAY_MS - 1)).resolves.toEqual(pass(0, 0, 1))
+  })
+  it("PROOF new form, 5 ms after the send (expected GREEN)", async () => {
+    tokens.mockResolvedValue([device("fresh")])
+    const beforeSend = Date.now()
+    await sendPushNotification({ userId: "u1", title: "t", body: "b", data })
+    await new Promise((r) => setTimeout(r, 5))
+    await expect(checkPushReceipts(beforeSend + PUSH_RECEIPT_DELAY_MS - 1)).resolves.toEqual(pass(0, 0, 1))
     expect(getReceipts).not.toHaveBeenCalled()
   })
 
