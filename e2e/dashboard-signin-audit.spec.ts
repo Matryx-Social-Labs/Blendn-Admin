@@ -1,8 +1,7 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
+import { db } from "./fixtures/db"
 
 /**
  * Every dashboard sign-in leaves an audit row: who, and from which address
@@ -24,7 +23,6 @@ const NO_MATCH = "That email and password don't match an operator account."
 
 test.use({ extraHTTPHeaders: { "x-real-ip": IP } })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const where = { action: "auth.dashboard_signin", ip_address: IP }
 
 test.beforeAll(() => {

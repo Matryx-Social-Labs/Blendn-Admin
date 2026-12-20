@@ -12,7 +12,6 @@ import { realEventsWhere } from "../lib/event-kind"
 import { leaveOtherRooms } from "./seed-one-room"
 import {
   HOME_SLUG,
-  cityMatchFor,
   clockFor,
   isHome,
   loadSeedCity,
@@ -22,6 +21,8 @@ import {
   neutralLink,
   placeVenues,
   seededEventsWhere,
+  retireSeededEvents,
+  staleSeededEventsWhere,
   slugPrefix,
   type Clock,
   type Fence,
@@ -55,11 +56,13 @@ import {
  *
  * ## What it removes
  *
- * Every other Bangalore/Bengaluru event, **soft-deleted** (`deleted_at`), which
- * is what every read path filters on and what `seed-qa.ts` already does to
- * retire rows. A hard delete would cascade through check-ins, chat and ratings
- * a tester may be looking at. Running `seed:qa --apply` afterwards puts its own
- * Bengaluru events back — run this after it, not before.
+ * Only what this seed made and no longer lists: the city's `blr-` events in its
+ * own hands (its events organisation, or the admin's curated rows) whose slug is
+ * gone from `EVENTS`, **soft-deleted** (`deleted_at`). Never another seed's or a
+ * real organizer's event: it used to take every other Bengaluru event, and on
+ * staging that list named the pilot's night (D-063, SCRUM-1596). If a real person
+ * (anyone outside the QA accounts, `realPersonWhere`) checked in to, RSVPed to or
+ * wrote in one of them, it prints the event ids and exits 1 having written nothing.
  *
  * ## Needs
  *
@@ -82,8 +85,7 @@ import {
  * that city's own zone: slugs `<slug>-…` instead of `blr-…`, the venues moved
  * into the city's box under neutral "(test)" names, the copy's Indian places
  * and rupee amounts swapped out (`scripts/seed-city.ts`). Its remove step
- * soft-deletes that city's other events only — never Bengaluru's, never
- * another city's. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
+ * takes that city's own retired `<slug>-` scenarios only, as above. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
  * never the named QA people, whose one open check-in stays in Bengaluru.
  *
  * A new country or city:
@@ -1342,14 +1344,15 @@ async function mediaFor(spec: EventSpec) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Rows other seed scripts own and that are not the city's *listings*:
- * `seed-me-demo.ts` gives one account an unlisted, already-ended history for
- * the Me tab. Hiding those empties somebody's profile, not the city's feed.
+ * A real person is on an event the run would soft-delete: name it, fail, soft-delete nothing (D-063). Checked before
+ * any write, and again at the remove itself, where only the seed's own crowd and brand rows can have been written.
  */
-const KEEP_SLUG_PREFIXES = ["me-demo-"]
-const notOurs = (city: SeedCity) => ({
-  AND: [{ slug: { not: { startsWith: slugPrefix(city) } } }, ...KEEP_SLUG_PREFIXES.map((p) => ({ NOT: { slug: { startsWith: p } } }))],
-})
+function refusedForRealGuests(eventIds: string[]): boolean {
+  if (eventIds.length === 0) return false
+  console.error(`REFUSING: somebody outside the QA accounts checked in to, RSVPed to or wrote in these events; none soft-deleted:\n${eventIds.map((id) => `    ${id}`).join("\n")}`)
+  process.exitCode = 1
+  return true
+}
 
 /** As if the reminder sweep already ran, except on the event that is waiting for it. */
 const remindedAt = (spec: EventSpec, start: Date): Date | null =>
@@ -1367,9 +1370,9 @@ async function placeDays(spec: EventSpec, eventId: string, start: Date, end: Dat
  * `--refresh-times`: every scenario event back at its offset from now, its days
  * re-synced, and a room the archive sweep closed reopened — nothing else
  * (SCRUM-482). `--apply` resets these events' RSVPs, check-ins and rooms under
- * whoever is testing, and soft-deletes every other event in the city, seed-qa's
- * live one included; this is the only way back to a live event that does
- * neither. The seeded check-ins and RSVPs stay where they were, as with
+ * whoever is testing; this is the only way back to a live event that does not.
+ * An event a real person is on has its reminder and rating request marked sent
+ * (`refreshSeededEvent`, D-077). The seeded check-ins and RSVPs stay where they were, as with
  * `seed-qa.ts --refresh-times`.
  */
 async function refreshTimes() {
@@ -1416,16 +1419,17 @@ async function clean(city: SeedCity, events: EventSpec[], venues: Record<VenueKe
   const org = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true } })
   const seeded = { ...seededEventsWhere(city, events.map((e) => e.slug), { orgId: org?.id ?? null, adminId: admin.id }), ...realEventsWhere }
   const seededVenues = { name: { in: Object.values<VenueSpec>(venues).map((v) => v.name) }, city: city.name, deleted_at: null }
-  const [eventCount, venueCount] = await Promise.all([db.events.count({ where: seeded }), db.venues.count({ where: seededVenues })])
-  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${eventCount} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  const [{ doomed, refused }, venueCount] = await Promise.all([retireSeededEvents(db, seeded, false), db.venues.count({ where: seededVenues })])
+  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${doomed.length} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  if (refusedForRealGuests(refused)) return
   if (!APPLY) {
     console.log("\nDry run. Re-run with --apply to write.\n")
     return
   }
-  const at = new Date()
-  const gone = await db.events.updateMany({ where: seeded, data: { deleted_at: at, updated_at: at } })
-  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: at } })
-  console.log(`soft-deleted ${gone.count} event(s) and ${removed.count} venue(s)\n`)
+  const { refused: late, retired } = await retireSeededEvents(db, seeded, true)
+  if (refusedForRealGuests(late)) return
+  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: new Date() } })
+  console.log(`soft-deleted ${retired} event(s) and ${removed.count} venue(s)\n`)
 }
 
 async function main() {
@@ -1480,23 +1484,27 @@ function cityRun() {
   return run
 }
 
-/** `--apply` (and its dry run): the city's other events out, its scenarios in. */
+/** `--apply` (and its dry run): its own retired scenarios out, the current ones in. */
 async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venues: Record<VenueKey, VenueSpec>) {
   /*
    * Never a venue day (F10). They are made by people going live, not by this
    * seed, and soft-deleting one takes a room and everybody's check-ins in it
    * out from under them on staging. Never another city's events either: the
-   * match is this city's catalogue names (`cityMatchFor`).
+   * match is this city's catalogue names (`cityMatchFor`, in `staleSeededEventsWhere`).
    */
-  const cityMatch = cityMatchFor(city)
-  const doomed = await db.events.findMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    select: { slug: true, title: true, status: true },
-    orderBy: { start_time: "asc" },
-  })
-  const names = isHome(city) ? "Bengaluru / Bangalore" : city.matchKeys.join(" / ")
-  console.log(`Soft-delete ${doomed.length} existing ${city.name} event(s) — city ${names} only, no other city's:`)
+  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
+  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
+  if (!organiser || !admin) {
+    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
+    process.exitCode = 1
+    return
+  }
+  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
+  const stale = staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id })
+  const { doomed, refused } = await retireSeededEvents(db, stale, false)
+  console.log(`Soft-delete ${doomed.length} retired ${slugPrefix(city)}* scenario event(s) of this seed's own — no other event:`)
   for (const e of doomed) console.log(`    - ${e.slug.padEnd(40)} ${e.status.padEnd(10)} ${e.title}`)
+  if (refusedForRealGuests(refused)) return
 
   console.log(`\nSeed ${events.length} scenario events:`)
   for (const e of events) {
@@ -1510,14 +1518,6 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
   }
 
   /* ── who ──────────────────────────────────────────────────────────────── */
-  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
-  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
-  if (!organiser || !admin) {
-    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
-    process.exitCode = 1
-    return
-  }
-  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
   const venuesOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.venues }, select: { id: true } })
   const venueOwner = await db.user.findUnique({ where: { email: "venue.owner@blendn.app" }, select: { id: true } })
   const brandsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.brands }, select: { id: true } })
@@ -1543,11 +1543,9 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     : null
 
   /* ── remove ───────────────────────────────────────────────────────────── */
-  const removed = await db.events.updateMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    data: { deleted_at: new Date(), updated_at: new Date() },
-  })
-  console.log(`\nsoft-deleted ${removed.count} event(s)`)
+  const removal = await retireSeededEvents(db, stale, true)
+  if (refusedForRealGuests(removal.refused)) return
+  console.log(`\nsoft-deleted ${removal.retired} event(s)`)
 
   /* ── venues ───────────────────────────────────────────────────────────── */
   const venueIds: Partial<Record<VenueKey, string>> = {}

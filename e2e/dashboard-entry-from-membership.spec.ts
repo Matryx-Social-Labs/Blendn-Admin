@@ -1,6 +1,4 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import bcrypt from "bcryptjs"
 import { randomBytes } from "node:crypto"
 
@@ -8,6 +6,7 @@ import { visibleNavFor } from "../lib/dashboard-nav"
 import { hashInviteToken } from "../lib/org-invites"
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * Dashboard entry comes from the membership, not `User.role` (SCRUM-1247).
@@ -25,7 +24,6 @@ import { statePathFor } from "./global-setup"
 const IP = `198.51.100.${1 + Math.floor(Math.random() * 254)}`
 test.use({ extraHTTPHeaders: { "x-real-ip": IP } })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const stamp = Date.now()
 const PASSWORD = `Entry-${randomBytes(9).toString("base64url")}-42`
 const APP_ONLY = "This account is for the Blend'n app."
