@@ -38,7 +38,8 @@ export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserId
   await db.event_check_ins.deleteMany({ where: seed })
   await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: organiserId } })
 
-  // One statement, so a real person joining mid-run keeps the room rather than going down with it.
+  // The real-person test is in the delete's own filter, so the script holds no gap of its own between asking and deleting.
+  // shortcut: not a lock (Prisma may select the ids, then delete), so a real join in that instant can still go with the room; lock it if this ever runs where people are.
   const user = realPersonWhere
   await db.chat_groups.deleteMany({ where: { event_id: eventId, members: { none: { user } }, messages: { none: { user } } } })
   const kept = await db.chat_groups.findFirst({ where: { event_id: eventId }, select: { id: true } })
