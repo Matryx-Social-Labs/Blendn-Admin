@@ -17,12 +17,15 @@ name: CI
 
 on:
   workflow_dispatch:
-  # No paths filter on PRs: lint-and-types, test and build are required checks
-  # on dev, and a docs-only PR that skipped them stayed BLOCKED for good
-  # (SCRUM-1406). The push filter below stays: nothing waits on a push run.
+  # No paths filter on PRs: when lint-and-types, test and build were required
+  # checks, a docs-only PR that skipped them stayed BLOCKED for good
+  # (SCRUM-1406). Dev has no required checks today.
   pull_request:
     branches: [dev, staging, prod]
-  # `push` only on dev. staging and prod are only ever reached through a
+  # `push` only on dev, every merge included: a PR's green run is on its own
+  # head, and two PRs green apart can still be red together, so the push run
+  # is what says dev is green. Docs-only pushes change nothing it tests.
+  # staging and prod are only ever reached through a
   # promotion PR, which already ran this workflow on the identical content —
   # re-running on the post-merge push was ~11 of the 60 runs measured in a day.
   push:
@@ -34,9 +37,11 @@ on:
     - cron: "0 3 * * *"
 
 # Pushing twice in quick succession used to leave the first run grinding to
-# completion against code nobody was waiting on.
+# completion against code nobody was waiting on. The event is in the group so
+# the nightly or a dispatch on dev never cancels the push run that says dev is
+# green, nor a push the nightly's sweeps.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -59,21 +64,6 @@ env:
 jobs:
   lint-and-types:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -223,21 +213,6 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
 
     # Postgres lives only in this lane. It cost 24s of startup on every run,
     # including the two lanes that never touch a database.
@@ -275,6 +250,17 @@ jobs:
       - name: Generate Prisma client
         run: npm run db:generate
 
+      # Each integration worker has its own database and pools (lib/db's 20 and
+      # the suites' own): six ran out of Postgres's default 100 connections
+      # ("too many clients already", run 50648274338), and four come near it.
+      # The limit needs a restart.
+      - name: Raise Postgres's connection limit
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart ${{ job.services.postgres.id }}
+          for _ in $(seq 60); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost && break; sleep 1; done
+          test "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -Atc 'SHOW max_connections')" = 300
+
       # `migrate deploy`, so the integration suites run against a schema built
       # the way production builds one. `db push` here would test a schema no
       # deployed environment ever has.
@@ -288,12 +274,15 @@ jobs:
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # 12 to 25 minutes on a 4-core runner (one worker: they share one database;
-      # runs 46316363712, 46422995805). Check the test COUNT, not the duration.
+      # Four workers, one per core, each on its own copy of the migrated database
+      # (__tests__/integration/worker-databases.ts). One worker on one database
+      # took 16.5 min (run 50636063377); six were no faster, because the suites
+      # are CPU-bound (1,956 s of file time against 1,273-1,540 on four, run
+      # 50649200622), and held 10.5 GB (SCRUM-1591). Check the test COUNT, not the duration.
       - name: Integration tests
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
-          npm run test:integration -- --ci
+          npm run test:integration -- --ci --maxWorkers=4
 
   # The lane that opens the app.
   #
@@ -329,12 +318,6 @@ jobs:
     # loop while writing a spec. It is a companion to this lane, not a
     # replacement for it.
     runs-on: ubuntu-latest
-
-    # Same merge-skip as the other three lanes: a squash merge into dev is
-    # content this workflow passed minutes earlier as a pull request.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
 
     services:
       postgres:
@@ -612,21 +595,6 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

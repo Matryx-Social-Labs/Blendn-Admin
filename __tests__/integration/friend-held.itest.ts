@@ -304,7 +304,7 @@ describe("the like takes the pair's lock (L4)", () => {
     await lockTaken
     const pending = likeAtEvent(eventId, ana.id, ben.id)
     for (let i = 0; i < 100; i++) {
-      const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`
+      const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
       if (Number(n) > 0) break
       await new Promise((r) => setTimeout(r, 50))
     }
