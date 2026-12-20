@@ -3554,6 +3554,12 @@
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
       "date": "2026-12-20"
     },
+    "e2e-typecheck-env.test.ts": {
+      "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job; next.config.ts, loaded under each set of variables, skips the type check only for an exact \"1\" with GITHUB_ACTIONS=true, and throws with it set on Railway, GitHub Actions or not",
+      "mutation": "(M1) the same env added to the build job's Build step; (M2) a comment naming the variable appended to scripts/seed-qa.ts (staged); (M3) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M4) the Railway refusal reads RAILWAY_ENV; (M5) the GITHUB_ACTIONS condition removed; (M6) the Railway refusal's && turned into ||",
+      "observed": "fails: M1 1 of 4 failing (set twice in ci.yml), M2 1 of 4 failing (a fourth file names it), M3 1 of 4 failing (\"true\" skips), M4 1 of 4 failing (no throw on Railway), M5 1 of 4 failing (skips outside GitHub Actions), M6 2 of 4 failing (throws on Railway without it); reverted, 4 of 4 passing",
+      "date": "2026-12-20"
+    },
     "roster-scope.itest.ts": {
       "guards": "the roster's query-wave budget (SCRUM-1591): the longest chain of reads in series, each Prisma op held 40 ms (sql-count.ts waveCounter, chainOf), is at most 5, the chain the test's comment names; measured 5 (levels 4) on CI run 50669668285",
       "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/events/[eventId]/checkins/route.ts right after the events.findUnique",
