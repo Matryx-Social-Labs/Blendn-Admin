@@ -1,6 +1,13 @@
+let session: { user: { id: string; role: string } } | null = null
+jest.mock("@/lib/auth", () => ({ getAuth: async () => (session ? { ...session, user: { signedInAt: Date.now(), ...session.user } } : null) }))
+
+import { NextRequest } from "next/server"
 import { reportScope } from "@/lib/reports"
 import { visibleEventsWhere } from "@/lib/event-visibility"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const reportRoute = require("@/app/api/reports/[key]/route") as typeof import("@/app/api/reports/[key]/route")
 
 /**
  * Who created an event is not who may read it (CLAUDE.md: organisation-shaped, not identity-shaped). The creator arm in
@@ -60,6 +67,19 @@ describe("an organizer and the events they created", () => {
   it("never sees the event with no organisation, though they created it", async () => {
     expect(await listed()).not.toContain(noOrg)
     expect(await hosted()).not.toContain(noOrg)
+  })
+
+  it("downloads the Events CSV with A's event and without the one with no organisation", async () => {
+    session = { user: { id: creator, role: "organizer" } }
+    const res = await reportRoute.GET(
+      new NextRequest("http://localhost/api/reports/events?range=custom&from=2000-01-01&to=2099-12-31"),
+      { params: Promise.resolve({ key: "events" }) }
+    )
+    expect(res.status).toBe(200)
+    const csv = await res.text()
+    // Control: A's event is in it, so the absence below is not an empty file.
+    expect(csv).toContain(ofA)
+    expect(csv).not.toContain(noOrg)
   })
 
   it("after leaving A, sees neither, in lists or in reports", async () => {
