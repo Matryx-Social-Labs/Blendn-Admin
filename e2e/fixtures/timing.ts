@@ -2,20 +2,44 @@
 import type { Page } from "@playwright/test"
 
 let n = 0
+const QUIET_MS = 150
 export async function gotoTimed(page: Page, path: string, label: string): Promise<void> {
+  const open = new Set<object>()
+  let last = Date.now()
+  const add = (r: import("@playwright/test").Request) => {
+    const from = r.redirectedFrom()
+    if (from) open.delete(from)
+    open.add(r)
+    last = Date.now()
+  }
+  const done = (r: import("@playwright/test").Request) => {
+    open.delete(r)
+    last = Date.now()
+  }
+  page.on("request", add)
+  page.on("requestfinished", done)
+  page.on("requestfailed", done)
   const t0 = Date.now()
-  await page.goto(path, { waitUntil: "load" })
-  await page.evaluate(async () => {
-    await document.fonts.ready
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-  })
-  const t1 = Date.now()
-  const a = await shape(page)
-  await page.waitForLoadState("networkidle")
-  const t2 = Date.now()
-  const b = await shape(page)
-  console.log(`[t] ${label} goto ${path.slice(0, 48)} load=${t1 - t0} idle+=${t2 - t1}`)
-  console.log(`[cmp] ${a === b ? "same" : "DIFF"} ${label} ${page.viewportSize()?.width} ${path.slice(0, 60)} settled=${a} idle=${b}`)
+  try {
+    await page.goto(path, { waitUntil: "load" })
+    const t1 = Date.now()
+    const a = await shape(page, true)
+    while (!(open.size === 0 && Date.now() - last >= QUIET_MS)) {
+      if (Date.now() - t1 > 15_000) throw new Error(`[quiet] never quiet: ${open.size} open on ${path}`)
+      await page.waitForTimeout(25)
+    }
+    const t2 = Date.now()
+    const b = await shape(page, true)
+    await page.waitForLoadState("networkidle")
+    const t3 = Date.now()
+    const c = await shape(page, false)
+    console.log(`[t] ${label} goto ${path.slice(0, 48)} load=${t1 - t0} quiet+=${t2 - t1} idle+=${t3 - t2}`)
+    console.log(`[cmp] settle:${a === c ? "same" : "DIFF"} quiet:${b === c ? "same" : "DIFF"} ${label} ${page.viewportSize()?.width} ${path.slice(0, 60)} settled=${a} quiet=${b} idle=${c}`)
+  } finally {
+    page.off("request", add)
+    page.off("requestfinished", done)
+    page.off("requestfailed", done)
+  }
   if (++n % 20 === 0) memLine("w-mem")
 }
 
@@ -37,10 +61,18 @@ export function lap(label: string, since: number): void {
 }
 
 /** What overflow and axe would see: sideways overflow, element count and text length under main (or body). */
-function shape(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const root = document.querySelector("main") ?? document.body
-    const over = document.documentElement.scrollWidth - document.documentElement.clientWidth
-    return `over=${over} nodes=${root.querySelectorAll("*").length} text=${(root.textContent ?? "").length}`
-  })
+async function shape(page: Page, settle: boolean): Promise<string> {
+  try {
+    return await page.evaluate(async (settle) => {
+      if (settle) {
+        await document.fonts.ready
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      }
+      const root = document.querySelector("main") ?? document.body
+      const over = document.documentElement.scrollWidth - document.documentElement.clientWidth
+      return `over=${over} nodes=${root.querySelectorAll("*").length} text=${(root.textContent ?? "").length}`
+    }, settle)
+  } catch {
+    return "navigated"
+  }
 }
