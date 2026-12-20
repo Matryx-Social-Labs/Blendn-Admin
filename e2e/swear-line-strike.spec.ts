@@ -1,9 +1,8 @@
 import { test, expect, request as playwrightRequest, type APIRequestContext } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 
 import { signAccessToken } from "../lib/mobile-auth"
+import { db } from "./fixtures/db"
 
 /**
  * Which hidden lines are strikes toward the automatic mute, through the real
@@ -20,7 +19,6 @@ import { signAccessToken } from "../lib/mobile-auth"
  *
  * Each guest's flags and member row are read back and printed (`[readback]`).
  */
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-t06e-${randomUUID().slice(0, 8)}`
 const HOUR = 60 * 60 * 1000
 const users: string[] = []

@@ -1,6 +1,5 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 import { gotoSettled } from "./fixtures/settle"
 
 /**
@@ -14,7 +13,6 @@ import { gotoSettled } from "./fixtures/settle"
  * The numbers this prints (violations, overflow) are the ones TQ-X09 records.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let browser: Browser
 
 test.beforeAll(async () => {

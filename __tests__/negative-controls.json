@@ -2200,8 +2200,8 @@
     },
     "seed-refresh.itest.ts": {
       "guards": "SCRUM-482: --refresh-times (scripts/seed-occurrences.ts refreshSeededEvent, used by seed-qa.ts and seed-blr-scenarios.ts) leaves a soft-deleted seeded event untouched and reports it; a live one is re-timed, its days synced, and its archived room reopened only when the new end is still ahead.",
-      "mutation": "M359 the deleted_at check removed (a soft-deleted event is moved and synced). M360 an archived room reopened whatever the new end. Review pass: M361 the reopen not scoped to the event (every archived room reopened). M362 every member of a reopened room made active (bans lifted). M363 the caller's data (cover, reminded_at) not written.",
-      "observed": "M359: 1 of 4 failing (soft-deleted event moved, sync called). M360: 1 of 4 failing (room reopened after a past end). M361: 1 of 4. M362: 1 of 4. M363: 1 of 4. All reverted.",
+      "mutation": "M359 the deleted_at check removed (a soft-deleted event is moved and synced). M360 an archived room reopened whatever the new end. Review pass: M361 the reopen not scoped to the event (every archived room reopened). M362 every member of a reopened room made active (bans lifted). M363 the caller's data (cover, reminded_at) not written. SCRUM-1596: M363a no reminded_at hold for a real person going or maybe. M363b no rating_requested_at hold for a real check-in.",
+      "observed": "M359: 1 of 4 failing (soft-deleted event moved, sync called). M360: 1 of 4 failing (room reopened after a past end). M361: 1 of 4. M362: 1 of 4. M363: 1 of 4. M363a: 1 of 5 (reminded_at null). M363b: 1 of 5 (rating_requested_at null). All reverted.",
       "date": "2026-09-30"
     },
     "seed-refresh-callers.test.ts": {
@@ -3582,6 +3582,36 @@
       "guards": "SCRUM-1587: scripts/seed-qa.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so seed:qa exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
       "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
+      "date": "2026-12-20"
+    },
+    "e2e-shared-db.test.ts": {
+      "guards": "SCRUM-1594: no file under e2e/ builds a PrismaClient at module scope (Playwright loads every spec in its runner, about 21 MB of heap per client: 917 MB for 35), and e2e/fixtures/db.ts builds none on import, await, inspection or $disconnect, one on first use with one connection and a 20 s acquire timeout, and none without DATABASE_URL",
+      "mutation": "(M1) a module-scope `const stray = new PrismaClient()` appended to e2e/muted-by.spec.ts; (M2) the fixture's client built at import; (M3) the fixture's $disconnect no-op removed (passes through to the client); (M4) the typed form `const stray: PrismaClient = new PrismaClient()`; (M5) `const stray =` with `new PrismaClient()` on the next line; (M6) the fixture answers `then` (no longer undefined for it); (M7) connectionTimeoutMillis removed; (M8) the DATABASE_URL refusal removed; (M9) symbols no longer answered undefined",
+      "observed": "fails: M1-M6 each failing (recorded on the 2-test file: listed, built before first use, $disconnect not a no-op, listed, listed, awaiting it built a client); on the 3-test file M7 1 of 3 failing (adapter options), M8 2 of 3 failing (no throw, then built without a URL), M9 1 of 3 failing (inspection built a client); reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
+    "e2e-typecheck-env.test.ts": {
+      "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job; next.config.ts, loaded under each set of variables, skips the type check only for an exact \"1\" with GITHUB_ACTIONS=true, and throws with it set on Railway, GitHub Actions or not",
+      "mutation": "(M1) the same env added to the build job's Build step; (M2) a comment naming the variable appended to scripts/seed-qa.ts (staged); (M3) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M4) the Railway refusal reads RAILWAY_ENV; (M5) the GITHUB_ACTIONS condition removed; (M6) the Railway refusal's && turned into ||",
+      "observed": "fails: M1 1 of 4 failing (set twice in ci.yml), M2 1 of 4 failing (a fourth file names it), M3 1 of 4 failing (\"true\" skips), M4 1 of 4 failing (no throw on Railway), M5 1 of 4 failing (skips outside GitHub Actions), M6 2 of 4 failing (throws on Railway without it); reverted, 4 of 4 passing",
+      "date": "2026-12-20"
+    },
+    "roster-scope.itest.ts": {
+      "guards": "the roster's query-wave budget (SCRUM-1591): the longest chain of reads in series, each Prisma op held 40 ms (sql-count.ts waveCounter, chainOf), is at most 5, the chain the test's comment names; measured 5 (levels 4) on CI run 50669668285",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/events/[eventId]/checkins/route.ts right after the events.findUnique",
+      "observed": "fails: chain 6, `Expected: <= 5, Received: 6`; reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
+    "chat-list-shape.itest.ts": {
+      "guards": "the chat list's query-wave budgets (SCRUM-1591): chain at most 5 with crews and 1 for a person in no room, each the chain the test's comment names; measured 5 (levels 3) and 1 on CI run 50669668285",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`; for the no-room budget, run again with the with-crews budget loosened to 6 so its assertion is reached",
+      "observed": "fails, in two runs: with crews chain 6, `Expected: <= 5, Received: 6`; then, with that budget loosened, no room chain 2, `Expected: <= 1, Received: 2`; reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
+    "chat-list-blend-names.itest.ts": {
+      "guards": "the Blend rooms' query-wave budget on the chat list (SCRUM-1591): chain at most 4, the chain the test's comment names; measured 4 on CI run 50669668285 (levels 4 there, 3 locally: why the budget is the chain, not the levels)",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`",
+      "observed": "fails: chain 5, `Expected: <= 4, Received: 5`; reverted, 2 of 2 passing",
       "date": "2026-12-20"
     }
   },

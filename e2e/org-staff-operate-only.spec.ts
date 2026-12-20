@@ -1,9 +1,8 @@
 import { test, expect, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * An organisation's `staff` member runs the night and never edits it (SCRUM-1244).
@@ -24,7 +23,6 @@ import { statePathFor } from "./global-setup"
  * The staff member is created here and removed by id; the seed is untouched.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const STAFF_EMAIL = `e2e.door.staff.${Date.now()}@blendn.app`
 let staffId: string | null = null
 

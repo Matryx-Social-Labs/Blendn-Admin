@@ -1,11 +1,10 @@
 import { test, expect, chromium, request as playwrightRequest, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
 
 import { countLabel, dayInIndia, formatNumber } from "../lib/dashboard-format"
 import { fewCount } from "../lib/disclosure"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1281 driven: the admin overview's "Sign-ups by week". People in three
@@ -30,7 +29,6 @@ import { fewCount } from "../lib/disclosure"
  * organizer's overview has no block.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const DAY = 24 * 60 * 60 * 1000
 const tag = `e2e-cohorts-${randomUUID().slice(0, 8)}`
 const WIDTHS = [1280, 768] as const
