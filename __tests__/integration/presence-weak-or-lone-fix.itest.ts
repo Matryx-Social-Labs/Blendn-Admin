@@ -13,7 +13,9 @@ import { sweepPresence } from "@/lib/presence-sweeper"
 import { CONFIRMED_WINDOW_MINUTES, DEPARTURE_ALLOWANCE_MINUTES, DEPARTURE_GRACE_MINUTES } from "@/lib/presence"
 import { hereNowFor } from "@/lib/attendee-counts"
 import { MAX_GPS_ACCURACY_METERS } from "@/lib/geofence"
+import * as reviewAccounts from "@/lib/review-accounts"
 import { closeDb, db, makeUser, onboard, testId } from "./helpers"
+import * as gl from "./go-live-world"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
@@ -40,6 +42,7 @@ afterAll(async () => {
   await db.events.deleteMany({ where: { id: { in: events } } })
   await db.profiles.deleteMany({ where: { id: { in: users } } })
   await db.user.deleteMany({ where: { id: { in: users } } })
+  await gl.cleanupWorld()
   await closeDb()
 })
 
@@ -116,7 +119,7 @@ async function guest(label: string) {
       data: Object.fromEntries(Object.entries(fields).map(([k, m]) => [k, new Date(Date.now() - minutes(m))])),
     })
   }
-  return { eventId, token, ping, send, beat, row, shift }
+  return { id, eventId, token, ping, send, beat, row, shift }
 }
 
 describe("a weak fix (worse than the door accepts) never starts or advances the outside clock", () => {
@@ -265,6 +268,89 @@ describe("a ping with no coordinates is a heartbeat, judged as silence (SCRUM-15
     expect(await g.ping(VENUE, GOOD)).toEqual({ status: "inside", reason: "no_geofence" })
     expect(await hereNowFor(g.eventId)).toEqual({ hereCount: 1, hereConfirmed: 1, earlierCount: 0 })
     expect((await g.row()).left_area_at).toBeNull()
+  })
+})
+
+describe("a heartbeat on the paths the #1206 review found untested (SCRUM-1579, L4)", () => {
+  const sessionSeen = (g: { id: string; eventId: string }) =>
+    db.presence_sessions.findFirstOrThrow({ where: { event_id: g.eventId, user_id: g.id, departed_at: null }, select: { last_seen_at: true } })
+  // The door writes the session without awaiting it: wait for it, or a late write would pass for the heartbeat's.
+  const ageSession = async (g: { id: string; eventId: string }) => {
+    await gl.openSessionOf(g.eventId, g.id)
+    await db.presence_sessions.updateMany({
+      where: { event_id: g.eventId, user_id: g.id, departed_at: null },
+      data: { last_seen_at: new Date(Date.now() - minutes(CONFIRMED_WINDOW_MINUTES + 1)) },
+    })
+  }
+
+  it("moves the presence session's last_seen_at, also when left_area_at holds the check-in's still", async () => {
+    const g = await guest("hb-session")
+    // No outside reading on record: both move.
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    await ageSession(g)
+    expect((await g.beat()).status).toBe("unknown")
+    expect(Date.now() - (await sessionSeen(g)).last_seen_at!.getTime()).toBeLessThan(60_000)
+    expect(Date.now() - (await g.row()).last_seen_at!.getTime()).toBeLessThan(60_000)
+    // One outside reading on record: the check-in's stays put, the session's still moves (the phone is alive).
+    expect((await g.ping(OUTSIDE, GOOD)).status).toBe("outside")
+    await g.shift({ left_area_at: CONFIRMED_WINDOW_MINUTES + 1, last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    await ageSession(g)
+    const held = await g.row()
+    await g.beat()
+    expect((await g.row()).last_seen_at).toEqual(held.last_seen_at)
+    expect(Date.now() - (await sessionSeen(g)).last_seen_at!.getTime()).toBeLessThan(60_000)
+  })
+
+  it("closes the check-in once the occurrence ended more than 60 minutes ago (occurrence_ended)", async () => {
+    const g = await guest("hb-ended")
+    const now = Date.now()
+    await db.event_occurrences.updateMany({
+      where: { event_id: g.eventId },
+      data: { start_time: new Date(now - minutes(5 * 60)), end_time: new Date(now - minutes(61)) },
+    })
+    expect(await g.beat()).toEqual({ status: "checked_out", reason: "occurrence_ended" })
+    expect((await g.row()).status).toBe("checked_out")
+    expect(await db.presence_sessions.count({ where: { event_id: g.eventId, user_id: g.id, departed_at: { not: null } } })).toBe(1)
+  })
+
+  it("from an attendee at a venue day never carries the Go Live window on, where an inside ping does", async () => {
+    const v = await gl.venue()
+    const me = await gl.person("hb-day")
+    const { json } = await gl.goLive(me.token, v, { stay: true })
+    const dayId = json.data.venueDayId as string
+    expect((await gl.checkInOf(dayId, me.id)).kind).toBe("attendee")
+    const ending = new Date(Date.now() + minutes(2))
+    await db.event_check_ins.updateMany({ where: { event_id: dayId, user_id: me.id }, data: { expires_at: ending } })
+    const presence = (body: object) =>
+      gl.routes.presence.POST(gl.req(`/api/mobile/events/${dayId}/presence`, me.token, "POST", body), gl.eventParams(dayId))
+
+    const beat = await presence({ heartbeat: true })
+    expect(beat.status).toBe(200)
+    expect((await beat.json()).data).toMatchObject({ status: "unknown", reason: "no_signal", expiresAt: ending.toISOString() })
+    expect((await gl.checkInOf(dayId, me.id)).expires_at).toEqual(ending)
+
+    // The control: the same window, an inside ping, carried on.
+    await presence({ ...gl.INSIDE, accuracy: GOOD })
+    expect((await gl.checkInOf(dayId, me.id)).expires_at!.getTime() - Date.now()).toBeGreaterThan(minutes(15))
+  })
+
+  it("from a review account at a review_demo event is not judged at the fence centre and records no bypass", async () => {
+    const g = await guest("hb-review")
+    await db.events.update({ where: { id: g.eventId }, data: { review_demo: true } })
+    await g.shift({ last_seen_at: CONFIRMED_WINDOW_MINUTES + 1 })
+    // Not called through: the real one writes an audit row after the response, past any cleanup.
+    const bypass = jest.spyOn(reviewAccounts, "recordReviewBypass").mockImplementation(() => undefined)
+    process.env.REVIEW_ACCOUNT_IDS = g.id
+    try {
+      expect(await g.beat()).toMatchObject({ status: "unknown", reason: "no_signal" })
+      expect(bypass).not.toHaveBeenCalled()
+      // The control: a ping from 500 m out is judged at the centre for this account, and recorded.
+      expect(await g.ping(OUTSIDE, GOOD)).toMatchObject({ status: "inside", reason: "inside" })
+      expect(bypass).toHaveBeenCalledWith(g.id, "geofence", { eventId: g.eventId, at: "presence" })
+    } finally {
+      delete process.env.REVIEW_ACCOUNT_IDS
+      bypass.mockRestore()
+    }
   })
 })
 
