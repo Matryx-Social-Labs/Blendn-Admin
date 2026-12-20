@@ -1,5 +1,7 @@
-import type { PrismaClient, venue_type } from "@prisma/client"
+import type { Prisma, PrismaClient, venue_type } from "@prisma/client"
 import { buildCatalogue } from "../lib/cities"
+import { realEventsWhere } from "../lib/event-kind"
+import { realPersonWhere } from "./test-accounts"
 
 /**
  * The scenario seed (`seed-blr-scenarios.ts`) for any catalogue city.
@@ -153,6 +155,54 @@ export const seededEventsWhere = (_city: Pick<SeedCity, "slug">, slugs: string[]
   deleted_at: null,
   OR: [...(owners.orgId ? [{ organizer_org_id: owners.orgId }] : []), { organizer_id: owners.adminId, organizer_org_id: null }],
 })
+
+/**
+ * `--apply`'s remove step: what the seed itself left behind, the city's `<prefix>` events in its own hands whose
+ * scenario is gone from the list (the current ones are upserted instead). Never another seed's or a real organizer's
+ * event: those are what took the pilot's night with them, by "every other event in the city".
+ */
+export const staleSeededEventsWhere = (
+  city: Pick<SeedCity, "slug" | "name" | "matchKeys">,
+  slugs: string[],
+  owners: { orgId: string | null; adminId: string }
+) => ({
+  // AND, not spreads: the city match and the owner clause are both an `OR`, and a spread keeps only the last.
+  AND: [cityMatchFor(city), { ...seededEventsWhere(city, [], owners), slug: { startsWith: slugPrefix(city), notIn: slugs } }],
+})
+
+type RetireDb = Pick<PrismaClient, "events" | "event_check_ins" | "event_rsvps" | "chat_groups">
+export type Retirable = { id: string; slug: string; title: string; status: string }
+
+/** Of `eventIds`, those a real person (`realPersonWhere`) checked in to, RSVPed to or wrote in the room of. */
+export async function eventsWithRealGuests(db: Omit<RetireDb, "events">, eventIds: string[]): Promise<string[]> {
+  if (eventIds.length === 0) return []
+  const user = realPersonWhere
+  const [checkIns, rsvps, rooms] = await Promise.all([
+    db.event_check_ins.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
+    db.event_rsvps.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
+    db.chat_groups.findMany({ where: { event_id: { in: eventIds }, messages: { some: { user } } }, select: { event_id: true } }),
+  ])
+  const real = new Set<string | null>([...checkIns, ...rsvps, ...rooms].map((r) => r.event_id))
+  return eventIds.filter((id) => real.has(id))
+}
+
+/**
+ * Soft-delete the events `where` matches (`apply`), or list them. Refuses, soft-deleting nothing, when a real person
+ * checked in to, RSVPed to or wrote in any of them (`refused`, also on a dry run): their night is kept (D-063).
+ */
+export async function retireSeededEvents(
+  db: RetireDb,
+  where: Prisma.eventsWhereInput,
+  apply: boolean
+): Promise<{ doomed: Retirable[]; refused: string[]; retired: number }> {
+  // Never a venue day (F10), whatever `where` says: people going live made it, and it holds their check-ins.
+  const doomed = await db.events.findMany({ where: { AND: [where, realEventsWhere] }, select: { id: true, slug: true, title: true, status: true }, orderBy: { start_time: "asc" } })
+  const refused = await eventsWithRealGuests(db, doomed.map((e) => e.id))
+  if (!apply || refused.length || doomed.length === 0) return { doomed, refused, retired: 0 }
+  const at = new Date()
+  const { count } = await db.events.updateMany({ where: { id: { in: doomed.map((e) => e.id) }, deleted_at: null, ...realEventsWhere }, data: { deleted_at: at, updated_at: at } })
+  return { doomed, refused, retired: count }
+}
 
 const insensitive = "insensitive" as const
 
