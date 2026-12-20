@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server"
 import type { PrismaClient } from "@prisma/client"
+import { db as appDb } from "@/lib/db"
 
 /*
  * One log line per room send that reached the moderation race (SCRUM-1525, D-062).
@@ -61,15 +62,19 @@ const realSetTimeout = global.setTimeout
 
 /*
  * A send leaves writes running after its response: the `clean` status, a review flag, the hide and
- * auto-mute queries, and the product-events flush the pending timers fire (each within ~20 ms here).
- * A test ends when they have, so none of them runs into the next test or the clean-up.
+ * auto-mute queries, and the product-events flush whose timer `runOnlyPendingTimers` fires. A measured
+ * run had each finished within ~20 ms of the test's end.
+ * A test ends when they have, so none of them runs into the next test or the clean-up. Counted on the
+ * app's own client (`lib/db`, its pool and timeouts), the one the routes use; closeDb closes it.
  */
 let inFlight = 0
+let opsSeen = 0
 beforeAll(() => {
-  globalThis.prisma = db.$extends({
+  globalThis.prisma = appDb.$extends({
     query: {
       async $allOperations({ args, query }) {
         inFlight++
+        opsSeen++
         try {
           return await query(args)
         } finally {
@@ -185,6 +190,9 @@ afterEach(async () => {
   jest.restoreAllMocks()
   jest.useRealTimers()
   await writesSettled()
+  // The counter sees the routes' own client: were it to stop, the drain above would be a 5 ms sleep.
+  expect(opsSeen).toBeGreaterThan(0)
+  opsSeen = 0
 })
 
 describe.each(["group", "event"] as const)("the %s route", (route) => {
