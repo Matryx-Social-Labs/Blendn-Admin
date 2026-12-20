@@ -170,19 +170,19 @@ export const staleSeededEventsWhere = (
   AND: [cityMatchFor(city), { ...seededEventsWhere(city, [], owners), slug: { startsWith: slugPrefix(city), notIn: slugs } }],
 })
 
-type RetireDb = Pick<PrismaClient, "events" | "event_check_ins" | "event_rsvps" | "chat_messages">
+type RetireDb = Pick<PrismaClient, "events" | "event_check_ins" | "event_rsvps" | "chat_groups">
 export type Retirable = { id: string; slug: string; title: string; status: string }
 
 /** Of `eventIds`, those a real person (`realPersonWhere`) checked in to, RSVPed to or wrote in the room of. */
 export async function eventsWithRealGuests(db: Omit<RetireDb, "events">, eventIds: string[]): Promise<string[]> {
   if (eventIds.length === 0) return []
   const user = realPersonWhere
-  const [checkIns, rsvps, messages] = await Promise.all([
+  const [checkIns, rsvps, rooms] = await Promise.all([
     db.event_check_ins.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
     db.event_rsvps.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
-    db.chat_messages.findMany({ where: { chat_group: { event_id: { in: eventIds } }, user }, select: { chat_group: { select: { event_id: true } } }, distinct: ["chat_group_id"] }),
+    db.chat_groups.findMany({ where: { event_id: { in: eventIds }, messages: { some: { user } } }, select: { event_id: true } }),
   ])
-  const real = new Set([...checkIns, ...rsvps].map((r) => r.event_id).concat(messages.flatMap((m) => m.chat_group.event_id ?? [])))
+  const real = new Set<string | null>([...checkIns, ...rsvps, ...rooms].map((r) => r.event_id))
   return eventIds.filter((id) => real.has(id))
 }
 
