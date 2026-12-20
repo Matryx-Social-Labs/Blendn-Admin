@@ -66,7 +66,7 @@ export function startBackgroundWork(): void {
   startPresenceSweeper()
   // Classifies chatroom messages into event_feedback, which is what the live
   // screen's mood and category panels have always read and never had.
-  if (process.env.CI02_MUTATION_NEVER_SET) startSentimentSweeper()
+  startSentimentSweeper()
   /*
    * Records what `deriveAlerts` says into `event_issues`. That rule ran only
    * in a browser `useMemo`, so an over-capacity breach existed for as long as
