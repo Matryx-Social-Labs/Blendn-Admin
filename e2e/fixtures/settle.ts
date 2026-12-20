@@ -2,7 +2,8 @@ import type { Frame, Page, Request } from "@playwright/test"
 
 const QUIET_MS = 150
 const POLL_MS = 25
-const SETTLE_TIMEOUT_MS = 15_000
+// Under the 45 s test timeout, so a page that never goes quiet fails here, saying what is still open.
+const SETTLE_TIMEOUT_MS = 30_000
 
 /**
  * `page.goto` that returns once the page has loaded and no request has been open for 150 ms
@@ -13,10 +14,10 @@ const SETTLE_TIMEOUT_MS = 15_000
  *
  * Requests are counted by Playwright's own networkidle rules: favicon and eventsource excluded,
  * and a frame's requests forgotten when it starts a new document or detaches. `timeout` bounds the
- * load (unset: the config's navigation timeout) and, separately, the quiet after it (unset: 15 s).
+ * load and the quiet together, as it bounded `goto` with networkidle (unset: 30 s).
  */
 export async function gotoSettled(page: Page, path: string, { timeout }: { timeout?: number } = {}): Promise<void> {
-  const settleWithin = timeout ?? SETTLE_TIMEOUT_MS
+  const deadline = Date.now() + (timeout ?? SETTLE_TIMEOUT_MS)
   const open = new Set<Request>()
   let last = Date.now()
   const forget = (frame: Frame) => {
@@ -38,12 +39,11 @@ export async function gotoSettled(page: Page, path: string, { timeout }: { timeo
   page.on("requestfailed", ended)
   page.on("framedetached", forget)
   try {
-    await page.goto(path, { waitUntil: "load", timeout })
-    const loaded = Date.now()
+    await page.goto(path, { waitUntil: "load", timeout: deadline - Date.now() })
     while (open.size > 0 || Date.now() - last < QUIET_MS) {
-      if (Date.now() - loaded > settleWithin) {
-        const still = [...open].map((r) => `${r.resourceType()} ${r.url()}`).join(", ")
-        throw new Error(`gotoSettled(${path}): ${open.size} request(s) still open ${settleWithin} ms after load: ${still}`)
+      if (Date.now() > deadline) {
+        const still = [...open].map((r) => `${r.resourceType()} ${r.url()}`).join(", ") || "none, but one began or ended under 150 ms ago"
+        throw new Error(`gotoSettled(${path}) on ${page.url()}: never quiet for ${QUIET_MS} ms; still open: ${still}`)
       }
       await page.waitForTimeout(POLL_MS)
     }
