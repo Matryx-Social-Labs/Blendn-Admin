@@ -56,8 +56,9 @@ describe("the chat list's Blend rooms", () => {
     try {
       const { result, waves } = await lagged.during(() => api.chatGroups(viewer))
       expect(result.status).toBe(200)
-      // Before: +2 waves per Blend room after the main wave.
-      expect(waves).toBeLessThanOrEqual(3)
+      // Before: +2 waves per Blend room after the main wave. 4 as a chain (sql-count.ts `chainOf`): the 3 this read
+      // before merged a dependent read into a slower sibling's wave, and read 4 on a loaded runner (SCRUM-1588).
+      expect(waves).toBeLessThanOrEqual(4)
     } finally {
       await lagged.stop()
     }
