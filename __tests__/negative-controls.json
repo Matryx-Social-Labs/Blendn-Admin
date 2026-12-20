@@ -3553,6 +3553,12 @@
       "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
       "date": "2026-12-20"
+    },
+    "e2e-shared-db.test.ts": {
+      "guards": "SCRUM-1594: no file under e2e/ builds a PrismaClient at module scope (Playwright loads every spec in its runner, about 21 MB of heap per client: 917 MB for 35), and e2e/fixtures/db.ts builds none on import, one on first use, and none for $disconnect",
+      "mutation": "(M1) a module-scope `const stray = new PrismaClient()` appended to e2e/muted-by.spec.ts; (M2) the fixture's client built at import; (M3) the fixture's $disconnect no-op removed (passes through to the client)",
+      "observed": "fails: M1 1 of 2 failing (muted-by.spec.ts listed), M2 1 of 2 failing (built before first use), M3 1 of 2 failing ($disconnect not a no-op); reverted, 2 of 2 passing",
+      "date": "2026-12-20"
     }
   },
   "grandfathered": [

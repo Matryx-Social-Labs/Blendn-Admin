@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * A place picked from the map is listed as a venue when its event saves, and
@@ -15,7 +14,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
 test.use({ storageState: "e2e/.auth/admin.json" })
 test.skip(!process.env.GEOCODE_UPSTREAM, "needs the OSM stub (GEOCODE_UPSTREAM) — never the real Nominatim")
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const TOIT = { lat: 12.9794113, lng: 77.6406278 }
 
 test.beforeAll(async () => {
