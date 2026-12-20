@@ -39,12 +39,16 @@ export default async function createWorkerDatabases(globalConfig: { maxWorkers: 
         WHERE d.datname = $1`,
       [template]
     )
+    // NULL is the default privileges, which a new database has too; an empty list is none at all, and is replayed.
+    const { rows: [{ defaults }] } = await client.query<{ defaults: boolean }>(
+      "SELECT datacl IS NULL AS defaults FROM pg_database WHERE datname = $1",
+      [template]
+    )
     for (let id = 1; id <= globalConfig.maxWorkers; id++) {
       const name = new URL(workerDatabaseUrl(templateUrl, String(id))).pathname.slice(1)
       await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
       await client.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`)
-      // No rows: the template has the default privileges, which a new database has too.
-      if (acl.length) await client.query(`REVOKE ALL ON DATABASE "${name}" FROM PUBLIC, CURRENT_USER`)
+      if (!defaults) await client.query(`REVOKE ALL ON DATABASE "${name}" FROM PUBLIC, CURRENT_USER`)
       for (const { grantee, privilege } of acl) await client.query(`GRANT ${privilege} ON DATABASE "${name}" TO ${grantee}`)
     }
   } finally {

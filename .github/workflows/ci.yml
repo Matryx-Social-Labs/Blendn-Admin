@@ -283,7 +283,8 @@ jobs:
         run: |
           docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
           docker restart ${{ job.services.postgres.id }}
-          until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost; do sleep 1; done
+          for _ in $(seq 60); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost && break; sleep 1; done
+          test "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -Atc 'SHOW max_connections')" = 300
 
       # `migrate deploy`, so the integration suites run against a schema built
       # the way production builds one. `db push` here would test a schema no
