@@ -26,6 +26,7 @@ export type SeedReset = {
  * `seed-blr-scenarios --apply`: clear one scenario event's social rows before it is seeded again, the seed's own
  * accounts' (`seedUserIds`) and in the room the QA set's, and nobody else's (SCRUM-1599). A room with only the QA
  * set in it is deleted whole, as before; one a real person is in is kept, without the QA set's members and messages.
+ * What hangs on a QA message goes with it, a real person's reaction, poll vote or flag included; a reply to one stays.
  */
 export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserIds: string[], organiserId: string): Promise<SeedReset> {
   const seed = { event_id: eventId, user_id: { in: seedUserIds } }
@@ -37,16 +38,13 @@ export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserId
   await db.event_check_ins.deleteMany({ where: seed })
   await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: organiserId } })
 
+  // One statement, so a real person joining mid-run keeps the room rather than going down with it.
   const user = realPersonWhere
-  const kept = await db.chat_groups.findFirst({
-    where: { event_id: eventId, OR: [{ members: { some: { user } } }, { messages: { some: { user } } }] },
-    select: { id: true },
-  })
+  await db.chat_groups.deleteMany({ where: { event_id: eventId, members: { none: { user } }, messages: { none: { user } } } })
+  const kept = await db.chat_groups.findFirst({ where: { event_id: eventId }, select: { id: true } })
   if (kept) {
     await db.chat_messages.deleteMany({ where: { chat_group_id: kept.id, user: qaAccountWhere } })
     await db.chat_group_members.deleteMany({ where: { chat_group_id: kept.id, user: qaAccountWhere } })
-  } else {
-    await db.chat_groups.deleteMany({ where: { event_id: eventId } })
   }
 
   const [rsvps, going, checkIns, members, messages] = await Promise.all([

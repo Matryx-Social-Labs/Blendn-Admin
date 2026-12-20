@@ -79,3 +79,21 @@ it("still deletes a room with only the QA accounts in it, and leaves nothing to 
   expect(await db.chat_groups.count({ where: { id: n.roomId } })).toBe(0)
   expect(result).toEqual({ roomId: null, left: { rsvps: 0, going: 0, checkIns: 0, members: 0, messages: 0 } })
 })
+
+it.each([
+  ["only a message", "messages"],
+  ["only a membership", "members"],
+] as const)("keeps the room of a real person with %s in it", async (_label, kind) => {
+  const n = await night()
+  const crowd = await crowdAccount(`reset_crowd_${kind}`)
+  const guest = await makeUser(`reset_guest_${kind}`)
+  users.push(guest)
+  await attend(n, crowd, "Seed Otter")
+  if (kind === "messages") await db.chat_messages.create({ data: { chat_group_id: n.roomId, user_id: guest, content: "hi", type: "text" } })
+  else await db.chat_group_members.create({ data: { chat_group_id: n.roomId, user_id: guest, anonymous_name: "Real Heron" } })
+
+  const result = await resetSeededSocial(db, n.id, [crowd], n.organiser)
+
+  expect(result.roomId).toBe(n.roomId)
+  expect(result.left[kind]).toBe(1)
+})

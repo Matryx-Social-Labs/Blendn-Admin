@@ -1798,6 +1798,12 @@ async function seedSocial(
   const s = spec.social ?? {}
   const everyone = [...ctx.ids(Object.keys(PEOPLE) as Person[]), ...ctx.crowdIds]
 
+  const reset = await resetSeededSocial(db, eventId, everyone, ctx.organiserId)
+  const { left } = reset
+  if (left.rsvps + left.checkIns + left.members + left.messages > 0) {
+    console.log(`    kept, of people outside the QA accounts: ${left.rsvps} RSVP(s) (${left.going} going), ${left.checkIns} check-in(s), ${left.members} room member(s), ${left.messages} message(s)`)
+  }
+
   /*
    * This event's slice of the crowd. The start rotates by slug so each event
    * draws a different mix, and neighbouring events overlap — the same faces
@@ -1808,9 +1814,15 @@ async function seedSocial(
   const offset = [...spec.slug].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % Math.max(1, ctx.crowdIds.length)
   const rotated = [...ctx.crowdIds.slice(offset), ...ctx.crowdIds.slice(0, offset)]
   const take = (from: number, count = 0) => rotated.slice(from, from + Math.min(count, CROWD_SIZE))
-  const crowdGoing = take(0, c.going)
-  const crowdWaitlisted = take(crowdGoing.length, c.waitlisted)
-  const crowdInterested = take(crowdGoing.length + crowdWaitlisted.length, c.interested)
+  const scenarioCrowdGoing = take(0, c.going)
+  const crowdWaitlisted = take(scenarioCrowdGoing.length, c.waitlisted)
+  const crowdInterested = take(scenarioCrowdGoing.length + crowdWaitlisted.length, c.interested)
+  // A capped night keeps its scenario's going count ("5 SPOTS LEFT", FULL): real people going take the seed's seats,
+  // the crowd's first, before anything below is drawn from them.
+  const named = ctx.ids(s.going)
+  const seats = spec.capacity == null ? Infinity : Math.max(0, named.length + scenarioCrowdGoing.length - left.going)
+  const namedGoing = named.slice(0, seats)
+  const crowdGoing = scenarioCrowdGoing.slice(0, Math.max(0, seats - named.length))
   /*
    * Inside: this live room's own slice. One person is open in one room at most
    * (SCRUM-705), so the same crowd faces inside two live rooms would be moved
@@ -1823,15 +1835,7 @@ async function seedSocial(
   const crowdAttended = crowdGoing.slice(0, c.attended ?? 0)
   const crowdRated = crowdAttended.slice(0, c.rated ?? 0)
 
-  const reset = await resetSeededSocial(db, eventId, everyone, ctx.organiserId)
-  const { left } = reset
-  if (left.rsvps + left.checkIns + left.members + left.messages > 0) {
-    console.log(`    kept, of people outside the QA accounts: ${left.rsvps} RSVP(s) (${left.going} going), ${left.checkIns} check-in(s), ${left.members} room member(s), ${left.messages} message(s)`)
-  }
-
-  // A capped night keeps its scenario's going count ("5 SPOTS LEFT", FULL): real people going take seats from the end.
-  const scenarioGoing = [...ctx.ids(s.going), ...crowdGoing]
-  const going = spec.capacity == null ? scenarioGoing : scenarioGoing.slice(0, Math.max(0, scenarioGoing.length - left.going))
+  const going = [...namedGoing, ...crowdGoing]
   const maybe = ctx.ids(s.maybe)
   const waitlisted = [...ctx.ids(s.waitlisted), ...crowdWaitlisted]
   const favorites = [...ctx.ids(s.favorites), ...crowdInterested]
