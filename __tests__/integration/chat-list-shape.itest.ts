@@ -138,7 +138,7 @@ describe("the chat list's response", () => {
       // Before: the block list, count, page, crew rooms, read markers, last messages,
       // unread counts, check-ins and names, one after another (7+ with crews, 4 without). The chain today
       // (sql-count.ts `chainOf`): $queryRaw (conversations.ts `keptApartIn`) → chat_group_members.findMany
-      // (chat-list.ts, the crew and Blend rooms) → the last messages (chat-group-rows.ts `lastMessagesOf`) →
+      // (chat-list.ts, the crew and Blend rooms) → the last messages (chat-list.ts `lastMessagesOf`) →
       // $queryRaw (unread counts, after the markers) → User.findMany (identity.ts `namesInRoom`, behind the last
       // messages' Promise.all). The rooms read needs only the user, and the names only the last messages: 3 once
       // they move up (SCRUM-1597).

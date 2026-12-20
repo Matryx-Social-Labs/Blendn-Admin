@@ -118,8 +118,12 @@ export function waveCounter(lagMs = 40) {
   return {
     async during<T>(fn: () => Promise<T>): Promise<{ result: T; waves: number }> {
       // Production's timer keeps the blocklist warm; a cold one adds its User read to the first request's
-      // chain, so a test run alone (`-t`) read one more wave than the same test in its file.
+      // chain, so a test run alone (`-t`) read one more wave than the same test in its file. Loaded fresh here
+      // (fetchedAt 0 is awaited), so no refresh starts inside the measured request either.
+      const blocklist = (globalThis as typeof globalThis & { __blendnBlocklist: { fetchedAt: number } }).__blendnBlocklist
+      blocklist.fetchedAt = 0
       await recentlyBlocked("", 0)
+      expect(blocklist.fetchedAt).toBeGreaterThan(0) // a failed load is swallowed, and would read as one more wave
       spans.length = 0
       const result = await fn()
       expect(spans.length).toBeGreaterThan(0)
