@@ -11,6 +11,6 @@ it.each(["seed-qa.ts", "seed-blr-scenarios.ts"])("%s ends lib/db's pool as well 
   const src = readFileSync(join(__dirname, "..", "scripts", script), "utf8")
   const last = src.slice(src.lastIndexOf(".finally("))
   expect(src).toMatch(/^import \{ closeDb \} from "\.\.\/lib\/db"$/m)
-  expect(last).toMatch(/^\s*\.finally\(.*closeDb\(\).*\)\s*$/m)
-  expect(last).toContain("db.$disconnect()")
+  // Both are called, not merely named: `db.$disconnect() || closeDb()` would name it and never run it.
+  expect(last).toMatch(/^\s*\.finally\(\(\) => Promise\.all\(\[db\.\$disconnect\(\), closeDb\(\)\]\)\)\s*$/m)
 })
