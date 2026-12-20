@@ -10,7 +10,7 @@ export async function gotoTimed(page: Page, path: string, label: string): Promis
   let last = Date.now()
   const excluded = (r: import("@playwright/test").Request) => r.resourceType() === "eventsource" || /\/favicon\.ico(\?|$)/.test(r.url())
   const add = (r: import("@playwright/test").Request) => {
-    if (excluded(r)) return
+    if (excluded(r) || "next-router-prefetch" in r.headers()) return
     if (r.isNavigationRequest()) for (const o of open) if (o.frame() === r.frame()) open.delete(o)
     const from = r.redirectedFrom()
     if (from) open.delete(from)
