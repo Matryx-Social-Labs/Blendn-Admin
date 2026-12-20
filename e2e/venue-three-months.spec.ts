@@ -190,7 +190,7 @@ test("/pricing and the Venue Pro card sell no Blend'n+ and name Event Insights o
     const ctx = await browser.newContext({ baseURL, viewport: { width, height: 900 }, storageState: await sessionFor(baseURL!) })
     const plan = await ctx.newPage()
     await plan.goto("/dashboard/plan")
-    await expect(plan.getByText("Blind offers to your regulars, with a monthly send quota (coming)")).toBeVisible()
+    await expect(plan.getByText("Blind offers to your regulars, with a monthly send quota (coming)").filter({ visible: true })).toBeVisible()
     expect(await plan.locator("body").innerText()).not.toMatch(NOT_SOLD)
     expect(await overflow(plan), `plan overflow at ${width}`).toBeLessThanOrEqual(0)
     await ctx.close()
