@@ -288,8 +288,9 @@ jobs:
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # 12 to 25 minutes on a 4-core runner (one worker: they share one database;
-      # runs 46316363712, 46422995805). Check the test COUNT, not the duration.
+      # Four workers, each on its own copy of the migrated database
+      # (__tests__/integration/worker-databases.ts). One worker on one database
+      # took 16.5 min (run 50636063377, SCRUM-1591). Check the test COUNT, not the duration.
       - name: Integration tests
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
