@@ -397,7 +397,9 @@ jobs:
       - name: Apply migrations from empty
         run: npm run db:migrate
 
+      # About 10 s of work. It once idled 5 more minutes on an open pool (SCRUM-1587): a hang fails here, not absorbed.
       - name: Seed the QA world
+        timeout-minutes: 3
         run: npm run seed:qa -- --apply
 
       - name: Build

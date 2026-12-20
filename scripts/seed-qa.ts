@@ -13,6 +13,7 @@ import { leaveOtherRooms } from "./seed-one-room"
 import { cover, mirrorToTigris, RETIRED_COVER_HOST, revivedCover, SEED_BUCKET, stayedHotlinked } from "./seed-media"
 import { ensureTestAccounts, environmentRefusal, TEST_ACCOUNTS, upsertOrg } from "./test-accounts"
 import { realEventsWhere } from "../lib/event-kind"
+import { closeDb } from "../lib/db"
 
 /**
  * A world the QA team can actually test against.
@@ -1598,4 +1599,5 @@ main()
     console.error("FAILED:", error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })
-  .finally(() => db.$disconnect())
+  // lib/db's pool too (built by lib/occurrences and others): left open, it held the process 5 minutes idle (SCRUM-1587).
+  .finally(() => Promise.all([db.$disconnect(), closeDb()]))
