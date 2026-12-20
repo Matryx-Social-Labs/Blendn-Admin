@@ -985,8 +985,9 @@ async function main() {
    * fixture only *proves* it stayed fixed if somebody in it attended twice.
    *
    * On a single-day world `rows == people`, and every assertion about counting
-   * passes against code that counts either. `e2e/attendance-numbers.spec.ts`
-   * refuses to run without this, which is how its absence was noticed: the
+   * passes against code that counts either. The e2e that once read these
+   * numbers (now `__tests__/integration/attendance.itest.ts`, which builds its
+   * own two-day guest) refused to run without this, which is how its absence was noticed: the
    * previous world produced two rows per person only because two write paths
    * disagreed about which occurrence a check-in belonged to, and that artifact
    * disappeared the moment the seed started building occurrences properly.
