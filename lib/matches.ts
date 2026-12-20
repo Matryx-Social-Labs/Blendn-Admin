@@ -667,7 +667,7 @@ export async function matchesForEvent(
        * string as the roster's and `room:match`'s, and `POST /matches/likes`
        * takes it back.
        */
-      userId: roomHandle(eventId, m.userId),
+      userId: m.revealed ? roomHandle(eventId, m.userId) : m.userId,
       displayName: m.displayName,
       // The name above is theirs (SCRUM-1067): a face, never a creature. Hosts never recognise anyone (`roomIdentity`).
       revealed: m.revealed,

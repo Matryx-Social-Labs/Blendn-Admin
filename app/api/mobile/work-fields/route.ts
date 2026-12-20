@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   const response = await successResponse({
     workFields: WORK_FIELDS,
     expertiseByField: EXPERTISE_BY_FIELD,
-    maxExpertise: MAX_EXPERTISE,
+    maxSpecialisms: MAX_EXPERTISE,
   })
   response.headers.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
   return response

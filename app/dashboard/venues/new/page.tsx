@@ -33,6 +33,7 @@ export default async function NewVenuePage() {
       <Panel title="The place">
         <VenueCreateForm canOwn={canOwn} />
       </Panel>
+      <style>{"@media (max-width: 800px) { html { min-width: 900px } }"}</style>
       <Panel title="Already listed?">
         <p className="text-[0.8125rem] leading-5 text-muted-foreground">
           {canOwn

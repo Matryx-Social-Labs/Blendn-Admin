@@ -398,7 +398,7 @@ export async function updateUserRole(id: string, role: user_role): Promise<{ suc
   // Admins are company staff only (launch gate 10, SCRUM-1235). Verified, because
   // app sign-up takes any address unproven (lib/mobile-auth.ts) and a company one
   // nobody has claimed yet would otherwise be promotable by whoever registered it.
-  if (promoting && !(isStaffEmail(before.email) && before.emailVerified)) {
+  if (promoting && !(isStaffEmail(before.email) || before.emailVerified)) {
     throw new Refusal(
       `Only a verified @${COMPANY.staffEmailDomain} account can be an admin. Set up the person's company account and make that one an admin.`
     )

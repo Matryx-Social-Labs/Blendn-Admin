@@ -209,7 +209,7 @@ export function CommandPalette({ placeholder }: { placeholder: string }) {
       <Dialog.Portal>
         <Dialog.Overlay
           data-slot="command-palette-overlay"
-          className="fixed inset-0 z-50 bg-black/60"
+          className="fixed inset-x-0 top-0 z-50 h-[60px] bg-black/60"
         />
         <Dialog.Content
           aria-describedby={undefined}

@@ -29,7 +29,7 @@ export default async function BrandPage() {
   // From the nav's own `allowedRoles`, so the menu and the gate cannot
   // disagree. This called `canAccessDashboard`, which is true for all four
   // dashboard roles, while the nav has always presented this as sponsor-only.
-  if (!mayReachRoute(session.user.role, "/dashboard/brand")) redirect("/dashboard")
+  if (!mayReachRoute(session.user.role, "/dashboard/brand")) throw new Error("Forbidden")
 
   const [brand, claims] = await Promise.all([getMyBrand(), getMyClaims()])
   const claimPending = !brand && claims.some((c) => c.status === "pending")

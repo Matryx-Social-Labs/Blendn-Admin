@@ -198,7 +198,7 @@ function MarketPanel({ market, pending, busy, onPending, run }: { market: Market
       }
       action={
         <Ladder
-          label={`${market.name} launch state`}
+          label={`${market.code} launch state`}
           value={market.launchState}
           disabled={busy}
           onPick={(to) => onPending({ kind: "market", code: market.code, to })}

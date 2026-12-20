@@ -183,7 +183,7 @@ export function OverviewAdmin({ data }: { data: AdminOverview }) {
           <Funnel stages={data.funnel} empty={signedUp === 0} />
           {/* The screen's one memorable line: why the last stages are drawn apart. */}
           <p className="text-[0.75rem] text-faint-foreground">
-            The stages after checked in need verified attendance — nobody else can measure them.
+            Stages after check-in need verified attendance — nobody else can measure them.
           </p>
         </Panel>
       </div>

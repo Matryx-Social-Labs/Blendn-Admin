@@ -43,7 +43,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthFrame
-      title={sent ? "Check your email" : "Forgotten your password?"}
+      title={sent ? "Check your email" : "Forgot your password?"}
       sub={sent ? "If that address has an account, a reset link is on its way." : "We'll email a link to set a new one."}
       after={
         <Link

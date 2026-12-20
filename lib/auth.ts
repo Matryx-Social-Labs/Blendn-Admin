@@ -63,7 +63,7 @@ async function hasLiveInvite(email: string): Promise<boolean> {
  * awaited: `auditLog` catches its own failures, so a slow or failing write neither holds up nor refuses a sign-in.
  */
 function recordDashboardSignin(userId: string, role: user_role, provider: "credentials" | "google", ipAddress?: string): void {
-  auditLog({ action: "auth.dashboard_signin", resource: "user", resourceId: userId, userId, ipAddress, details: { provider } })
+  auditLog({ action: "auth.dashboard_signin", resource: "user", resourceId: userId, userId, ipAddress, details: { provider, mutation: true } })
   if (role === "app_admin") logger.warn("Admin dashboard sign-in", { userId, ipAddress })
 }
 
