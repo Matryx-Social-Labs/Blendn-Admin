@@ -1693,6 +1693,12 @@
       "observed": "1 failing: loads the organiser's refusals — `eventRefusals(event.id)` not found. M411: 1 of 5 failing (loads them before the doors too). M412 (curated upcoming events reuse turnedAway instead of refusalSummary): 1 of 5 failing. Both reverted.",
       "date": "2026-09-21"
     },
+    "integration/mood-small-night.itest.ts": {
+      "guards": "the real sentiment sweeper with no model key labels a small room's chatter lexicon neutral at 0.3 (escalated, D-066), a word-list hit at 0.7 and a 55-line room's chatter at 0.8 (the shortcut), and the host digest reads no mood from 10 lines by 10 people (writers 10, poll votes 6) and 14/8/8 from 30 lines by 6 (SCRUM-1546; moved down from e2e/mood-small-night.spec.ts, SCRUM-1589)",
+      "mutation": "N1589g: in lib/sentiment/classify.ts set `const small = quick?.sentiment === \"neutral\" && false`, so a small room's chatter is never escalated and settles on the word list's shortcut.",
+      "observed": "2 of 5 failing: the small night reads confidence 0.8 not 0.3, and the bar night's 8 chatter lines read 0.8; reverted, 5 of 5.",
+      "date": "2026-12-20"
+    },
     "integration/muted-still-listed.itest.ts": {
       "guards": "GET /chat/groups lists a muted membership (membership.status = muted) and a locked room (status = locked) and leaves banned, left and archived out (SCRUM-178)",
       "mutation": "In app/api/mobile/chat/groups/route.ts, put back `status: \"active\"` for the membership filter (the `listed` where; LISTED_MEMBER_STATUSES in lib/chat-group-rows.ts since 2026-10-22, re-run: 1 failing).",
