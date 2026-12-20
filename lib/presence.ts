@@ -21,6 +21,7 @@ import { evaluateCheckIn, MAX_GPS_ACCURACY_METERS, type Geofence, type LatLng } 
  *   ping outside, first  ─────────────────────────▶  record_departure
  *   ping outside, > departure allowance ──────────▶  auto_checkout
  *   weak fix (> the door's limit) reading outside ▶  as no ping (SCRUM-1326)
+ *   heartbeat (no coordinates) ──────────────────▶  as no ping (SCRUM-1579)
  *   no ping, never left  ─────────────────────────▶  stay   (silence is ambiguous)
  *   no ping, one outside reading only ────────────▶  stay   (pocketed on the way back in)
  *   no ping, a second outside reading ≥ grace later ▶  the departure clock keeps running
@@ -200,9 +201,11 @@ export function evaluatePresence(
    * the way back in is one reading, and must not check anybody out (P-7). The
    * second is `last_seen_at`, which moves while `left_area_at` is set only on a
    * persisted outside reading (an inside one clears it; the ping route never
-   * writes it for a weak fix once `left_area_at` is set — before that, a weak
-   * fix keeps the guest here now, D-065, and cannot be a second reading because
-   * there is no first). Otherwise the day ending closes them.
+   * writes it for a weak fix or a heartbeat with no coordinates once
+   * `left_area_at` is set — before that, either keeps the guest here now,
+   * D-065, SCRUM-1579, and cannot be a second reading because there is no
+   * first). A heartbeat reaches here as `ping` null. Otherwise the day ending
+   * closes them.
    */
   const weak = ping?.accuracy != null && ping.accuracy > MAX_GPS_ACCURACY_METERS
   if (verdict === null || weak) {
