@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { chromium, type FullConfig } from "@playwright/test"
 import { encode } from "next-auth/jwt"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { PERSONA_ACCOUNTS, ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
@@ -37,6 +37,45 @@ export const AUTH_DIR = join(__dirname, ".auth")
 
 export function statePathFor(role: RoleKey | PersonaKey) {
   return join(AUTH_DIR, `${role}.json`)
+}
+
+/** Where global setup leaves the sweeper probe's message id for e2e/zz-sentiment-sweeper.spec.ts. */
+export const SWEEPER_PROBE_PATH = join(AUTH_DIR, "sweeper-probe.json")
+
+/**
+ * One unlabelled line, written before any spec runs, for the server's own sentiment sweeper to label while the suite
+ * runs (SCRUM-1589): e2e/zz-sentiment-sweeper.spec.ts sorts last and only reads that a row came. Its own room, on its
+ * own deleted draft, so no spec that counts events, rooms, messages or feedback sees it; the sweeper reads open event
+ * rooms and never the event.
+ */
+async function writeSweeperProbe(db: PrismaClient, organizerId: string) {
+  const start = new Date()
+  const probe = await db.chat_messages.create({
+    data: {
+      content: "anyone here yet?",
+      type: "text",
+      user: { connect: { id: organizerId } },
+      chat_group: {
+        create: {
+          name: "e2e sweeper probe",
+          event: {
+            create: {
+              slug: `e2e-sweeper-probe-${start.getTime()}`,
+              title: "e2e sweeper probe",
+              description: "e2e fixture",
+              start_time: start,
+              end_time: new Date(start.getTime() + 60 * 60 * 1000),
+              timezone: "UTC",
+              organizer_id: organizerId,
+              deleted_at: start,
+            },
+          },
+        },
+      },
+    },
+    select: { id: true, chat_group: { select: { event_id: true } } },
+  })
+  writeFileSync(SWEEPER_PROBE_PATH, JSON.stringify({ messageId: probe.id, eventId: probe.chat_group.event_id }))
 }
 
 export default async function globalSetup(config: FullConfig) {
@@ -82,6 +121,7 @@ export default async function globalSetup(config: FullConfig) {
   const browser = await chromium.launch()
   try {
     const accounts = { ...ROLE_ACCOUNTS, ...PERSONA_ACCOUNTS }
+    let adminId = ""
     for (const role of Object.keys(accounts) as (RoleKey | PersonaKey)[]) {
       const { email, role: expected } = accounts[role]
       const user = await db.user.findUnique({
@@ -97,6 +137,7 @@ export default async function globalSetup(config: FullConfig) {
       if (user.role !== expected) {
         throw new Error(`${email} has role ${user.role}, expected ${expected}.`)
       }
+      if (role === "admin") adminId = user.id
 
       /*
        * `sub` is the whole payload that matters. `lib/auth.ts`'s jwt callback
@@ -151,6 +192,8 @@ export default async function globalSetup(config: FullConfig) {
       await context.storageState({ path: statePathFor(role) })
       await context.close()
     }
+    if (!adminId) throw new Error("No admin account among ROLE_ACCOUNTS: the sweeper probe needs its author.")
+    await writeSweeperProbe(db, adminId)
   } finally {
     await browser.close()
     await db.$disconnect()

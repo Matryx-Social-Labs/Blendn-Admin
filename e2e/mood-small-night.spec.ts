@@ -7,16 +7,15 @@ import { randomUUID } from "node:crypto"
 /**
  * SCRUM-1546 (D-066) driven: the mood at a small night.
  *
- * Three ended nights of one organisation, their room messages written and left for the server's own sentiment sweeper
- * to label, as on a real night. CI has no model key, so what the sweeper writes says which path each line took: a
- * small room's chatter is escalated and, with no model, settled by the word list's fallback (`lexicon`, 0.3); a room of
- * 50 or more keeps the shortcut (`lexicon`, 0.8). The `llm` source itself is owed to staging.
+ * Two ended nights of one organisation, each room line written with the label the sweeper gives it with no model key.
+ * Which label each line gets, and the digest it adds up to, is `__tests__/integration/mood-small-night.itest.ts`
+ * (SCRUM-1589): this spec is the page. That the running server's sweeper labels anything is
+ * e2e/zz-sentiment-sweeper.spec.ts. The `llm` source itself is owed to staging.
  *
  * - "small": 10 short chatter lines from 10 people, and a closed poll with 6 votes. As the organizer at 1280 and 390,
  *   the Feedback tab and the Overview say "Too few messages to read the mood", draw no bar and name no mood, and show
  *   people writing and the poll votes.
  * - "bar": 30 lines from 6 people (14 praise, 8 chatter, 8 queue complaints): the bar and the split, as today.
- * - "big": 55 chatter lines, read back only: the shortcut still stands in a big room.
  *
  * Run in CI because the host was over the load limit for a local dev server.
  */
@@ -33,7 +32,6 @@ let orgId = ""
 let browser: Browser
 let small = { event: "", room: "" }
 let bar = { event: "", room: "" }
-let big = { event: "", room: "" }
 
 async function person(label: string, role: "attendee" | "organizer" = "attendee") {
   const u = await db.user.create({ data: { email: `${tag}-${label}@e2e.invalid`, name: `${tag} ${label}`, role } })
@@ -62,13 +60,21 @@ async function night(title: string, size: number) {
   return { event, room, members }
 }
 
+type Label = { sentiment: "positive" | "neutral" | "negative"; category: "other" | "sound_av" | "entry_queue"; confidence: number }
+
 /**
- * `n` messages of `text`, from `people` in turn, in one statement: a sweeper pass mid-way would count a big room as a
- * small one. No feedback row: the sweeper writes those.
+ * `n` messages of `text`, from `people` in turn, each with its label. One nested write per line, so the server's sweeper
+ * (it labels lines with no row) never sees a line without its row.
  */
-async function said(room: string, people: string[], n: number, text: string) {
-  await db.chat_messages.createMany({ data: Array.from({ length: n }, (_, i) => ({ chat_group_id: room, user_id: people[i % people.length], content: text, type: "text" as const })) })
+async function said(n: { event: string; room: string }, people: string[], count: number, text: string, label: Label) {
+  for (let i = 0; i < count; i++) {
+    await db.chat_messages.create({
+      data: { chat_group_id: n.room, user_id: people[i % people.length], content: text, type: "text", feedback: { create: { event_id: n.event, source: "lexicon", ...label } } },
+    })
+  }
 }
+
+const CHATTER: Label = { sentiment: "neutral", category: "other", confidence: 0.3 }
 
 async function sessionFor(baseURL: string) {
   const { hostname, protocol } = new URL(baseURL)
@@ -90,24 +96,6 @@ async function sessionFor(baseURL: string) {
   }
 }
 
-/** The brief's read-back, and the confidence that says which path each line took. */
-async function readBack(name: string, event: string) {
-  const bySource = await db.$queryRaw<{ source: string; sentiment: string; count: bigint }[]>`
-    SELECT source::text AS source, sentiment::text AS sentiment, count(*) FROM event_feedback WHERE event_id = ${event}::uuid GROUP BY 1, 2 ORDER BY 1, 2`
-  const byConfidence = await db.$queryRaw<{ confidence: number; count: bigint }[]>`
-    SELECT confidence, count(*) FROM event_feedback WHERE event_id = ${event}::uuid GROUP BY 1 ORDER BY 1`
-  const rows = bySource.map((r) => ({ source: r.source, sentiment: r.sentiment, count: Number(r.count) }))
-  const confidence = byConfidence.map((r) => ({ confidence: r.confidence, count: Number(r.count) }))
-  console.log(`READBACK ${name} ${JSON.stringify({ event, rows, confidence })}`)
-  return { rows, confidence }
-}
-
-/** Waits for the server's sweeper (a pass a minute) to label every text line of the night's room. */
-async function labelled(n: { event: string; room: string }) {
-  const messages = await db.chat_messages.count({ where: { chat_group_id: n.room, type: "text" } })
-  await expect.poll(() => db.event_feedback.count({ where: { event_id: n.event } }), { timeout: 200_000, intervals: [5_000] }).toBe(messages)
-}
-
 /** Nothing on the page is wider than the viewport. */
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
@@ -122,7 +110,7 @@ test.beforeAll(async () => {
 
   const s = await night(`${tag} small night`, 14)
   small = s
-  await said(s.room, s.members.slice(0, 10), 10, "anyone getting there early?")
+  await said(s, s.members.slice(0, 10), 10, "anyone getting there early?", CHATTER)
   // A closed poll with six votes: its results are out, so its votes count.
   const pollMessage = await db.chat_messages.create({ data: { chat_group_id: s.room, user_id: s.members[0], content: "which set next?", type: "poll" } })
   const poll = await db.chat_polls.create({ data: { message_id: pollMessage.id, question: "which set next?", closes_at: new Date(Date.now() - 30 * 60_000) } })
@@ -134,13 +122,9 @@ test.beforeAll(async () => {
   // A three-line title for the long-text proof.
   const r = await night(`${tag} Thiruvananthapuram Indie Makers' Late-Night Flea, Food and Vinyl Swap: Winter Edition at the Old Harbour Warehouse`, 14)
   bar = r
-  await said(r.room, r.members.slice(0, 6), 14, "the sound was incredible")
-  await said(r.room, r.members.slice(0, 6), 8, "anyone getting there early?")
-  await said(r.room, r.members.slice(0, 6), 8, "the queue at the door was terrible")
-
-  const g = await night(`${tag} big night`, 6)
-  big = g
-  await said(g.room, g.members, 55, "anyone getting there early?")
+  await said(r, r.members.slice(0, 6), 14, "the sound was incredible", { sentiment: "positive", category: "sound_av", confidence: 0.7 })
+  await said(r, r.members.slice(0, 6), 8, "anyone getting there early?", CHATTER)
+  await said(r, r.members.slice(0, 6), 8, "the queue at the door was terrible", { sentiment: "negative", category: "entry_queue", confidence: 0.7 })
 })
 
 test.afterAll(async () => {
@@ -160,12 +144,7 @@ test.afterAll(async () => {
   await db.$disconnect()
 })
 
-test("a small night reads too few, a night of 30 from 6 reads a mood, and the sweeper sends a small room's chatter on", async ({ baseURL }) => {
-  test.setTimeout(420_000)
-  await labelled(small)
-  await labelled(bar)
-  await labelled(big)
-
+test("a small night reads too few, and a night of 30 from 6 reads a mood", async ({ baseURL }) => {
   for (const width of WIDTHS) {
     const ctx = await browser.newContext({ baseURL, viewport: { width, height: 900 }, storageState: await sessionFor(baseURL!) })
     const page = await ctx.newPage()
@@ -204,24 +183,4 @@ test("a small night reads too few, a night of 30 from 6 reads a mood, and the sw
     console.log(`SHOWN ${width} ${JSON.stringify({ small: smallShown, bar: (await mood.innerText()).replace(/\s+/g, " ") })}`)
     await ctx.close()
   }
-
-  // The read-back. With no model key in CI every row is `lexicon`; the confidence says the path.
-  const s = await readBack("small", small.event)
-  expect(s.rows).toEqual([{ source: "lexicon", sentiment: "neutral", count: 10 }])
-  // Escalated (a 10-message room), then the word list's fallback: 0.3, not the shortcut's 0.8.
-  expect(s.confidence).toEqual([{ confidence: 0.3, count: 10 }])
-  const b = await readBack("bar", bar.event)
-  expect(b.rows).toEqual([
-    { source: "lexicon", sentiment: "negative", count: 8 },
-    { source: "lexicon", sentiment: "neutral", count: 8 },
-    { source: "lexicon", sentiment: "positive", count: 14 },
-  ])
-  // A 30-message room too: its chatter escalated (0.3); the praise and the complaints settled on the word list (0.7).
-  expect(b.confidence).toEqual([
-    { confidence: 0.3, count: 8 },
-    { confidence: 0.7, count: 22 },
-  ])
-  const g = await readBack("big", big.event)
-  // A room of 55: the shortcut stands, no call was due.
-  expect(g.confidence).toEqual([{ confidence: 0.8, count: 55 }])
 })

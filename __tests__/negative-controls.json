@@ -1693,6 +1693,12 @@
       "observed": "1 failing: loads the organiser's refusals — `eventRefusals(event.id)` not found. M411: 1 of 5 failing (loads them before the doors too). M412 (curated upcoming events reuse turnedAway instead of refusalSummary): 1 of 5 failing. Both reverted.",
       "date": "2026-09-21"
     },
+    "integration/mood-small-night.itest.ts": {
+      "guards": "the real sentiment sweeper with no model key labels a small room's chatter lexicon neutral (category other, no topic) at 0.3 (escalated, D-066), praise sound_av and the queue complaint entry_queue as the e2e writes them by hand,, a word-list hit at 0.7 and a 55-line room's chatter at 0.8 (the shortcut), and the host digest reads no mood from 10 lines by 10 people (writers 10, poll votes 6) and 14/8/8 from 30 lines by 6 (SCRUM-1546; moved down from e2e/mood-small-night.spec.ts, SCRUM-1589)",
+      "mutation": "N1589g: in lib/sentiment/classify.ts set `const small = quick?.sentiment === \"neutral\" && false`, so a small room's chatter is never escalated and settles on the word list's shortcut.",
+      "observed": "2 of 5 failing: the small night reads confidence 0.8 not 0.3, and the bar night's 8 chatter lines read 0.8; reverted, 5 of 5.",
+      "date": "2026-12-20"
+    },
     "integration/muted-still-listed.itest.ts": {
       "guards": "GET /chat/groups lists a muted membership (membership.status = muted) and a locked room (status = locked) and leaves banned, left and archived out (SCRUM-178)",
       "mutation": "In app/api/mobile/chat/groups/route.ts, put back `status: \"active\"` for the membership filter (the `listed` where; LISTED_MEMBER_STATUSES in lib/chat-group-rows.ts since 2026-10-22, re-run: 1 failing).",
@@ -1891,6 +1897,12 @@
       "mutation": "M1: `isolate` removed from the geofence editor's wrapper. M2: the list back at z-[900] (with `isolate` kept). M0 (a vacuous first draft): the list was hit-tested where it opened, below the fold of a 720px viewport.",
       "observed": "M1: 2 of 2 failing. List: leaflet-control-zoom, leaflet-control-zoom-in. Header: the zoom controls and the Map/Satellite toggle (the toggle was removed in SCRUM-1147, so today the header guard covers the zoom controls). M2: 1 of 2 failing (the header test: the list's rows over the header). M0: the list test passed on the unfixed code because elementFromPoint returned null for every point, which is why the list is now scrolled into view and sampled > 100 is asserted.",
       "date": "2026-09-29"
+    },
+    "../e2e/zz-sentiment-sweeper.spec.ts": {
+      "guards": "SCRUM-1589 (seville's pick (d)): the compiled server's own sentiment sweeper, started with its background jobs, labels a room line while the suite runs. Global setup writes one unlabelled line on its own deleted draft event and room (writeSweeperProbe); this spec, last by name, polls 70 s for that message's event_feedback row. A row, not its label: labels are mood-small-night.itest.ts's.",
+      "mutation": "N1589h (PR #1210, commit b595a6f6, run 50643635292): in lib/background.ts `startSentimentSweeper()` behind an env var CI never sets, so the sweeper never starts.",
+      "observed": "failing on both attempts (1.1m each): `expect.poll` for the probe's event_feedback count timed out at 0, expected 1. Reverted in the next commit.",
+      "date": "2026-12-20"
     },
     "../e2e/where-street-map-trace.spec.ts": {
       "guards": "SCRUM-1147: the check-in area editor draws one base map. Tracing an outline by hand happens on the OpenStreetMap street map and makes no request to arcgisonline.com (the Esri World Imagery layer, unlicensed without a key, is gone with its Map/Satellite toggle); the OSM credit links to https://www.openstreetmap.org/copyright. Driven as organizer@: a place picked, four corners clicked, the outline closed, the draft saved, and `SELECT geofence FROM events WHERE id = ...` read back as a polygon whose ring is the clicked corners (one scale per axis within 1.5 px, a street zoom, centred within 0.003 degrees of the pin). OSM tile requests are counted so an empty Esri list means a listener that saw tiles. Since the GREEN run, the legend and the credit do not intersect at 1280 or 768.",
