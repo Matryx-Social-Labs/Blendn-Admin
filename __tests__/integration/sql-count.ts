@@ -74,12 +74,12 @@ function levelsOf(spans: { start: number; end: number }[]): number {
 export function waveCounter(lagMs = 40) {
   const previous = globalThis.prisma
   const base = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
-  const spans: { start: number; end: number }[] = []
+  const spans: { start: number; end: number; op?: string; at?: string }[] = []
   globalThis.prisma = base.$extends({
     query: {
       async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: unknown; query: (a: unknown) => Promise<unknown> }) {
         if (model === "product_events" && operation === "createMany") return query(args)
-        const span = { start: performance.now(), end: 0 }
+        const span = { start: performance.now(), end: 0, op: `${model}.${operation}`, at: new Error().stack?.split("\n").filter((l) => /\/(lib|app)\//.test(l)).slice(0, 2).map((l) => l.trim().replace(/^at .*\(/, "").replace(process.cwd(), "")).join(" < ") }
         spans.push(span)
         await new Promise((r) => setTimeout(r, lagMs))
         try {
@@ -95,6 +95,8 @@ export function waveCounter(lagMs = 40) {
       spans.length = 0
       const result = await fn()
       expect(spans.length).toBeGreaterThan(0)
+      const t0 = Math.min(...spans.map((x) => x.start))
+      process.stdout.write(`[waves] ${expect.getState().currentTestName} = ${levelsOf(spans)}\n` + [...spans].sort((a, b) => a.start - b.start).map((x) => `[waves]   ${(x.start - t0).toFixed(0)}-${(x.end - t0).toFixed(0)} ${x.op} ${x.at}`).join("\n") + "\n")
       return { result, waves: levelsOf(spans) }
     },
     async stop() {
