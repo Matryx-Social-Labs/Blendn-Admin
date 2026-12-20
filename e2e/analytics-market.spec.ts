@@ -1,9 +1,8 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
 import { mkdirSync } from "node:fs"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1277 driven: where plans are not sold, Analytics stays open. An
@@ -19,7 +18,6 @@ import { mkdirSync } from "node:fs"
  * which neither read may change.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-analytics-market-${randomUUID().slice(0, 8)}`
 const DAY = 24 * 60 * 60 * 1000
 const MIN = 60 * 1000

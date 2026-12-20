@@ -1,11 +1,10 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { HELP_URL, visibleNavFor } from "../lib/dashboard-nav"
 import { ownsHeader } from "../lib/dashboard-route-content"
 import { ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * The dashboard shell (step 14), for every role, in a real browser.
@@ -66,7 +65,6 @@ const NAV_GROUPS: Record<(typeof ROLES)[number], string[]> = {
   sponsor: ["Organisation"],
 }
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let browser: Browser
 let ids: { event: string; pastEvent: string; venue: string }
 
