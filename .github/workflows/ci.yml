@@ -37,9 +37,11 @@ on:
     - cron: "0 3 * * *"
 
 # Pushing twice in quick succession used to leave the first run grinding to
-# completion against code nobody was waiting on.
+# completion against code nobody was waiting on. The event is in the group so
+# the nightly or a dispatch on dev never cancels the push run that says dev is
+# green, nor a push the nightly's sweeps.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
