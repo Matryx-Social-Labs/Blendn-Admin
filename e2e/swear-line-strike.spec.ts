@@ -122,7 +122,8 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
   expect(sw.member).toEqual({ status: "active", muted_at: null })
   const kinds = sw.flags.map((f) => `${Object.keys(JSON.parse(f.categories)).join()} ${f.auto_action}`).sort()
   expect(kinds).toEqual([...Array(3).fill("harassment hidden"), ...Array(3).fill("profanity hidden")])
-  expect((await send(swearing, `${tag} ok see you at the bar`)).status).toBe(201)
+  // No random text in a line the filters read: a tag of eight digits is a phone number to them (1 run in 45, SCRUM-1598).
+  expect((await send(swearing, "ok see you at the bar")).status).toBe(201)
 
   for (const [i, line] of INSULTS.entries()) {
     const { status } = await send(insults, line)
@@ -130,7 +131,7 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
     await expect.poll(() => hiddenFlags(insults.id), { timeout: 15_000 }).toBe(2 * (i + 1))
   }
   await expect.poll(async () => (await readBack(insults.id, "insults (polling)")).member.status, { timeout: 15_000 }).toBe("muted")
-  const refused = await send(insults, `${tag} hello again`)
+  const refused = await send(insults, "hello again")
   expect(refused.status).toBe(403)
   expect(refused.body.errorCode).toBe("USER_MUTED")
   await readBack(insults.id, "insults")
