@@ -44,7 +44,7 @@ const config: Config = {
   // (worker-databases.ts), so a suite sees one writer, as it did when the whole run was serial (SCRUM-1591).
   globalSetup: "<rootDir>/__tests__/integration/worker-databases.ts",
   setupFiles: ["<rootDir>/__tests__/integration/worker-database-env.ts"],
-  maxWorkers: 4,
+  maxWorkers: 6,
   testTimeout: 30_000,
   // The pg pool closes gracefully in closeDb(), but not within the one second
   // jest waits before warning. Verified with --detectOpenHandles: it reports
