@@ -101,8 +101,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Memory by process group into the log while it runs (scripts/ci-mem.sh): tsc died at a 2 GB heap on 12-01..12-10.
       - name: Type check
-        run: npx tsc --noEmit -p tsconfig.json
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npx tsc --noEmit -p tsconfig.json
 
       # There was no audit step at all, which is how two Dependabot alerts sat
       # open for over a week against versions the lockfile had already moved
@@ -279,14 +282,18 @@ jobs:
         run: npm run db:migrate
 
       - name: Test
-        run: npm test -- --ci
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm test -- --ci
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # Runs in ~2s here because Postgres is on the runner; locally it is ~20s
-      # over Railway's public proxy. Check the test COUNT, not the duration.
+      # 12 to 25 minutes on a 4-core runner (one worker: they share one database;
+      # runs 46316363712, 46422995805). Check the test COUNT, not the duration.
       - name: Integration tests
-        run: npm run test:integration -- --ci
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run test:integration -- --ci
 
   # The lane that opens the app.
   #
@@ -394,7 +401,9 @@ jobs:
         run: npm run seed:qa -- --apply
 
       - name: Build
-        run: npm run build
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run build
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
@@ -546,17 +555,9 @@ jobs:
           tail -n +1 -f /tmp/server.log 2>/dev/null | sed -u 's/^/[server] /' &
           TAILER=$!
 
-          ( while true; do
-              # Totals plus the three biggest processes. The totals alone said
-              # 5.4GB was being consumed and could not say by what — Chromium
-              # measured 2.3GB locally, leaving ~3GB unattributed. If that is
-              # the Next server it is a production leak, not a CI problem, so
-              # the question is worth one run to settle.
-              echo "[mem] $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3"M avail="$7"M"}') load=$(cut -d" " -f1 /proc/loadavg) | top: $(ps -eo rss,args --sort=-rss | awk 'NR==2 {printf "%dM <- %s %s %s", $1/1024, $2, $3, $4}')"
-              sleep 5
-            done ) &
-          SAMPLER=$!
-          trap "kill $SAMPLER $TAILER 2>/dev/null || true" EXIT
+          # Memory by process group (server, Chromium, Playwright runner and worker), and the peaks at the end.
+          bash scripts/ci-mem.sh & SAMPLER=$!
+          trap "kill $SAMPLER $TAILER 2>/dev/null || true; wait $SAMPLER 2>/dev/null || true" EXIT
           # Capped so the runner cannot exhaust a 7.9GB box. Measured: Chromium
           # alone peaks around 2.3GB, and the suite drove the machine to 73MB
           # free with a load average of 46.9 before it was reclaimed. A heap
@@ -652,7 +653,9 @@ jobs:
         run: npm run db:generate
 
       - name: Build
-        run: npm run build
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run build
 
       # `npm run build` compiles server.ts with plain tsc, which resolves the
       # @/ path alias for typechecking and then emits it verbatim into the
