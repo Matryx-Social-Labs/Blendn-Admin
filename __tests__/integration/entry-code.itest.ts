@@ -218,7 +218,8 @@ describe("a door code at the check-in door", () => {
     expect(res.status).toBe(429)
     const json = await res.json()
     expect(json.errorCode).toBe("DOOR_CODE_LOCKED")
-    expect(json.error).toMatch(/^Too many tries\. Try again at \d{1,2}:\d{2} (AM|PM), or step outside and use GPS\.$/)
+    // mobileTime's clock: "1 AM" on a whole hour, "1:05 AM" otherwise (the lock ends on the hour in 1 run of 60).
+    expect(json.error).toMatch(/^Too many tries\. Try again at \d{1,2}(:\d{2})? (AM|PM), or step outside and use GPS\.$/)
     expect((await refusals(e.id, p.id, 6)).map((r) => r.reason).at(-1)).toBe("door_code_locked")
     // GPS still works.
     expect((await checkIn(p.token, e.id, fix(INSIDE, 10))).status).toBe(200)
