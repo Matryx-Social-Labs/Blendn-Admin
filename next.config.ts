@@ -29,8 +29,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
 
   // Set on the CI e2e job's Build only: its type check repeated lint-and-types' and the build job's (67 s, 3.6 GB).
-  // Types do not change what is emitted, so the e2e server is the same production build (SCRUM-1594, e2e-typecheck-env.test.ts).
-  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_NEXT_TYPECHECK === "1" },
+  // Types do not change what is emitted, so the e2e server is the same production build. Outside GitHub Actions it is
+  // ignored, so a build anywhere else keeps the check (SCRUM-1594, e2e-typecheck-env.test.ts).
+  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_NEXT_TYPECHECK === "1" && process.env.GITHUB_ACTIONS === "true" },
 
   // Security headers
   async headers() {

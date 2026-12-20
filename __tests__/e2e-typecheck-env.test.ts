@@ -40,13 +40,32 @@ describe(VAR, () => {
     expect(job(yml, "build")).not.toContain(VAR)
   })
 
-  it("is read only as an exact \"1\", so anything else keeps the check", () => {
-    const config = readFileSync(join(ROOT, "next.config.ts"), "utf8")
-    expect(config).toMatch(new RegExp(`ignoreBuildErrors: process\\.env\\.${VAR} === "1"`))
+  /** next.config.ts as `next build` would load it, under these variables (Sentry's wrapper passed through). */
+  function configUnder(env: Record<string, string | undefined>): { typescript?: { ignoreBuildErrors?: boolean } } {
+    const saved = { ...process.env }
+    for (const k of [VAR, "GITHUB_ACTIONS", "RAILWAY_ENVIRONMENT"]) delete process.env[k]
+    Object.assign(process.env, env)
+    try {
+      let config: { typescript?: { ignoreBuildErrors?: boolean } } = {}
+      jest.isolateModules(() => {
+        jest.doMock("@sentry/nextjs/config", () => ({ withSentryConfig: (c: unknown) => c }))
+        config = jest.requireActual<{ default: typeof config }>("../next.config").default
+      })
+      return config
+    } finally {
+      process.env = saved
+    }
+  }
+
+  it("skips the check only for an exact \"1\" on GitHub Actions", () => {
+    expect(configUnder({ [VAR]: "1", GITHUB_ACTIONS: "true" }).typescript?.ignoreBuildErrors).toBe(true)
+    expect(configUnder({ [VAR]: "1" }).typescript?.ignoreBuildErrors).toBe(false)
+    expect(configUnder({ [VAR]: "true", GITHUB_ACTIONS: "true" }).typescript?.ignoreBuildErrors).toBe(false)
+    expect(configUnder({ GITHUB_ACTIONS: "true" }).typescript?.ignoreBuildErrors).toBe(false)
   })
 
-  it("refuses to build on Railway with it set", () => {
-    const config = readFileSync(join(ROOT, "next.config.ts"), "utf8")
-    expect(config).toMatch(new RegExp(`if \\(process\\.env\\.${VAR} && process\\.env\\.RAILWAY_ENVIRONMENT\\) \\{\\n\\s+throw new Error`))
+  it("refuses to build on Railway with it set, and builds there without it", () => {
+    expect(() => configUnder({ [VAR]: "1", RAILWAY_ENVIRONMENT: "staging" })).toThrow(/for the CI e2e job only/)
+    expect(configUnder({ RAILWAY_ENVIRONMENT: "staging" }).typescript?.ignoreBuildErrors).toBe(false)
   })
 })
