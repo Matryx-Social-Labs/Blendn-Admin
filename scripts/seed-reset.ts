@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client"
+import { qaAccountWhere, realPersonWhere } from "./test-accounts"
 
 type ResetDb = Pick<
   PrismaClient,
@@ -14,14 +15,46 @@ type ResetDb = Pick<
   | "chat_messages"
 >
 
-/** `seed-blr-scenarios --apply`: clear one scenario event's social rows before it is seeded again. */
-export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserIds: string[], organiserId: string) {
-  await db.event_rsvps.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
-  await db.event_favorites.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
-  await db.event_ratings.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
-  await db.event_match_preferences.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
-  await db.presence_sessions.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
-  await db.event_check_ins.deleteMany({ where: { event_id: eventId, user_id: { in: seedUserIds } } })
+/** What a reset left of people outside the QA set (`realPersonWhere`): counts only, never who. */
+export type SeedReset = {
+  /** The night's room when a real person is a member of it or wrote in it: kept, and the seed fills it again. */
+  roomId: string | null
+  left: { rsvps: number; going: number; checkIns: number; members: number; messages: number }
+}
+
+/**
+ * `seed-blr-scenarios --apply`: clear one scenario event's social rows before it is seeded again, the seed's own
+ * accounts' (`seedUserIds`) and in the room the QA set's, and nobody else's (SCRUM-1599). A room with only the QA
+ * set in it is deleted whole, as before; one a real person is in is kept, without the QA set's members and messages.
+ */
+export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserIds: string[], organiserId: string): Promise<SeedReset> {
+  const seed = { event_id: eventId, user_id: { in: seedUserIds } }
+  await db.event_rsvps.deleteMany({ where: seed })
+  await db.event_favorites.deleteMany({ where: seed })
+  await db.event_ratings.deleteMany({ where: seed })
+  await db.event_match_preferences.deleteMany({ where: seed })
+  await db.presence_sessions.deleteMany({ where: seed })
+  await db.event_check_ins.deleteMany({ where: seed })
   await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: organiserId } })
-  await db.chat_groups.deleteMany({ where: { event_id: eventId } })
+
+  const user = realPersonWhere
+  const kept = await db.chat_groups.findFirst({
+    where: { event_id: eventId, OR: [{ members: { some: { user } } }, { messages: { some: { user } } }] },
+    select: { id: true },
+  })
+  if (kept) {
+    await db.chat_messages.deleteMany({ where: { chat_group_id: kept.id, user: qaAccountWhere } })
+    await db.chat_group_members.deleteMany({ where: { chat_group_id: kept.id, user: qaAccountWhere } })
+  } else {
+    await db.chat_groups.deleteMany({ where: { event_id: eventId } })
+  }
+
+  const [rsvps, going, checkIns, members, messages] = await Promise.all([
+    db.event_rsvps.count({ where: { event_id: eventId, user } }),
+    db.event_rsvps.count({ where: { event_id: eventId, user, status: "going" } }),
+    db.event_check_ins.count({ where: { event_id: eventId, user } }),
+    kept ? db.chat_group_members.count({ where: { chat_group_id: kept.id, user } }) : 0,
+    kept ? db.chat_messages.count({ where: { chat_group_id: kept.id, user } }) : 0,
+  ])
+  return { roomId: kept?.id ?? null, left: { rsvps, going, checkIns, members, messages } }
 }

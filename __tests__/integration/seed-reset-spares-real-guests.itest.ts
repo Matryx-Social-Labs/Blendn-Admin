@@ -52,9 +52,12 @@ const rowsOf = (eventId: string, roomId: string, userId: string) =>
 it("leaves a real person's RSVP, check-in, room membership and message exactly as they were, and counts them", async () => {
   const n = await night()
   const crowd = await crowdAccount("reset_crowd")
+  // Another QA account, not among the seed's: its RSVP and check-in are not the seed's to reset, nor real to count.
+  const otherQa = await crowdAccount("reset_other_qa")
   const guest = await makeUser("reset_guest")
   users.push(guest)
   await attend(n, crowd, "Seed Otter")
+  await attend(n, otherQa, "Other Otter")
   await attend(n, guest, "Real Heron")
   const before = await rowsOf(n.id, n.roomId, guest)
 
@@ -62,6 +65,7 @@ it("leaves a real person's RSVP, check-in, room membership and message exactly a
 
   expect(await rowsOf(n.id, n.roomId, guest)).toEqual(before)
   expect((await rowsOf(n.id, n.roomId, crowd)).flat()).toEqual([])
+  expect((await rowsOf(n.id, n.roomId, otherQa)).map((rows) => rows.length)).toEqual([1, 1, 0, 0])
   expect(result).toEqual({ roomId: n.roomId, left: { rsvps: 1, going: 1, checkIns: 1, members: 1, messages: 1 } })
 })
 
