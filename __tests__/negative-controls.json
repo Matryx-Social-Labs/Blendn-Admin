@@ -3556,8 +3556,8 @@
     },
     "e2e-typecheck-env.test.ts": {
       "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job, and read only as an exact \"1\", so no other build skips Next's type check",
-      "mutation": "(M1) the same env added to the build job's Build step; (M2) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M3) a comment naming the variable appended to scripts/seed-qa.ts (staged)",
-      "observed": "fails: M1 1 of 3 failing (set twice in ci.yml), M2 1 of 3 failing (not an exact \"1\"), M3 1 of 3 failing (a fourth file names it); reverted, 3 of 3 passing",
+      "mutation": "(M1) the same env added to the build job's Build step; (M2) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M3) a comment naming the variable appended to scripts/seed-qa.ts (staged); (M4) next.config.ts's refusal on Railway turned into a console.warn",
+      "observed": "fails: M1 1 of 4 failing (set twice in ci.yml), M2 1 of 4 failing (not an exact \"1\"), M3 1 of 4 failing (a fourth file names it), M4 1 of 4 failing (no throw); reverted, 4 of 4 passing. Loading next.config.ts with RAILWAY_ENVIRONMENT=staging and the variable set throws; without them ignoreBuildErrors is false",
       "date": "2026-12-20"
     }
   },

@@ -44,4 +44,9 @@ describe(VAR, () => {
     const config = readFileSync(join(ROOT, "next.config.ts"), "utf8")
     expect(config).toMatch(new RegExp(`ignoreBuildErrors: process\\.env\\.${VAR} === "1"`))
   })
+
+  it("refuses to build on Railway with it set", () => {
+    const config = readFileSync(join(ROOT, "next.config.ts"), "utf8")
+    expect(config).toMatch(new RegExp(`if \\(process\\.env\\.${VAR} && process\\.env\\.RAILWAY_ENVIRONMENT\\) \\{\\n\\s+throw new Error`))
+  })
 })
