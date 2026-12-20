@@ -1,8 +1,7 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1320 driven: a venue is chargeable three months (90 days) after its
@@ -16,7 +15,6 @@ import { randomUUID } from "node:crypto"
  * dev server.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const DAY = 24 * 60 * 60 * 1000
 const tag = `e2e-venue-90-${randomUUID().slice(0, 8)}`
 const PLAN_DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })

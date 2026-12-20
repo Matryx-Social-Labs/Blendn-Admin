@@ -1,8 +1,7 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1546 (D-066) driven: the mood at a small night.
@@ -20,7 +19,6 @@ import { randomUUID } from "node:crypto"
  * Run in CI because the host was over the load limit for a local dev server.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-00p1-${randomUUID().slice(0, 8)}`
 const WIDTHS = [1280, 390] as const
 const HOUR = 60 * 60 * 1000

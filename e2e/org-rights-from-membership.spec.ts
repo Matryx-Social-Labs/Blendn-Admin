@@ -1,9 +1,8 @@
 import { test, expect, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * Rights come from the organisation, not the person's User.role (SCRUM-1246).
@@ -27,7 +26,6 @@ import { statePathFor } from "./global-setup"
  * The account and its memberships are created here and removed by id; the seed is untouched.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const EMAIL = `e2e.venue.member.${Date.now()}@blendn.app`
 const COUNT_ONLY = "A venue sees how many came, never who"
 let userId: string | null = null
