@@ -3549,10 +3549,10 @@
       "date": "2026-11-29"
     },
     "seed-qa-exits.test.ts": {
-      "guards": "SCRUM-1587: scripts/seed-qa.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so seed:qa exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
-      "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
-      "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
-      "date": "2026-12-20"
+      "guards": "SCRUM-1587, SCRUM-1598: scripts/seed-qa.ts's and scripts/seed-blr-scenarios.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so each seed exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
+      "mutation": "seed-blr-scenarios.ts's final .finally as it was before the fix, `.finally(() => db.$disconnect())`, with no closeDb import (seed-qa.ts's row: the same, 2026-12-20)",
+      "observed": "fails: the seed-blr-scenarios.ts row, 1 of 2 failing, seed-qa.ts passing; fixed, 2 of 2 passing. Read with the test's three assertions run in node, not jest: this Mac's load was above 100, so jest ran in CI only",
+      "date": "2026-12-21"
     }
   },
   "grandfathered": [
