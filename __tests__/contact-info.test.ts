@@ -180,7 +180,10 @@ describe("the verdict, per surface", () => {
   it("tells the sender what will happen, not what is forbidden", () => {
     const warning = contactInfoWarning(findContactInfo("9876543210"))
     expect(warning).toContain("removed before anyone sees it")
-    expect(warning).toContain("anonymous")
+    // The app's own sentence (client lib/contactWarning.ts): nicknames, never "anonymous" (SCRUM-1577).
+    expect(warning).toBe(
+      "This looks like a phone number. Everyone here goes by a nickname — a message with contact details is removed before anyone sees it."
+    )
     expect(warning).not.toContain("Send anyway")
   })
 
