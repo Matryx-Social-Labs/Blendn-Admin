@@ -25,13 +25,17 @@ const E2E = join(__dirname, "..", "e2e")
 
 it("no file under e2e/ builds a PrismaClient at module scope", () => {
   const files = readdirSync(E2E, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"))
-  const atTop = files.filter((f) => /^(export )?(const|let|var) \w+ = new PrismaClient\(/m.test(readFileSync(join(E2E, f), "utf8")))
+  // A `new PrismaClient` on an unindented line, or on the line after an unindented declaration.
+  const moduleScope = /^(?!\s).*\bnew\s+PrismaClient\b|^(?:export\s+)?(?:const|let|var)\s[^\n]*=\s*\n\s*new\s+PrismaClient\b/m
+  const atTop = files.filter((f) => moduleScope.test(readFileSync(join(E2E, f), "utf8")))
   expect(atTop).toEqual([])
 })
 
-it("builds no client on import, one on first use, and $disconnect builds none", async () => {
+it("builds no client on import, on await or inspection, one on first use, and $disconnect builds none", async () => {
   const { db } = await import("../e2e/fixtures/db")
   expect(built).not.toHaveBeenCalled()
+  expect(await Promise.resolve(db)).toBe(db)
+  expect(String(Object.prototype.toString.call(db))).toBe("[object Object]")
   await db.$disconnect()
   expect(built).not.toHaveBeenCalled()
   expect(await db.user.count()).toBe(7)

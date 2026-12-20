@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
 let client: PrismaClient | undefined
+const ACQUIRE_TIMEOUT_MS = 20_000
 
 /**
  * The specs' one database client, built on first use (SCRUM-1594).
@@ -17,8 +18,13 @@ let client: PrismaClient | undefined
  */
 export const db = new Proxy({} as PrismaClient, {
   get(_target, prop) {
+    // Not a thenable, and inspecting it builds nothing.
+    if (typeof prop === "symbol" || prop === "then") return undefined
     if (prop === "$disconnect") return async () => {}
-    client ??= new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
+    // A spec left holding the one connection makes the next one fail here, naming the wait, not hang.
+    client ??= new PrismaClient({
+      adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: ACQUIRE_TIMEOUT_MS }),
+    })
     const value = Reflect.get(client, prop, client)
     return typeof value === "function" ? value.bind(client) : value
   },
