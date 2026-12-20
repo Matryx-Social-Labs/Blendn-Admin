@@ -2,6 +2,13 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 
 /**
+ * The product-event buffer's flush (lib/product-events.ts): a timer's write, 10 s after the last, that no request
+ * waits for. Counted, it landed inside a measured request now and then as one more statement and one more wave, more
+ * often on a loaded runner (roster-scope "few waves", 5 for 4, with four jest workers).
+ */
+const TELEMETRY_FLUSH = /^INSERT INTO "public"\."product_events"/
+
+/**
  * Counts the SQL statements a request really issues, not the Prisma
  * operations (`query-budget.itest.ts` counts those): Prisma 7 runs every
  * `include` level as its own statement, even under a parent that is null, so
@@ -17,8 +24,8 @@ export function sqlCounter() {
     log: [{ emit: "event", level: "query" }],
   })
   client.$on("query", (e) => {
-    // Transaction control is not a round trip worth counting against the route.
-    if (/^(BEGIN|COMMIT|ROLLBACK)/i.test(e.query)) return
+    // Transaction control is not a round trip worth counting against the route, nor the telemetry flush.
+    if (/^(BEGIN|COMMIT|ROLLBACK)/i.test(e.query) || TELEMETRY_FLUSH.test(e.query)) return
     statements.push(e.query)
     const end = e.timestamp.getTime()
     spans.push({ start: end - Number(e.duration), end })
@@ -70,7 +77,8 @@ export function waveCounter(lagMs = 40) {
   const spans: { start: number; end: number }[] = []
   globalThis.prisma = base.$extends({
     query: {
-      async $allOperations({ args, query }: { args: unknown; query: (a: unknown) => Promise<unknown> }) {
+      async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: unknown; query: (a: unknown) => Promise<unknown> }) {
+        if (model === "product_events" && operation === "createMany") return query(args)
         const span = { start: performance.now(), end: 0 }
         spans.push(span)
         await new Promise((r) => setTimeout(r, lagMs))
