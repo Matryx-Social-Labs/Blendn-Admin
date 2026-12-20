@@ -40,7 +40,7 @@ export interface VenueReadiness {
 
 export function readinessFrom(dataSince: Date | null, now: Date = new Date()): VenueReadiness {
   if (!dataSince) return { dataSince: null, chargeableFrom: null, dataDays: 0, chargeable: false }
-  const chargeableFrom = new Date(dataSince.getTime() + (VENUE_DATA_DAYS - 7) * DAY_MS)
+  const chargeableFrom = new Date(dataSince.getTime() + VENUE_DATA_DAYS * DAY_MS)
   const dataDays = Math.min(VENUE_DATA_DAYS, Math.max(0, Math.floor((now.getTime() - dataSince.getTime()) / DAY_MS)))
   return { dataSince, chargeableFrom, dataDays, chargeable: now >= chargeableFrom }
 }

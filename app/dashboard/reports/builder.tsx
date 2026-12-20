@@ -83,6 +83,8 @@ export function ReportBuilder({
                 onClick={() => void download(report)}
                 aria-busy={downloading === report.key}
                 aria-disabled={downloading !== null}
+                // Every row's button says "CSV"; the name says which.
+                aria-label={`Download ${report.label} CSV`}
                 className="pointer-coarse:h-11"
               >
                 <IconDownload aria-hidden className="size-4" />

@@ -340,7 +340,7 @@ export async function inviteMember(
   const pending = await db.organisation_invites.count({
     where: { org_id: orgId, accepted_at: null, revoked_at: null, expires_at: { gt: new Date() } },
   })
-  if (pending > MAX_PENDING_INVITES) {
+  if (pending >= MAX_PENDING_INVITES) {
     return {
       ok: false,
       message: `${MAX_PENDING_INVITES} invites are still waiting for an answer. Revoke old ones before sending more.`,

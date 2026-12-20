@@ -153,6 +153,8 @@ export default async function PlanPage({
           <p className="text-[0.8125rem] text-muted-foreground">
             {view.date ? `On, ${dated(view.date)}.` : "On."}
           </p>
+        ) : !soldHere ? (
+          launching()
         ) : (
           <AnalyticsBuy enabled={canBuy} pending={pending} />
         )}

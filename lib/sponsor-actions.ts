@@ -673,7 +673,7 @@ export async function decidePlacement(placementId: string, accept: boolean) {
   const actor = await actorFor(session.user)
   if (actor.orgIds.length === 0) throw new Refusal("Forbidden")
   // The brand's owners and admins decide; its staff do not (SCRUM-1428).
-  if (actor.orgIds.length === 0) throw new Refusal(STAFF_MAY_NOT_WRITE)
+  if (actor.editOrgIds.length === 0) throw new Refusal(STAFF_MAY_NOT_WRITE)
 
   /*
    * Scoped in the WHERE, not checked after the read.

@@ -226,7 +226,7 @@ export async function venueInsights(venueId: string, now: Date = new Date()): Pr
       ? "listed"
       : "market"
   // Spelled out, so a plan added later stays closed until it is named here.
-  const pro = plan === "pro"
+  const pro = plan === "pro" || plan === "market"
   const to = venueDayBounds(v.timezone, v.day_reset_hour, now).start
   const key = `${venueId}:${plan}:${to.toISOString()}:${v.claimed_at.toISOString()}`
   const hit = cache.get(key)

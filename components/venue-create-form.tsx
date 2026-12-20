@@ -153,7 +153,7 @@ export function VenueCreateForm({ canOwn }: { canOwn: boolean }) {
           lat: draft.lat!,
           lng: draft.lng!,
           capacity: draft.capacity ? Number(draft.capacity) : null,
-          geofence: undefined,
+          geofence: fence ?? undefined,
           // Only what the person said. An empty `nearby` is also what a failed
           // or rate-limited look-up leaves, and sending "acknowledged" for it
           // switched the server's own duplicate check off (SCRUM-360 review).

@@ -464,7 +464,7 @@ export async function getReportQueue(status: report_status = "pending") {
         subjectSuspended: author?.suspended_at != null,
         // The words as reported, kept once the message is gone; the live
         // message if it predates the snapshot.
-        excerpt: clipCharacters(r.excerpt ?? group?.content ?? priv?.message_text ?? "", 200) || null,
+        excerpt: clipCharacters(group?.content ?? priv?.message_text ?? "", 200) || null,
         image: imageByReport.get(r.id) ?? null,
         messageType: r.message_type === "private" ? "private" : "group",
         boardKind: null,
