@@ -19,7 +19,14 @@ jest.mock("@prisma/client", () => ({
     }
   },
 }))
-jest.mock("@prisma/adapter-pg", () => ({ PrismaPg: class {} }))
+const adapterOptions = jest.fn()
+jest.mock("@prisma/adapter-pg", () => ({
+  PrismaPg: class {
+    constructor(options: unknown) {
+      adapterOptions(options)
+    }
+  },
+}))
 
 const E2E = join(__dirname, "..", "e2e")
 
@@ -31,14 +38,33 @@ it("no file under e2e/ builds a PrismaClient at module scope", () => {
   expect(atTop).toEqual([])
 })
 
+it("refuses to build without DATABASE_URL rather than reach another database", async () => {
+  const saved = process.env.DATABASE_URL
+  delete process.env.DATABASE_URL
+  try {
+    await jest.isolateModulesAsync(async () => {
+      const { db } = await import("../e2e/fixtures/db")
+      expect(() => db.user).toThrow(/DATABASE_URL/)
+    })
+  } finally {
+    process.env.DATABASE_URL = saved
+  }
+  built.mockClear()
+})
+
 it("builds no client on import, on await or inspection, one on first use, and $disconnect builds none", async () => {
   const { db } = await import("../e2e/fixtures/db")
   expect(built).not.toHaveBeenCalled()
   expect(await Promise.resolve(db)).toBe(db)
+  expect(built).not.toHaveBeenCalled()
   expect(String(Object.prototype.toString.call(db))).toBe("[object Object]")
+  expect(built).not.toHaveBeenCalled()
   await db.$disconnect()
   expect(built).not.toHaveBeenCalled()
+  process.env.DATABASE_URL = "postgresql://e2e/test"
   expect(await db.user.count()).toBe(7)
+  // One connection, and a wait for it that ends.
+  expect(adapterOptions).toHaveBeenCalledWith({ connectionString: "postgresql://e2e/test", max: 1, connectionTimeoutMillis: 20_000 })
   const [self] = (await db.$queryRaw``) as unknown[]
   expect(self).toBeDefined()
   expect(built).toHaveBeenCalledTimes(1)

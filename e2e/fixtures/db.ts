@@ -22,6 +22,8 @@ export const db = new Proxy({} as PrismaClient, {
     if (typeof prop === "symbol" || prop === "then") return undefined
     if (prop === "$disconnect") return async () => {}
     // A spec left holding the one connection makes the next one fail here, naming the wait, not hang.
+    // Unset, pg would fall back to PG* variables or localhost: another database, not an error.
+    if (!client && !process.env.DATABASE_URL) throw new Error("e2e/fixtures/db: DATABASE_URL is not set")
     client ??= new PrismaClient({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: ACQUIRE_TIMEOUT_MS }),
     })
