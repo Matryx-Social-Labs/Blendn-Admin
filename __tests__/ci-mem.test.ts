@@ -29,11 +29,13 @@ describe("ci-mem.awk", () => {
       "1228800 node /home/runner/work/x/node_modules/.bin/playwright test",
       "307200 /opt/node/bin/node /home/runner/work/x/node_modules/playwright/lib/worker/workerProcessEntry.js",
       "409600 node /home/runner/work/x/node_modules/next/dist/compiled/jest-worker/processChild.js",
+      "3145728 next-build (v16.4.2)",
       "512000 node /home/runner/work/x/node_modules/jest-worker/build/workers/processChild.js",
       "256000 node /home/runner/work/x/node_modules/.bin/jest --ci",
       "2097152 node /home/runner/work/x/node_modules/.bin/tsc --noEmit -p tsconfig.json",
       "102400 postgres: postgres blendn_test 172.18.0.1(5432) idle",
       "8192 /usr/sbin/sshd -D",
+      "204800 /usr/bin/dockerd -H fd://",
     ].join("\n")
 
     expect(group(ps)).toEqual({
@@ -41,15 +43,16 @@ describe("ci-mem.awk", () => {
       chromium: { mb: 1536, n: 2 },
       "pw-runner": { mb: 1200, n: 1 },
       "pw-worker": { mb: 300, n: 1 },
-      "next-build": { mb: 400, n: 1 },
+      "next-build": { mb: 3472, n: 2 },
       "jest-worker": { mb: 500, n: 1 },
       jest: { mb: 250, n: 1 },
       tsc: { mb: 2048, n: 1 },
       postgres: { mb: 100, n: 1 },
+      "other:dockerd": { mb: 200, n: 1 },
     })
   })
 
-  it("prints nothing for a runner running none of them", () => {
+  it("prints nothing for a runner running none of them, beyond small processes", () => {
     expect(group("8192 /usr/sbin/sshd -D\n4096 bash")).toEqual({})
   })
 })
