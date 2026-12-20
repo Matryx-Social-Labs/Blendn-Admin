@@ -66,6 +66,22 @@ function levelsOf(spans: { start: number; end: number }[]): number {
 }
 
 /**
+ * The longest chain of operations each started after the one before it ended: how many times the request waited on
+ * the database in series. Counted as levels (`levelsOf`), a read that waited on a quick one could start before a slower
+ * sibling of that quick one had ended and be merged into its wave: roster-scope read 4 where its chain is 5, by 3 ms,
+ * and 5 on a loaded runner (SCRUM-1588).
+ */
+function chainOf(spans: { start: number; end: number }[]): number {
+  const sorted = [...spans].sort((a, b) => a.start - b.start)
+  const depth = new Map<(typeof spans)[number], number>()
+  for (const span of sorted) {
+    const before = sorted.filter((p) => p.end <= span.start).map((p) => depth.get(p) ?? 0)
+    depth.set(span, 1 + Math.max(0, ...before))
+  }
+  return Math.max(0, ...depth.values())
+}
+
+/**
  * Waves of database work, deterministically: every Prisma operation is held for
  * `lagMs` before it runs, so operations started together overlap (one wave) and
  * operations that wait on one another are at least `lagMs` apart (a wave each).
@@ -95,7 +111,7 @@ export function waveCounter(lagMs = 40) {
       spans.length = 0
       const result = await fn()
       expect(spans.length).toBeGreaterThan(0)
-      return { result, waves: levelsOf(spans) }
+      return { result, waves: chainOf(spans) }
     },
     async stop() {
       globalThis.prisma = previous
