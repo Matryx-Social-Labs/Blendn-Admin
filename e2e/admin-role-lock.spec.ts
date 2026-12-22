@@ -43,8 +43,9 @@ async function attendee(email: string) {
 async function secondAdmin() {
   const email = `${tag}.b@blendn.app`
   const password = randomUUID()
+  // A name without the tag: "rolelock" in the account button would answer to the sheet's "Role" label too.
   const { id } = await db.user.create({
-    data: { email, name: `${tag} admin B`, role: "app_admin", password: await bcrypt.hash(password, 4), emailVerified: new Date() },
+    data: { email, name: "Second Admin", role: "app_admin", password: await bcrypt.hash(password, 4), emailVerified: new Date() },
   })
   // Also here, for a timeout that cuts the test's own `finally` short.
   ids.push(id)
