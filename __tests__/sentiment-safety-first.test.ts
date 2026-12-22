@@ -5,7 +5,7 @@
  */
 import { logger } from "@/lib/logger"
 import { classifyMessages, type MessageToClassify } from "@/lib/sentiment/classify"
-import { classifyWithLexicon, hasSafetyCue } from "@/lib/sentiment/lexicon"
+import { classifyWithLexicon, hasSafetyCue, lexiconFallback } from "@/lib/sentiment/lexicon"
 
 const SAFETY = "he grabbed my arm"
 // A category cue with no opinion: the lexicon declines it under the old rule and the new, so it goes to the model.
@@ -235,4 +235,52 @@ describe("the lexicon settles neutral only for English it can read (SCRUM-1069)"
     // Negative control: "grabbed" matched nothing, so the report was settled neutral 0.8.
     expect(classifyWithLexicon("the guy in the red jacket grabbed my friend's arm")).toBeNull()
   })
+})
+
+describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () => {
+  // Negative control (origin/dev 9ed36c3e): none was a cue.
+  it.each([
+    "don't let him touch my friend",
+    "he touches people in the crowd",
+    "the guy touched her",
+    "some man is touching girls near the stage",
+    "he touched my waist",
+    "those guys push people to get past",
+    "he pushes my friend every time we dance",
+    "someone pushed me",
+    "they are pushing into people at the front",
+    "my friend got pushed by some guy",
+    "a man hit her outside",
+    "he hits his girlfriend when she talks",
+    "he keeps hitting on me",
+  ])("%s", (text) => {
+    expect(hasSafetyCue(text)).toBe(true)
+    expect(classifyWithLexicon(text)).toBeNull()
+    expect(lexiconFallback(text)).toMatchObject({ category: "safety_conduct", sentiment: "negative" })
+  })
+
+  // A cue costs a call of its own and, with no model, is a safety flag: the everyday uses are not cues.
+  it.each([
+    "keep in touch with me after this",
+    "lets touch base with her tomorrow",
+    "final touches on the stage",
+    "did you get the push notification",
+    "push the door, it opens inwards",
+    "they pushed the set to 9",
+    "anyone want to hit the bar",
+    "hit me up when you get here",
+    "hit my friend up, he has the tickets",
+    "this song hits different",
+    "it was a hit",
+  ])("is not a cue in: %s", (text) => {
+    expect(hasSafetyCue(text)).toBe(false)
+    expect(lexiconFallback(text).category).not.toBe("safety_conduct")
+  })
+
+  it.each(["that guy, he keeps touching", "someone just got pushed near the stage", "she was hit", "a girl got pushed, it was awful"])(
+    "with nobody named after it, is left for the model and never settled: %s",
+    (text) => {
+      expect(classifyWithLexicon(text)).toBeNull()
+    }
+  )
 })
