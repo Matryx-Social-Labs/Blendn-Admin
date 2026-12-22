@@ -5,6 +5,7 @@ import { roomScope } from "./room-kind"
 import { roomForMember } from "./room-membership"
 import { roomMemberFromRef } from "./room-handle"
 import { recentLines } from "./report-evidence"
+import { fileUserReport } from "./user-report"
 
 /**
  * Report a person in a crew's or a Blend's room by the handle the room showed
@@ -45,14 +46,12 @@ export async function reportRoomMember(
   if (!inRoom) return "not_found"
 
   const where = room.group.kind === "crew" ? "In a crew’s room." : "In a Mix’s room."
-  await db.user_reports.create({
-    data: {
-      reporter_id: reporterId,
-      reported_id: reportedId,
-      reason: input.reason,
-      description: [where, input.description].filter(Boolean).join(" "),
-      excerpt: await recentLines(reporterId, reportedId, { chatGroupId }),
-    },
+  await fileUserReport({
+    reporter_id: reporterId,
+    reported_id: reportedId,
+    reason: input.reason,
+    description: [where, input.description].filter(Boolean).join(" "),
+    excerpt: await recentLines(reporterId, reportedId, { chatGroupId }),
   })
   return "reported"
 }
