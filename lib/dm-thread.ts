@@ -114,12 +114,22 @@ export async function markInboxDelivered(viewerId: string): Promise<void> {
     take: 500,
   })
   if (rows.length === 0) return
-  await db.private_messages.updateMany({
-    where: { id: { in: rows.map((r) => r.id) }, delivered_at: null },
-    data: { delivered_at: new Date() },
-  })
+  /*
+   * It never waits for a row (SCRUM-1670). A thread being opened, "mark all
+   * read" and a test's clean-up take the same rows in an order of their own, so
+   * a mark that waited while it held others could deadlock with them, and
+   * Postgres may end theirs. A row skipped here is delivered by the write
+   * that holds it, or by the next load. Only the rows marked are told.
+   */
+  const marked = await db.$queryRaw<{ id: string; conversation_id: string }[]>`
+    UPDATE private_messages SET delivered_at = now()
+     WHERE id = ANY(ARRAY(
+       SELECT id FROM private_messages
+        WHERE id = ANY(${rows.map((r) => r.id)}::uuid[]) AND delivered_at IS NULL
+          FOR NO KEY UPDATE SKIP LOCKED))
+    RETURNING id, conversation_id`
   const byConversation = new Map<string, string[]>()
-  for (const r of rows) byConversation.set(r.conversation_id, [...(byConversation.get(r.conversation_id) ?? []), r.id])
+  for (const r of marked) byConversation.set(r.conversation_id, [...(byConversation.get(r.conversation_id) ?? []), r.id])
   for (const [conversationId, ids] of byConversation) emitDelivered(conversationId, ids)
 }
 
