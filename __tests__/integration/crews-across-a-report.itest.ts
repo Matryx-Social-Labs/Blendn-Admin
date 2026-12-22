@@ -276,15 +276,17 @@ describe("a crew and one person", () => {
     expect([await hers(), await theirs()]).toEqual(before)
   })
 
-  it.each(EITHER_WAY)("her wave from before %s is marked as answered by the crew's back, which makes no Mix", async (_, file) => {
-    const w = await room("rx-pca")
-    await api.waveCrew(w.meera, w.eventId, w.nebula.crewId)
-    await file(w.meera, w.nebula.people[1])
-    expect(await answeredIn(w.nebula.people[0], w.nebula)).toEqual([false])
-
-    expect(await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)).toEqual(STOOD)
-    expect(await answeredIn(w.nebula.people[0], w.nebula)).toEqual([true])
-    expect(await mixesOf(w.nebula)).toBe(0)
+  it.each(EITHER_WAY)("her wave from before %s reads, once the crew waved back, as that of somebody no longer open to crews", async (_, file) => {
+    const answeredAfter = async (w: Room, before: () => Promise<unknown>) => {
+      await api.waveCrew(w.meera, w.eventId, w.nebula.crewId)
+      await before()
+      expect(await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)).toEqual(STOOD)
+      expect(await mixesOf(w.nebula)).toBe(0)
+      return answeredIn(w.nebula.people[0], w.nebula)
+    }
+    const [w, plain] = [await room("rx-pca"), await room("rx-pcb")]
+    expect(await answeredAfter(plain, () => api.prefs(plain.meera, plain.eventId, { openToCrews: false }))).toEqual([false])
+    expect(await answeredAfter(w, () => file(w.meera, w.nebula.people[1]))).toEqual([false])
   })
 
   it("a wave she was shown before somebody in the crew reported her stays, and hers back makes no Mix", async () => {
