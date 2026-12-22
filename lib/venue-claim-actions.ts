@@ -14,7 +14,7 @@ import { auditInTx, auditLog } from "@/lib/audit-log"
 import { validateGstin, gstinMessage } from "@/lib/gstin"
 import { venueTypeLabel } from "@/lib/venue-types"
 import { reviewableUrl } from "@/lib/tigris"
-import { claimants, notifyClaimant } from "@/lib/claim-decision-notify"
+import { claimantAddresses, notifyClaimant } from "@/lib/claim-decision-notify"
 import { appUrl } from "@/lib/email"
 import { homeOrgForWrite } from "@/lib/event-ownership"
 import { emailDomain, isFreeProvider, normaliseDomain } from "@/lib/org-invites"
@@ -601,12 +601,7 @@ export async function decideVenueClaim(
   // And their mandate stops at Razorpay, now the transfer has committed.
   if (decision === "approve" && orgId) await cancelPreviousOwnersMandates(claim.venue.id, orgId, admin.id)
 
-  const notified = await tellVenueClaimants(
-    { ...claim, verified: Boolean(request?.email_verified_at) },
-    decision,
-    trimmed || null,
-    await withVerification(losers)
-  )
+  const notified = await tellVenueClaimants(claim, decision, trimmed || null, losers)
 
   auditLog({
     userId: admin.id,
@@ -659,30 +654,7 @@ function refuseUnsafeApproval(
   }
 }
 
-interface Claimant {
-  filed_by: string | null
-  contact_email: string | null
-  /** For a no-account claimant: whether their application's address is confirmed. */
-  verified?: boolean
-}
-
-/** Losers filed without an account, marked with whether their address is confirmed. */
-async function withVerification(
-  losers: { filed_by: string | null; contact_email: string | null; onboarding_id: string | null }[]
-): Promise<Claimant[]> {
-  const ids = losers.flatMap((l) => (l.onboarding_id ? [l.onboarding_id] : []))
-  const confirmed = ids.length
-    ? new Set(
-        (
-          await db.organiser_onboarding_requests.findMany({
-            where: { id: { in: ids }, email_verified_at: { not: null } },
-            select: { id: true },
-          })
-        ).map((r) => r.id)
-      )
-    : new Set<string>()
-  return losers.map((l) => ({ ...l, verified: l.onboarding_id ? confirmed.has(l.onboarding_id) : false }))
-}
+type Claimant = Parameters<typeof claimantAddresses>[0][number]
 
 /** The decided claimant hears the reason; on an approval so do the ones it displaced. */
 async function tellVenueClaimants(
@@ -691,18 +663,8 @@ async function tellVenueClaimants(
   reason: string | null,
   losers: Claimant[]
 ): Promise<boolean> {
-  const who = await claimants([claim, ...losers].flatMap((c) => (c.filed_by ? [c.filed_by] : [])))
-  /*
-   * An account holder is reached through their user. Somebody with no account
-   * only through the address they filed with, and only once they have proved
-   * it is theirs: an unconfirmed address is whatever a stranger typed, and a
-   * decision mail to it would be ours, sent to somebody else.
-   */
-  const addressOf = (c: Claimant) =>
-    (c.filed_by ? who.get(c.filed_by) : undefined) ??
-    (c.contact_email && c.verified ? { email: c.contact_email, name: null } : undefined)
+  const [filer, ...displaced] = await claimantAddresses([claim, ...losers])
   const what = `the venue ${claim.venue.name}`
-  const filer = addressOf(claim)
   const notified = filer
     ? await notifyClaimant({
         to: filer.email,
@@ -713,8 +675,7 @@ async function tellVenueClaimants(
         link: decision === "approve" ? `${appUrl()}/dashboard/venues` : null,
       })
     : false
-  for (const l of losers) {
-    const u = addressOf(l)
+  for (const u of displaced) {
     if (u && u.email !== filer?.email)
       await notifyClaimant({ to: u.email, name: u.name, what, outcome: "declined", reason: "Another claim on this venue was approved.", link: null })
   }

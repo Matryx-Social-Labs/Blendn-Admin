@@ -56,7 +56,7 @@ export function EventClaimsTable({ rows }: { rows: EventClaimRow[] }) {
             ? "Handed over"
             : notified
               ? "Claim declined — the reason has been emailed to the claimant."
-              : "Claim declined — email is not configured, so nothing was sent. Tell them yourself."
+              : "Claim declined — no email went out (email is off here, or their address is unconfirmed). Tell them yourself if you can."
         )
         router.refresh()
       } catch (error) {
