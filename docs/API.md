@@ -56,7 +56,7 @@ the route's catch-all called the caller's mistake an outage.
 | POST | `/auth/signin` | Login with email/password | 5/15min per IP; 10/15min per email, wrong passwords only, cleared by a password reset (SCRUM-944) |
 | POST | `/auth/google` | Google OAuth login | 10/15min |
 | POST | `/auth/apple` | Apple Sign In | 10/15min |
-| POST | `/auth/refresh` | Refresh access token | 20/15min |
+| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
 | POST | `/auth/signout` | Revoke refresh token (none given: every phone session) | - |
 
