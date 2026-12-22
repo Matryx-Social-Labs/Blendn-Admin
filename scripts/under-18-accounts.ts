@@ -135,7 +135,7 @@ async function knownMinors(db: PrismaClient, now: Date, where: Prisma.profilesWh
     select: { id: true, age: true, date_of_birth: true, under_18_since: true },
     orderBy: { id: "asc" },
   })
-  return rows.filter((row) => isKnownMinor(row)).map((row) => row.id)
+  return rows.filter((row) => isKnownMinor(row, now)).map((row) => row.id)
 }
 
 /** Stamp every live, unstamped account with a known age under 18, as the profile PUT does (`stampUnder18`). */

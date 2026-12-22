@@ -4444,10 +4444,14 @@ every 18+ event and the dating tag a year later, indefinitely, and the only way
 out was to lie about their age — the opposite of what the gate wants. A birth
 date does not go stale.
 
-Three rules follow from that:
+Four rules follow from that:
 
 - **The date wins over the number, in both directions.** A stale 17 does not
   keep an adult out, and a stale 30 does not let a 17-year-old in.
+- **A birthday counts from its first hour anywhere on earth** (the date in
+  UTC+14), so nobody is refused on their own 18th birthday for the time zone
+  they are in (SCRUM-1648). The age shown and an event's own minimum age move
+  with it, up to 14 hours before the date begins in UTC.
 - **Writing a date refreshes the number beside it**, so the fallback stays
   usable and the dashboard column stays true on the day it is set.
 - **Nothing returns it.** Not `GET /profiles/:userId` even to its owner, not
