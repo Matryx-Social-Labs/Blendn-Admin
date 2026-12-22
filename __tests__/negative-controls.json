@@ -3609,16 +3609,16 @@
       "date": "2026-12-20"
     },
     "chat-list-shape.itest.ts": {
-      "guards": "the chat list's query-wave budgets (SCRUM-1591): chain at most 5 with crews and 1 for a person in no room, each the chain the test's comment names; measured 5 (levels 3) and 1 on CI run 50669668285",
-      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`; for the no-room budget, run again with the with-crews budget loosened to 6 so its assertion is reached",
-      "observed": "fails, in two runs: with crews chain 6, `Expected: <= 5, Received: 6`; then, with that budget loosened, no room chain 2, `Expected: <= 1, Received: 2`; reverted, 3 of 3 passing",
-      "date": "2026-12-20"
+      "guards": "three things on the chat list (SCRUM-1597): the longest chain of reads in series is at most 4 with crews and 1 for a person in no room, the chain the test's comment names (measured 4 and 1); 4 is the floor on purpose, as message content is read only for rooms the doors have admitted; and a room the host banned the viewer from, or a dissolved crew's, is not listed and nothing said in it is in the answer",
+      "mutation": "four runs: one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`; the same with the with-crews budget loosened to 5 so the no-room assertion is reached; the filter at the end of `ownedRooms` (lib/chat-list.ts) letting every room in; \"banned\" added to the route's listed statuses",
+      "observed": "fails each time: with crews `Expected: <= 4, Received: 5`; no room `Expected: <= 1, Received: 2`; the dissolved crew's room listed, 3 rooms where 2 are expected; the banned room listed, 4 groups where 3 are expected; reverted, 3 of 3 passing",
+      "date": "2026-12-22"
     },
     "chat-list-blend-names.itest.ts": {
-      "guards": "the Blend rooms' query-wave budget on the chat list (SCRUM-1591): chain at most 4, the chain the test's comment names; measured 4 on CI run 50669668285 (levels 4 there, 3 locally: why the budget is the chain, not the levels)",
+      "guards": "the Blend rooms' query-wave budget on the chat list (SCRUM-1591, SCRUM-1597): chain at most 4, the list's own chain and its floor on purpose (chat-list-shape.itest.ts); measured 4 (levels 3 or 4 by run: why the budget is the chain, not the levels)",
       "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`",
       "observed": "fails: chain 5, `Expected: <= 4, Received: 5`; reverted, 2 of 2 passing",
-      "date": "2026-12-20"
+      "date": "2026-12-22"
     }
   },
   "grandfathered": [

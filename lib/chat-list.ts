@@ -139,21 +139,20 @@ const mayBeUnread = (notUnread: string[], hiddenLineIds: string[]) => Prisma.sql
   AND ${NOT_AN_ADVERT}`
 
 /**
- * What was said after each room's read marker, capped at `UNREAD_ROOM_CAP`: the read markers first, then one statement.
+ * What was said after each room's read marker, capped at `UNREAD_ROOM_CAP`: the markers and the counts in one statement.
  * A marker whose message is gone counts the room from its start, as `unreadTotalsOf` would.
  */
 export async function unreadAfterMarkers(rooms: { chat_group_id: string; last_read_message_id: string | null }[], notUnread: string[], hiddenLineIds: string[]) {
   const marked = rooms.flatMap((m) => (m.last_read_message_id ? [{ roomId: m.chat_group_id, markerId: m.last_read_message_id }] : []))
   if (marked.length === 0) return new Map<string, number>()
-  const markers = await db.chat_messages.findMany({ where: { id: { in: marked.map((m) => m.markerId) } }, select: { id: true, created_at: true } })
-  const readAt = new Map(markers.map((m) => [m.id, m.created_at]))
   const counts = await db.$queryRaw<Array<{ chat_group_id: string; unread: number }>>`
     SELECT r.id AS chat_group_id, count(*)::int AS unread
-    FROM unnest(${marked.map((m) => m.roomId)}::uuid[], ${marked.map((m) => readAt.get(m.markerId) ?? null)}::timestamptz[]) AS r(id, read_at)
+    FROM unnest(${marked.map((m) => m.roomId)}::uuid[], ${marked.map((m) => m.markerId)}::uuid[]) AS r(id, marker_id)
+    LEFT JOIN chat_messages marker ON marker.id = r.marker_id
     CROSS JOIN LATERAL (
       SELECT 1 FROM chat_messages
       WHERE chat_group_id = r.id
-        AND created_at > COALESCE(r.read_at, '-infinity')
+        AND created_at > COALESCE(marker.created_at, '-infinity')
         AND ${mayBeUnread(notUnread, hiddenLineIds)}
       LIMIT ${UNREAD_ROOM_CAP}
     ) m
