@@ -128,7 +128,7 @@ describe("the venue page shows the venue from its claim on", () => {
 })
 
 describe("the venue page's tiles add up only what its rows show", () => {
-  type Tile = { label: string; value: string | null; hint: string }
+  type Tile = { label: string; value: string | number | null; hint: string }
   const tiles = async (venue: string) =>
     find<{ items: Tile[] }>(await venuePage({ range: "90d" }, venue), KpiStrip).flatMap((p) => p.items)
   const tile = (all: Tile[], label: string) => all.find((t) => t.label === label)
@@ -170,6 +170,29 @@ describe("the venue page's tiles add up only what its rows show", () => {
     expect(tile(all, "Attended")).toMatchObject({ value: "5", hint: "GPS check-ins · held-back nights left out" })
     // 5 of that night's 10 going; the held-back night is out of both sides.
     expect(tile(all, "Turn-up")).toMatchObject({ value: "50%", hint: "of committed RSVPs" })
+  })
+
+  it("counts a host who came back by who they are, and loads no creating user's name to do it", async () => {
+    // Two people with one name and no organisation, one night each: nobody has come back. The second then returns.
+    const venue = await w.venue("vss-returning", w.venueOrg, daysAgo(30))
+    const creators = [await w.user("vss-creator-a", "organizer"), await w.user("vss-creator-b", "organizer")]
+    await db.user.updateMany({ where: { id: { in: creators } }, data: { name: "Creating User" } })
+    const personNight = async (creator: string, start: Date) => {
+      const { id } = await w.night({ venue, creator, start })
+      await db.events.update({ where: { id }, data: { organizer_org_id: null } })
+    }
+    await personNight(creators[0], daysAgo(2))
+    await personNight(creators[1], daysAgo(3))
+    as(w.owner, "venue_owner")
+    expect(tile(await tiles(venue), "Returning organizers")).toMatchObject({ value: 0 })
+
+    await personNight(creators[1], daysAgo(4))
+    await w.night({ venue, start: daysAgo(5) })
+    // A colleague books the organisation's second night: it is the organisation that came back.
+    await w.night({ venue, creator: await w.user("vss-colleague", "organizer"), start: daysAgo(6) })
+    expect(tile(await tiles(venue), "Returning organizers")).toMatchObject({ value: 2 })
+    const tree = await venuePage({ range: "90d" }, venue)
+    expect(JSON.stringify(tree, (_k, v) => (typeof v === "function" ? undefined : v))).not.toContain("Creating User")
   })
 
   it("reads 0 for a venue with no nights in the window: there is nothing to hold back", async () => {
