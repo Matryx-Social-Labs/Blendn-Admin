@@ -1,7 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { recentlyBlocked } from "@/lib/account-blocklist"
-import { db as appDb } from "@/lib/db"
 
 /**
  * The product-event buffer's flush (lib/product-events.ts): a timer's write, 10 s after the last, that no request
@@ -20,6 +19,7 @@ const TELEMETRY_FLUSH = /^INSERT INTO "public"\."product_events"/
 export function sqlCounter() {
   const previous = globalThis.prisma
   const statements: string[] = []
+  const bound: string[] = []
   const spans: { start: number; end: number }[] = []
   const client = new PrismaClient({
     adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -29,6 +29,7 @@ export function sqlCounter() {
     // Transaction control is not a round trip worth counting against the route, nor the telemetry flush.
     if (/^(BEGIN|COMMIT|ROLLBACK)/i.test(e.query) || TELEMETRY_FLUSH.test(e.query)) return
     statements.push(e.query)
+    bound.push(e.params)
     const end = e.timestamp.getTime()
     spans.push({ start: end - Number(e.duration), end })
   })
@@ -36,14 +37,15 @@ export function sqlCounter() {
   return {
     statements,
     reset: () => void (statements.length = 0),
-    /** Run `fn` with a clean counter; the statements it issued. */
-    async during<T>(fn: () => Promise<T>): Promise<{ result: T; sql: string[]; levels: number }> {
+    /** Run `fn` with a clean counter; the statements it issued, and beside each the values bound to it. */
+    async during<T>(fn: () => Promise<T>): Promise<{ result: T; sql: string[]; bound: string[]; levels: number }> {
       statements.length = 0
+      bound.length = 0
       spans.length = 0
       const result = await fn()
       // A recorder that has stopped recording reads as a route that costs nothing.
       expect(statements.length).toBeGreaterThan(0)
-      return { result, sql: [...statements], levels: levelsOf(spans) }
+      return { result, sql: [...statements], bound: [...bound], levels: levelsOf(spans) }
     },
     async stop() {
       globalThis.prisma = previous
@@ -139,21 +141,5 @@ export function waveCounter(lagMs = 40) {
       globalThis.prisma = previous
       await base.$disconnect()
     },
-  }
-}
-
-/** Every `$queryRaw` that `run` issued, as its SQL text and the values bound to it (arrays flattened). */
-export async function rawStatementsOf(run: () => Promise<unknown>) {
-  void appDb.$connect // lib/db makes its client on first touch; the spy goes on that client
-  const client = globalThis.prisma!
-  const spy = jest.spyOn(client, "$queryRaw")
-  try {
-    await run()
-    return spy.mock.calls.map(([strings, ...values]) => ({
-      sql: Array.isArray(strings) ? (strings as readonly string[]).join("?") : String(strings),
-      values: values.flatMap((v) => (Array.isArray(v) ? v : [v])),
-    }))
-  } finally {
-    spy.mockRestore()
   }
 }

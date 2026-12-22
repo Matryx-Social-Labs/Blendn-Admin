@@ -3,7 +3,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import { db } from "./helpers"
 import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, person, type Person } from "./crew-world"
-import { rawStatementsOf, sqlCounter, waveCounter } from "./sql-count"
+import { sqlCounter, waveCounter } from "./sql-count"
 
 /**
  * GET /api/mobile/chat/groups, byte for byte (perf/chat-path).
@@ -136,9 +136,9 @@ describe("the chat list's response", () => {
 
   it("reads no message of a room it refuses, not even to drop it after (SCRUM-1597)", async () => {
     const { v, admitted, refused } = await sharedWorld()
-    const reads = (await rawStatementsOf(() => api.chatGroups(v))).filter((s) => /chat_messages/.test(s.sql))
-    const asked = reads.flatMap((s) => s.values)
-    expect(asked).toEqual(expect.arrayContaining(admitted)) // the capture sees the room ids at all
+    const { sql, bound } = await counter.during(() => api.chatGroups(v))
+    const asked = bound.filter((_, i) => /chat_messages/.test(sql[i])).join()
+    for (const id of admitted) expect(asked).toContain(id) // the capture sees the room ids at all
     for (const id of refused) expect(asked).not.toContain(id)
   })
 

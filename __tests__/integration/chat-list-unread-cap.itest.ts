@@ -1,9 +1,9 @@
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import { db as appDb } from "@/lib/db"
 import { db } from "./helpers"
 import { api, arrive, cleanupCrewWorld, liveEvent, person } from "./crew-world"
-import { rawStatementsOf } from "./sql-count"
 
 /**
  * A room's `unreadCount` on the chat list stops at 10 (SCRUM-1223). The app never says more than "9+", and the count
@@ -160,6 +160,22 @@ describe("the chat list's unread count is capped per room", () => {
 })
 
 describe("the totals query", () => {
+  /** Every `$queryRaw` the list ran, as its SQL text and the values bound to it (arrays flattened). */
+  async function rawStatementsOf(run: () => Promise<unknown>) {
+    void appDb.$connect // lib/db makes its client on first touch; the spy goes on that client
+    const client = globalThis.prisma!
+    const spy = jest.spyOn(client, "$queryRaw")
+    try {
+      await run()
+      return spy.mock.calls.map(([strings, ...values]) => ({
+        sql: Array.isArray(strings) ? (strings as readonly string[]).join("?") : String(strings),
+        values: values.flatMap((v) => (Array.isArray(v) ? v : [v])),
+      }))
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
   it("leaves out a room with a read marker: it is counted from its marker only", async () => {
     const marked = await roomWith("uc-sq-m")
     await say(marked.roomId, marked.a.id, 6)
