@@ -177,7 +177,7 @@ test("a Toronto venue owner sees the launch line once and no Buy", async ({ base
     await expect(page.getByText(LINE)).toHaveCount(1)
     await expect(page.getByRole("button", { name: /Start Venue Pro/ })).toHaveCount(0)
     await expect(page.getByRole("meter")).toHaveCount(0)
-    await expect(page.getByText(/The Drake Hotel Underground/)).toBeVisible()
+    await expect(page.getByText(/The Drake Hotel Underground/).filter({ visible: true })).toBeVisible()
     expect(await mainText(page)).not.toMatch(/₹|GST|no charge before/)
     expect(await overflow(page), `overflow at ${width}`).toBeLessThanOrEqual(0)
     await page.screenshot({ path: `${SCREENS}/05-plan-toronto-venue-${width}.png`, fullPage: true })
