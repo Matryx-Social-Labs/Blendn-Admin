@@ -188,7 +188,8 @@ describe("the venue page's tiles add up only what its rows show", () => {
 
     await personNight(creators[1], daysAgo(4))
     await w.night({ venue, start: daysAgo(5) })
-    await w.night({ venue, start: daysAgo(6) })
+    // A colleague books the organisation's second night: it is the organisation that came back.
+    await w.night({ venue, creator: await w.user("vss-colleague", "organizer"), start: daysAgo(6) })
     expect(tile(await tiles(venue), "Returning organizers")).toMatchObject({ value: 2 })
     const tree = await venuePage({ range: "90d" }, venue)
     expect(JSON.stringify(tree, (_k, v) => (typeof v === "function" ? undefined : v))).not.toContain("Creating User")

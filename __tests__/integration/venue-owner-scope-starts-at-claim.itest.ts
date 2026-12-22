@@ -306,6 +306,26 @@ describe("other hosts' counts are held back wherever a venue owner sees them", (
     expect(row(n.ownBefore.id)?.arrivals).toBe(2)
   })
 
+  it("names the host on the Events screen by organisation, and a creating user to an admin only (SCRUM-1381)", async () => {
+    const creator = await w.user("vos-creator", "organizer")
+    await db.user.update({ where: { id: creator }, data: { name: "Creating User" } })
+    const { id } = await w.night({ venue: w.v1, creator, start: new Date(Date.now() - 10 * HOUR) })
+    await db.events.update({ where: { id }, data: { organizer_org_id: null } })
+    const { display_name } = await db.organisations.findUniqueOrThrow({ where: { id: w.hostOrg }, select: { display_name: true } })
+    const hosts = async () => {
+      const page = (await EventsPage()) as { props: { rows: Array<{ id: string; host: string | null }> } }
+      return new Map(page.props.rows.map((r) => [r.id, r.host]))
+    }
+
+    const venue = await hosts()
+    expect(venue.get(id)).toBe("Another host")
+    expect(venue.get(n.after.id)).toBe(display_name)
+    expect([...venue.values()]).not.toContain("Creating User")
+
+    as(w.owner, "app_admin")
+    expect((await hosts()).get(id)).toBe("Creating User")
+  })
+
   it("leaves the organiser's own exports exact", async () => {
     as(w.host, "organizer")
     const out = await csv("events")
