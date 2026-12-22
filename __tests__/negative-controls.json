@@ -1538,9 +1538,9 @@
       "date": "2026-09-17"
     },
     "event-claim-decision.test.ts": {
-      "guards": "deciding an event claim emails the claimant — even with no account — with the reason (SCRUM-117). SCRUM-1638: only at an address somebody proved, as the venue queue does: the account of whoever filed it signed in, or an application's confirmed address. With neither, the claim is still decided, nothing is sent, `notified` is false and the audit row says emailSkipped.",
+      "guards": "deciding an event claim emails the claimant — even with no account — with the reason (SCRUM-117). SCRUM-1638: only at an address somebody proved, as the venue queue does: the live account of whoever filed it signed in, or an application's confirmed address. With neither, the claim is still decided, nothing is sent, `notified` is false and the audit row says emailSkipped.",
       "mutation": "In lib/claim-decision-notify.ts make notifyClaimant return false before sending (`if (true)` in place of the configured check). SCRUM-1638: lib/event-claim-actions.ts as on dev f75ce92c, before the change.",
-      "observed": "2 failing: the decline sends nothing and the audit row says emailSent false; the approval has no mail to read the event link from. SCRUM-1638 (CI run 51074533303 on 61bff267, the tests alone): the 3 new cases and the approval case failing, and nothing else in 8,537; integration, `records who filed it` in claim-from-app.itest.ts and nothing else in 6,980.",
+      "observed": "2026-09-17: 2 failing, the decline sends nothing and the approval has no mail to read the event link from. SCRUM-1638 (CI run 51074533303 on 61bff267, the tests alone): the 3 new cases and the approval case failing, and nothing else in 8,537; integration, `records who filed it` in claim-from-app.itest.ts and nothing else in 6,980.",
       "date": "2026-12-22"
     },
     "sponsor-claim-decision.test.ts": {

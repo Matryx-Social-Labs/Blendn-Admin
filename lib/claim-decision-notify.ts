@@ -34,10 +34,10 @@ export async function notifyClaimant(d: ClaimDecision): Promise<boolean> {
   return result.sent
 }
 
-/** Who filed it, for the claims that carry a user id rather than an address. */
+/** Who filed it, for the claims that carry a user id rather than an address. A deleted account has no address to write to. */
 export async function claimants(userIds: string[]): Promise<Map<string, { email: string; name: string | null }>> {
   const rows = await db.user.findMany({
-    where: { id: { in: [...new Set(userIds)] } },
+    where: { id: { in: [...new Set(userIds)] }, deletedAt: null },
     select: { id: true, email: true, name: true },
   })
   return new Map(rows.map((r) => [r.id, { email: r.email, name: r.name }]))

@@ -53,7 +53,9 @@ export function EventClaimsTable({ rows }: { rows: EventClaimRow[] }) {
         const { notified } = await decideEventClaim(claimId, decision, notes[claimId])
         toast.success(
           decision === "approve"
-            ? "Handed over"
+            ? notified
+              ? "Handed over"
+              : "Handed over — no email went out (email is off here, or their address is unconfirmed). Tell them yourself if you can."
             : notified
               ? "Claim declined — the reason has been emailed to the claimant."
               : "Claim declined — no email went out (email is off here, or their address is unconfirmed). Tell them yourself if you can."
