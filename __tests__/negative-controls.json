@@ -3590,6 +3590,13 @@
       "observed": "fails: :46 failing (1 of 2 tests), e.g. \"/login@375: 3625px wider than the window\" and \"button-name (critical) main > button\"; on the PR without the defect, green",
       "date": "2026-12-21"
     },
+    "seed-me-needs-an-address.test.ts": {
+      "guards": "SCRUM-1641: the two seeds that fill one account take it from SEED_ME_EMAIL and from nowhere else: without it they stop before the first query and say so, with one they go on to the database, and neither file holds an address but the example's",
+      "mutation": "(RED) both scripts as on dev f75ce92c, before the change",
+      "observed": "RED (CI run 51076573196, the tests alone): 5 of 6 failing",
+      "reverted": true,
+      "date": "2026-12-22"
+    },
     "seed-qa-exits.test.ts": {
       "guards": "SCRUM-1587, SCRUM-1598: scripts/seed-qa.ts's and scripts/seed-blr-scenarios.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so each seed exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
       "mutation": "seed-blr-scenarios.ts's final .finally as it was before the fix, `.finally(() => db.$disconnect())`, with no closeDb import (seed-qa.ts's row: the same, 2026-12-20)",
