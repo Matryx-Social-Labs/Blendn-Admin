@@ -3554,10 +3554,70 @@
       "observed": "N0: 6 of 7 failing (RED 61857546: every refused move resolved; the allowed case had no audit row yet). M2428: 2 of 7 (into a held category: its people climb to the floor one move at a time). M2429: 2 of 7 (a second held category made by a move in or out). M2430: 1 of 7 (the Live tab case). M2434: 1 of 12 (two at once both went through). M2435: 1 of 12 (an unknown label reached Prisma). M2436: 1 of 12 (the frozen-crowding case). M2437: 1 of 13 (the host's staff, shown no quote, could correct). Each restored from a copy in .context/08b; 12 of 12 green three runs running on a db:migrate database (blendn_t08b).",
       "date": "2026-11-29"
     },
+    "admin-decision-screens.spec.ts": {
+      "guards": "SCRUM-1594: each decision screen loaded by gotoSettled (e2e/fixtures/settle.ts) is measured after content that mounts after load: one h1, no sideways scroll, nothing serious under axe, at 375, 768 and 1440",
+      "mutation": "(M1, draft #1220, defect commit 2d94e3ec, run 50663038880 on head 34e0030b, the final helper) app/late-defect.tsx in the root layout: after the window load event and one fetch of /api/health, an unnamed button appended to <main> and a 4000 px element to <body>",
+      "observed": "fails: :85 failing (1 of 2 tests), e.g. \"/dashboard@375: 3625px wider than the viewport\" and \"button-name (critical) button[data-late-defect]\"; on the PR without the defect, green",
+      "date": "2026-12-21"
+    },
+    "admin-supply-screens.spec.ts": {
+      "guards": "SCRUM-1594: the admin's supply, people and setup screens and Settings, loaded by gotoSettled, are measured after content that mounts after load (overflow, axe on main)",
+      "mutation": "(M1, draft #1220, defect commit 2d94e3ec, run 50663038880 on head 34e0030b, the final helper) app/late-defect.tsx in the root layout: after the window load event and one fetch of /api/health, an unnamed button appended to <main> and a 4000 px element to <body>",
+      "observed": "fails: :210 and :217 failing on the late defect (92 and 20 findings), 2 of 3 tests; the lead-drawer test passes, as it asserts neither; on the PR without the defect, green",
+      "date": "2026-12-21"
+    },
+    "dashboard-shell.spec.ts": {
+      "guards": "SCRUM-1594: the shell, loaded by gotoSettled, is measured after content that mounts after load: the phone sheet's overflow, one h1 in main, the bar and the rail",
+      "mutation": "(M1, draft #1220, defect commit 2d94e3ec, run 50663038880 on head 34e0030b, the final helper) app/late-defect.tsx in the root layout: after the window load event and one fetch of /api/health, an unnamed button appended to <main> and a 4000 px element to <body>",
+      "observed": "fails: :254 (overflow 3625 > 1), :357 (h1 in main: 0) and :412 (the rail clears the bar: 51 < 60) failing, 3 of 20 tests; the shell's axe test passes, as it includes only main > div:first-child, the header and the sidebar; on the PR without the defect, green",
+      "date": "2026-12-21"
+    },
+    "organiser-org-screens.spec.ts": {
+      "guards": "SCRUM-1594: each organiser and venue screen, loaded by gotoSettled, is checked under axe on main after content that mounts after load, at 375 and 1440",
+      "mutation": "(M1, draft #1220, defect commit 2d94e3ec, run 50663038880 on head 34e0030b, the final helper) app/late-defect.tsx in the root layout: after the window load event and one fetch of /api/health, an unnamed button appended to <main> and a 4000 px element to <body>",
+      "observed": "fails: :79 and :160 failing (2 of 4 tests), e.g. \"venue chatrooms: button-name (critical) button[data-late-defect]\"; on the PR without the defect, green",
+      "date": "2026-12-21"
+    },
+    "public-pages.spec.ts": {
+      "guards": "SCRUM-1594: each public page, loaded by gotoSettled, is measured after content that mounts after load: one h1, no overflow, nothing serious under axe, at 375, 768 and 1440",
+      "mutation": "(M1, draft #1220, defect commit 2d94e3ec, run 50663038880 on head 34e0030b, the final helper) app/late-defect.tsx in the root layout: after the window load event and one fetch of /api/health, an unnamed button appended to <main> and a 4000 px element to <body>",
+      "observed": "fails: :46 failing (1 of 2 tests), e.g. \"/login@375: 3625px wider than the window\" and \"button-name (critical) main > button\"; on the PR without the defect, green",
+      "date": "2026-12-21"
+    },
     "seed-qa-exits.test.ts": {
       "guards": "SCRUM-1587: scripts/seed-qa.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so seed:qa exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
       "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
       "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
+      "date": "2026-12-20"
+    },
+    "e2e-shared-db.test.ts": {
+      "guards": "SCRUM-1594: no file under e2e/ builds a PrismaClient at module scope (Playwright loads every spec in its runner, about 21 MB of heap per client: 917 MB for 35), and e2e/fixtures/db.ts builds none on import, await, inspection or $disconnect, one on first use with one connection and a 20 s acquire timeout, and none without DATABASE_URL; and when the one connection is never free, the 20 s acquire timeout fails with an error naming e2e/fixtures/db, the one-connection pool and the wait, pg's error kept as its cause, on the promise and the callback acquire (pg's own query() uses the callback), every other error and a connection passing through unchanged (pg alone said only \"timeout exceeded when trying to connect\": control run 50679462038, draft #1236); and that timeout, no other error, leaves a file in the run's output folder that the registered global teardown throws, so the run fails though the retry passed in a new worker (green with 1 flaky before: control run 50681007407), and global setup removes a stale one",
+      "mutation": "(M1) a module-scope `const stray = new PrismaClient()` appended to e2e/muted-by.spec.ts; (M2) the fixture's client built at import; (M3) the fixture's $disconnect no-op removed (passes through to the client); (M4) the typed form `const stray: PrismaClient = new PrismaClient()`; (M5) `const stray =` with `new PrismaClient()` on the next line; (M6) the fixture answers `then` (no longer undefined for it); (M7) connectionTimeoutMillis removed; (M8) the DATABASE_URL refusal removed; (M9) symbols no longer answered undefined; (M10) the promise acquire not renamed; (M11) the callback acquire not renamed; (M12) every acquire error renamed; (M13) a plain pg Pool instead of SpecPool; (M14) the cause dropped; (M15) the callback acquire's done (release) replaced by a no-op; (M16) the test's pg message reworded, as a pg-pool upgrade would; (M17) the fixture's appendFileSync removed; (M18) global setup's rmSync removed; (M19) the teardown never finds the file; (M20) globalTeardown removed from playwright.config.ts; (M21) global setup hands out the path under another name; (M22) every acquire error renamed and marked; (M23) the fixture's mkdirSync removed (Playwright clears the output folder before setup)",
+      "observed": "fails: M1-M6 each failing (recorded on the 2-test file: listed, built before first use, $disconnect not a no-op, listed, listed, awaiting it built a client); on the 3-test file M7 1 of 3 failing (adapter options), M8 2 of 3 failing (no throw, then built without a URL), M9 1 of 3 failing (inspection built a client); reverted, 3 of 3 passing; on the 6-test file M10, M11, M12 and M14 each 1 of 6 failing, M13 2 of 6 failing, M15 1 of 6 failing (the release not passed on); on the 7-test file M16 3 of 7 failing (pg-pool's source no longer holds it, and both renames); reverted, 7 of 7 pass; on the 8-test file M17-M21 and M23 each 1 of 8 failing (M17, M19, M21, M23 the teardown does not throw, M18 the stale file is still there, M20 no teardown to load), M22 2 of 8 failing; reverted, 8 of 8 pass",
+      "date": "2026-12-22"
+    },
+    "e2e-typecheck-env.test.ts": {
+      "guards": "SCRUM-1594: E2E_SKIP_NEXT_TYPECHECK (next.config.ts typescript.ignoreBuildErrors) is named only by next.config.ts, ci.yml, its test and this registry, set once in ci.yml on the e2e job's Build step and never in the build job; next.config.ts, loaded under each set of variables, skips the type check only for an exact \"1\" with GITHUB_ACTIONS=true, and throws with it set on Railway, GitHub Actions or not",
+      "mutation": "(M1) the same env added to the build job's Build step; (M2) a comment naming the variable appended to scripts/seed-qa.ts (staged); (M3) next.config.ts reads !!process.env.E2E_SKIP_NEXT_TYPECHECK; (M4) the Railway refusal reads RAILWAY_ENV; (M5) the GITHUB_ACTIONS condition removed; (M6) the Railway refusal's && turned into ||",
+      "observed": "fails: M1 1 of 4 failing (set twice in ci.yml), M2 1 of 4 failing (a fourth file names it), M3 1 of 4 failing (\"true\" skips), M4 1 of 4 failing (no throw on Railway), M5 1 of 4 failing (skips outside GitHub Actions), M6 2 of 4 failing (throws on Railway without it); reverted, 4 of 4 passing",
+      "date": "2026-12-20"
+    },
+    "roster-scope.itest.ts": {
+      "guards": "the roster's query-wave budget (SCRUM-1591): the longest chain of reads in series, each Prisma op held 40 ms (sql-count.ts waveCounter, chainOf), is at most 5, the chain the test's comment names; measured 5 (levels 4) on CI run 50669668285",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/events/[eventId]/checkins/route.ts right after the events.findUnique",
+      "observed": "fails: chain 6, `Expected: <= 5, Received: 6`; reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
+    "chat-list-shape.itest.ts": {
+      "guards": "the chat list's query-wave budgets (SCRUM-1591): chain at most 5 with crews and 1 for a person in no room, each the chain the test's comment names; measured 5 (levels 3) and 1 on CI run 50669668285",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`; for the no-room budget, run again with the with-crews budget loosened to 6 so its assertion is reached",
+      "observed": "fails, in two runs: with crews chain 6, `Expected: <= 5, Received: 6`; then, with that budget loosened, no room chain 2, `Expected: <= 1, Received: 2`; reverted, 3 of 3 passing",
+      "date": "2026-12-20"
+    },
+    "chat-list-blend-names.itest.ts": {
+      "guards": "the Blend rooms' query-wave budget on the chat list (SCRUM-1591): chain at most 4, the chain the test's comment names; measured 4 on CI run 50669668285 (levels 4 there, 3 locally: why the budget is the chain, not the levels)",
+      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/chat/groups/route.ts right after `if (limited) return limited`",
+      "observed": "fails: chain 5, `Expected: <= 4, Received: 5`; reverted, 2 of 2 passing",
       "date": "2026-12-20"
     }
   },

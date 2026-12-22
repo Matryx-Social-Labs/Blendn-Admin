@@ -1,11 +1,11 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient, type user_role } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { type user_role } from "@prisma/client"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
 
 import { readLiveSnapshot } from "../lib/live-snapshot"
 import { forVenue } from "../lib/live-metrics"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1285 driven: a complaint category one person wrote most of is held
@@ -20,7 +20,6 @@ import { forVenue } from "../lib/live-metrics"
  * the load limit for a local dev server.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 // No "dominance" in the tag: it is in the title and slug, and the page is searched for that word.
 const tag = `e2e-t08-${randomUUID().slice(0, 8)}`
 const WIDTHS = [1280, 768] as const
@@ -58,8 +57,9 @@ async function wrote(
 ) {
   for (const [i, n] of messages.entries()) {
     for (let k = 0; k < n; k++) {
-      const m = await db.chat_messages.create({ data: { chat_group_id: night.room, user_id: people[i], content: `${tag} ${category} ${k}` } })
-      await db.event_feedback.create({ data: { event_id: night.event, message_id: m.id, sentiment, category, confidence: 0.9, source: "lexicon" } })
+      // One write: the server's sentiment sweep, once a minute, labels any message it finds without feedback, over ours.
+      const feedback = { create: { event_id: night.event, sentiment, category, confidence: 0.9, source: "lexicon" as const } }
+      await db.chat_messages.create({ data: { chat_group_id: night.room, user_id: people[i], content: `${tag} ${category} ${k}`, feedback } })
     }
   }
 }

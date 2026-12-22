@@ -1,6 +1,6 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
+import { gotoSettled } from "./fixtures/settle"
 
 /**
  * The public pages on the kit's two frames (step 18): sign in, the password
@@ -13,7 +13,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
  * The numbers this prints (violations, overflow) are the ones TQ-X09 records.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let browser: Browser
 
 test.beforeAll(async () => {
@@ -77,7 +76,7 @@ test("each public page: one h1, no overflow, nothing serious under axe, at 375, 
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, baseURL })
     const page = await ctx.newPage()
     for (const p of PAGES) {
-      await page.goto(p.path, { waitUntil: "networkidle" })
+      await gotoSettled(page, p.path)
       // The pages that check a token settle after their request: wait for the heading, not a timer.
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(p.h1)
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
