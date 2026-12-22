@@ -3,7 +3,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 import { db } from "./helpers"
 import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, person, type Person } from "./crew-world"
-import { sqlCounter, waveCounter } from "./sql-count"
+import { rawStatementsOf, sqlCounter, waveCounter } from "./sql-count"
 
 /**
  * GET /api/mobile/chat/groups, byte for byte (perf/chat-path).
@@ -114,7 +114,7 @@ async function world() {
   await db.chat_groups.update({ where: { id: talk.roomId }, data: { last_message_at: at(32) } })
   const silent = await crewOf(c, [v], "Quiet Corner")
   void silent
-  return { v, mine: new Set([v.id]) }
+  return { v, mine: new Set([v.id]), admitted: [r1.id, talk.roomId], refused: [r0.id, gone.roomId] }
 }
 
 // Built once, by whichever test asks first: the chat list only reads it. A test that writes makes its own people.
@@ -131,8 +131,15 @@ describe("the chat list's response", () => {
     expect(res.status).toBe(200)
     expect(res.body.data.groups).toHaveLength(3)
     expect(res.body.data.rooms).toHaveLength(2)
-    expect(JSON.stringify(res.body)).not.toMatch(/line at 5[01]|Gone Corner/) // the rooms the door refuses
     expect(normalise(res.body.data, new Map(), mine)).toMatchSnapshot()
+  })
+
+  it("reads no message of a room it refuses, not even to drop it after (SCRUM-1597)", async () => {
+    const { v, admitted, refused } = await sharedWorld()
+    const reads = (await rawStatementsOf(() => api.chatGroups(v))).filter((s) => /chat_messages/.test(s.sql))
+    const asked = reads.flatMap((s) => s.values)
+    expect(asked).toEqual(expect.arrayContaining(admitted)) // the capture sees the room ids at all
+    for (const id of refused) expect(asked).not.toContain(id)
   })
 
   it("answers a person in no room at all with empty lists", async () => {
@@ -158,7 +165,8 @@ describe("the chat list's response", () => {
       // Each Prisma operation held 40 ms, so a wave is a read that waited on another (sql-count.ts `chainOf`): which
       // kinds of room the viewer is in → those rooms' doors (both chat-list.ts `ownedRooms`) → last messages, unread
       // counts and the rest (chat-group-rows.ts) → the senders' names. 7+ once, 5 until SCRUM-1597.
-      // 4 is the floor on purpose: message content is read only for rooms the doors have admitted, never beside them.
+      // 4 is the floor on purpose: message content is read only for rooms already admitted, never beside the doors (the
+      // test "reads no message of a room it refuses").
       expect(withCrews.waves).toBeLessThanOrEqual(4)
       // Nobody in any room: one wave. 2 before.
       expect((await lagged.during(() => api.chatGroups(nobody))).waves).toBeLessThanOrEqual(1)

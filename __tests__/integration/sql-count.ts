@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { recentlyBlocked } from "@/lib/account-blocklist"
+import { db as appDb } from "@/lib/db"
 
 /**
  * The product-event buffer's flush (lib/product-events.ts): a timer's write, 10 s after the last, that no request
@@ -138,5 +139,21 @@ export function waveCounter(lagMs = 40) {
       globalThis.prisma = previous
       await base.$disconnect()
     },
+  }
+}
+
+/** Every `$queryRaw` that `run` issued, as its SQL text and the values bound to it (arrays flattened). */
+export async function rawStatementsOf(run: () => Promise<unknown>) {
+  void appDb.$connect // lib/db makes its client on first touch; the spy goes on that client
+  const client = globalThis.prisma!
+  const spy = jest.spyOn(client, "$queryRaw")
+  try {
+    await run()
+    return spy.mock.calls.map(([strings, ...values]) => ({
+      sql: Array.isArray(strings) ? (strings as readonly string[]).join("?") : String(strings),
+      values: values.flatMap((v) => (Array.isArray(v) ? v : [v])),
+    }))
+  } finally {
+    spy.mockRestore()
   }
 }

@@ -1,9 +1,9 @@
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
-import { db as appDb } from "@/lib/db"
 import { db } from "./helpers"
 import { api, arrive, cleanupCrewWorld, liveEvent, person } from "./crew-world"
+import { rawStatementsOf } from "./sql-count"
 
 /**
  * A room's `unreadCount` on the chat list stops at 10 (SCRUM-1223). The app never says more than "9+", and the count
@@ -124,11 +124,25 @@ describe("the chat list's unread count is capped per room", () => {
       data: { last_read_message_id: "55555555-5555-4555-8555-555555555555" },
     })
 
-    const res = await api.chatGroups(live.viewer)
+    const unread = async () => {
+      const res = await api.chatGroups(live.viewer)
+      return new Map((res.body.data.groups as { id: string; unreadCount: number }[]).map((g) => [g.id, g.unreadCount]))
+    }
+    expect(await unread()).toEqual(new Map([[live.roomId, 3], [gone.id, 10]]))
+    // Two live markers in one request: each room is counted from its own.
+    await readUpTo(gone.id, live.viewer.id, 13)
+    expect(await unread()).toEqual(new Map([[live.roomId, 3], [gone.id, 2]]))
+  })
 
-    const unread = new Map((res.body.data.groups as { id: string; unreadCount: number }[]).map((g) => [g.id, g.unreadCount]))
-    expect(unread.get(live.roomId)).toBe(3)
-    expect(unread.get(gone.id)).toBe(10)
+  it("still counts from a read marker whose line was deleted since, not from the room's start", async () => {
+    const { viewer, a, roomId } = await roomWith("uc-mdel")
+    await say(roomId, a.id, 8)
+    await readUpTo(roomId, viewer.id, 5)
+    await db.chat_messages.updateMany({ where: { chat_group_id: roomId, created_at: at(5) }, data: { deleted_at: at(9) } })
+
+    const res = await api.chatGroups(viewer)
+
+    expect(res.body.data.groups[0].unreadCount).toBe(3)
   })
 
   it("says 0 once the room is read through the API, and the marker is the newest line", async () => {
@@ -146,22 +160,6 @@ describe("the chat list's unread count is capped per room", () => {
 })
 
 describe("the totals query", () => {
-  /** Every `$queryRaw` the list ran, as its SQL text and the values bound to it (arrays flattened). */
-  async function rawStatementsOf(run: () => Promise<unknown>) {
-    void appDb.$connect // lib/db makes its client on first touch; the spy goes on that client
-    const client = globalThis.prisma!
-    const spy = jest.spyOn(client, "$queryRaw")
-    try {
-      await run()
-      return spy.mock.calls.map(([strings, ...values]) => ({
-        sql: Array.isArray(strings) ? (strings as readonly string[]).join("?") : String(strings),
-        values: values.flatMap((v) => (Array.isArray(v) ? v : [v])),
-      }))
-    } finally {
-      spy.mockRestore()
-    }
-  }
-
   it("leaves out a room with a read marker: it is counted from its marker only", async () => {
     const marked = await roomWith("uc-sq-m")
     await say(marked.roomId, marked.a.id, 6)
