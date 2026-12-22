@@ -31,6 +31,11 @@ const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
       // By stem and broad on purpose: a cue only sends the line to the model first and alone (lib/sentiment/classify.ts),
       // which clears "grabbing a table" and flags "he keeps grabbing".
       /\b(harass|grop|grab|assault|threat|creep|unsafe|fight|punch|stalk)\w*/i,
+      // Touch, push and hit are everyday words ("keep in touch", "hit the bar", "hit me up"), so each is a cue only when
+      // a person follows it. Wide, as above: "this song hit me" is one, and the model clears it. A name or "the poor girl"
+      // is past a word list: those, and any other use, go to the model with their room (AMBIGUITY_MARKERS).
+      /\b(?!(?<=\bin\s)touch\b|hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b(?!\s+against\b))(?:touch|push|hit)(?:e?s|ed|t?ing)?\s+(?:(?:up\s+)?(?:on|into|against|by)\s+)?(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b/i,
+      /\b(?!(?<=\bin\s)touch\b)touch(?:es|ed|ing)?\s+my\b/i,
       // Following is the pattern most often reported calmly and in the third
       // person — "a man has been following us" read as neutral chatter in an
       // earlier version of this list, which is the false negative this whole
@@ -90,6 +95,8 @@ const AMBIGUITY_MARKERS = [
   /\bonly\b.*\b(hour|hours|min|mins|minutes)\b/i,
   /\bsure\b|\byeah right\b|\bapparently\b|\bsupposedly\b/i,
   /\bbut\b/i,
+  // With nobody named after it: "she was hit", "he keeps touching". Not a safety cue, and not chatter either.
+  /\b(?:touch|push|hit)(?:e?s|ed|t?ing)?\b/i,
 ]
 
 /**
