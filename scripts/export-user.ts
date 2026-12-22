@@ -182,7 +182,7 @@ async function collect(tx: Tx, id: string) {
   })
 
   const friendships = await tx.friendships.findMany({ where: { OR: [{ user1_id: id }, { user2_id: id }] }, ...oldestFirst })
-  // Received: only what the app delivered. A held request was never shown; a withdrawn one was taken back.
+  // Received: only what the app shows. A held request is not shown; a withdrawn one was taken back.
   const friendRequests = await tx.friend_requests.findMany({
     where: { OR: [{ sender_id: id }, { recipient_id: id, held_at: null, withdrawn_at: null }] },
     ...oldestFirst,
