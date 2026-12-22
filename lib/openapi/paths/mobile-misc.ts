@@ -687,7 +687,7 @@ registry.registerPath({
     "A Lobby room's handle (`board_post`) is taken back only while that room seats you both (its author or an accepted asker, the post standing, the room not over); then the room stands in for the shared event, and the recipient's list says `metIn.kind: \"board_post\"`. Otherwise it is the same 404. " +
     "429 `RATE_LIMITED` with `retryAfter`: 20 a day, 3 a day for an account under 24 hours old, and at most 10 unanswered at once " +
     "(not accepted, from the last 7 days; a decline, a block and a silent 201 below each hold a slot), all checked before the recipient is read. " +
-    "409 if a request is pending or accepted in either direction, if you already sent one that was declined — a rejection is not an invitation to try again — or if you already have a conversation; the person who declined may ask you. **Those 409s are said only when `identityVisible` would be true for the recipient** (SCRUM-371): to anyone else they answer 201 with this same shape and a fresh id, write nothing and notify nobody, so a room handle cannot be probed for a friend DM or an earlier request. A pair that left each other (an unmatch) is one of these: the silent 201 to anyone else, and to a caller who can see who this is 404 `User not found`, never the 409 (SCRUM-1476). `recipientId` may be a room handle and is echoed as sent. The response names the recipient by that ref only: their name and photo are what accepting discloses, not asking.",
+    "409 if a request is pending or accepted in either direction, if you already sent one that was declined — a rejection is not an invitation to try again — or if you already have a conversation; the person who declined may ask you. **Those 409s are said only when `identityVisible` would be true for the recipient** (SCRUM-371): to anyone else they answer 201 with this same shape and a fresh id, write nothing and notify nobody, so a room handle cannot be probed for a friend DM or an earlier request. A pair that left each other (an unmatch) is one of these: the silent 201 to anyone else, and to a caller who can see who this is 404 `User not found`, never the 409 (SCRUM-1476). A request to somebody who reported you is an ordinary 201 and is kept as already declined; the recipient is not notified (SCRUM-1630). `recipientId` may be a room handle and is echoed as sent. The response names the recipient by that ref only: their name and photo are what accepting discloses, not asking.",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: MessageRequestCreateSchema } } },
@@ -725,7 +725,8 @@ registry.registerPath({
   description:
     "Recipient only. A request that is not yours to answer is 404, the same as one that does not exist, so a sender cannot check which request ids are real (SCRUM-371). **Only `accept` notifies the sender** (a push and a bell row, naming the accepter). `decline` and `block` send nothing: the product has no declined state, and a no is silent (SCRUM-621). " +
     "`accept` from an account known to be under 18 is 403 `AGE_RESTRICTED` with `reasonCode` `AGE_RESTRICTED` and the participation sentence (SCRUM-1169); `decline` and `block` are open to everyone. " +
-    "From a sender who is deleted, suspended or locked as known to be under 18, `accept` and `decline` are the same 404 as a request that does not exist; `block` is unchanged.",
+    "From a sender who is deleted, suspended or locked as known to be under 18, `accept` and `decline` are the same 404 as a request that does not exist; `block` is unchanged. " +
+    "Any answer to a request already declined is that 404 too (SCRUM-1630).",
   security: bearerAuth,
   request: {
     params: z.object({ requestId: z.string().uuid() }),

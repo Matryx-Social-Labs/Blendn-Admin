@@ -56,7 +56,7 @@ the route's catch-all called the caller's mistake an outage.
 | POST | `/auth/signin` | Login with email/password | 5/15min per IP; 10/15min per email, wrong passwords only, cleared by a password reset (SCRUM-944) |
 | POST | `/auth/google` | Google OAuth login | 10/15min |
 | POST | `/auth/apple` | Apple Sign In | 10/15min |
-| POST | `/auth/refresh` | Refresh access token | 20/15min |
+| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
 | POST | `/auth/signout` | Revoke refresh token (none given: every phone session) | - |
 
@@ -395,16 +395,19 @@ saves the rest. An event with no city reads `city: null`
 rather than looking up its pin; a city is set when the event is created or its
 pin moves.
 
-**The roster is everyone checked in.** It used to be filtered on `onboarded`, a
+**The roster is everyone here now** — checked in and seen within the last 30
+minutes, as `hereCount` counts them (SCRUM-1573): a guest whose phone has been
+silent longer is "here earlier", on the deck and `/events/:id/people` with
+`insideNow: false`, and back on the roster with their next ping. It used to be filtered on `onboarded`, a
 non-null name and a non-empty `photos` array — three fields the endpoint does not
 serve. Someone who had passed the GPS gate and was standing in the room was
 absent from the list and from the count, for a reason nothing in the response
 could explain.
 
 It still will not equal `/matches`, and should not: matches select on
-`check_in_time: { not: null }`, the roster on `status: "checked_in"`. Someone who
-checked out stays matchable and stops being listed as present — "was here" versus
-"is here".
+`check_in_time: { not: null }`, the roster on here now. Someone who checked out,
+or went silent, stays matchable and stops being listed as present — "was here"
+versus "is here".
 
 ### Room handles
 
@@ -1035,7 +1038,7 @@ and `/event/<id>` and their link-preview cards. No auth, no CORS; `lib/share-pub
 | POST | `/events/:eventId/checkin` | Check in to event. 404 for a venue day's id: a venue's room is entered by going live (`POST /venues/:venueId/live`). On a native ticketed event (`TICKETING` on), 403 `tickets_required` unless the caller holds a ticket whose order is paid or is the event's staff (SCRUM-1014). `left` names the rooms it took you out of (see "One room at a time, and the switch"). Optional `withCrewId` tells that crew you're in ("With {crew}", answered by `crewTold`). Optional `doorCode` is the host's door code for a guest GPS could not place: see "The door code" |
 | GET | `/events/:eventId/people` | People from a night you attended, for the Recap — see below |
 | POST | `/events/:eventId/checkout` | Check out of event |
-| POST | `/events/:eventId/presence` | "Am I still counted as here?", every few minutes while checked in. `status` is `inside`, `outside`, `unknown` (a fix worse than the door's 150 m that reads outside: it neither starts nor advances the departure clock, SCRUM-1326), `checked_out` or `not_checked_in`. Checked out after 20 minutes outside, and on silence only after two outside readings at least 10 minutes apart; see `docs/CHECKIN.md` |
+| POST | `/events/:eventId/presence` | "Am I still counted as here?", every few minutes while checked in. `status` is `inside`, `outside`, `unknown` (a fix worse than the door's 150 m that reads outside: it neither starts nor advances the departure clock, SCRUM-1326), `checked_out` or `not_checked_in`. Checked out after 20 minutes outside, and on silence only after two outside readings at least 10 minutes apart; see `docs/CHECKIN.md`. **A heartbeat** (SCRUM-1579): `{ "heartbeat": true }` with neither coordinate, sent when the phone has no location to send (permission off, no fix). It is judged as silence: it moves `last_seen_at` (so the guest stays here now, D-065) under the same 5-minute write throttle and only while no outside reading is on record, and never starts, advances or clears the departure clock or carries a Go Live window on. At a fenced event it answers `unknown` / `no_signal`; with no fence `inside` / `no_geofence` (which now moves `last_seen_at` too, with or without coordinates); a closed check-in as a ping would. Staff and a guest already past the departure rules get the answer a ping would give them (`outside` / `staff_exempt`; `outside` / `grace_expired` or `checked_out` / `left_area`). `{}`, a half body or non-number coordinates are still 400 `latitude and longitude are required`; with both coordinates the flag is ignored |
 | POST | `/events/:eventId/favorite` | Toggle favorite/interest |
 | DELETE | `/events/:eventId/favorite` | Remove favorite |
 | GET | `/events/:eventId/interested-users` | `{ interestedCount, users: [], pagination }` — a count. `users` is always empty: who favourited an event is not disclosed |
@@ -1238,7 +1241,10 @@ anyone is revealed. **There is no score** — the ordering is not
 exposed, because a number implies a precision the data cannot support.
 
 Staff are excluded. People who have checked out are not: they were in the room
-with you, and rank lower rather than disappearing. Everyone with
+with you, and rank lower rather than disappearing. `insideNow` is here now:
+checked in and seen within the last 30 minutes (SCRUM-1573; at a venue day, a
+Go Live window still open), so a guest whose phone has gone silent reads
+`false` ("was here earlier") until their next ping. Everyone with
 `insideNow: true` comes before everyone who left, whatever the score, so the
 page (50) always starts with the people you can walk up to — Meet next keeps
 only those (SCRUM-1055).
@@ -1505,7 +1511,8 @@ not here — never which.
 
 The Recap's "People from tonight" row and its deck (Flow 4 · 4.5): who checked
 in to a night you attended, as the room shows them, marked "Was here", with
-Like (`POST /events/:eventId/matches/likes` takes the handle) and Message.
+`insideNow` true only for somebody here now (checked in and seen within the last
+30 minutes, SCRUM-1573), and Like (`POST /events/:eventId/matches/likes` takes the handle) and Message.
 
 ```
 GET /events/:eventId/people?limit=30&cursor=rh_…
@@ -1617,19 +1624,24 @@ Older clients ignore all three.
 **"Here now" is `hereCount`, not `checkInCount`.** Each event (and the
 detail's `stats`) carries both. `checkInCount` — and `currentCapacity`, the
 same number — is everybody who checked in, left or not, so a night's headline
-does not fall as people go home. `hereCount` is who is inside right now:
-checked in, not checked out, guests only — the Room's and the room preview's
-number. A live card that says "here now" reads `hereCount`.
+does not fall as people go home. `hereCount` is who is here right now:
+checked in, guests only, not suspended, **and seen within the last 30 minutes**
+(D-065, SCRUM-1573): a ping, or the check-in itself, which every door stamps.
+At a venue day the Go Live window still open is the claim instead. The Room's
+and the room preview's number. A live card that says "here now" reads `hereCount`.
 
-**`hereConfirmed` says how much of `hereCount` was seen (SCRUM-1232).** Of
-the people in `hereCount`, how many sent a ping or checked in within the last
-30 minutes. Pings stop when the app is in the background, so a silent phone is
-in a pocket as often as it went home: nobody leaves `hereCount` for silence,
-and the rest are "probably here". Same people as `hereCount` (attendees, not
-suspended), never more. Carried wherever `hereCount` is: each list event, the
-detail's `stats`, `room-preview`, each event room on `GET /chat/groups` (null
-with `hereCount` for a venue day's room) and the sockets' `event:checkin`,
-`event:room:checkin` and `event:checkout`. Older clients ignore it.
+**`earlierCount` is the rest of the people checked in (SCRUM-1573).** Still
+checked in, not seen for more than 30 minutes: pings stop when the app is in
+the background, so these are "here earlier" — never counted as here, never
+checked out for the silence (the departure rule and the end + 60 sweep are
+unchanged), still reachable, and back in `hereCount` with their next ping.
+Exact, same people rules as `hereCount`; `hereCount + earlierCount` is everyone
+checked in. Carried wherever `hereCount` is: each list event, the detail's
+`stats`, `room-preview`, each event room on `GET /chat/groups` (null with
+`hereCount` for a venue day's room) and the sockets' `event:checkin`,
+`event:room:checkin` and `event:checkout` (absent with `hereCount` when the
+count read failed). Always 0 at a venue day. **`hereConfirmed` is deprecated**:
+since SCRUM-1573 it always equals `hereCount`; it stays so installed apps parse.
 
 **Each event carries `goingCount`**: RSVPs with status `going` — not
 `waitlisted`, `maybe` or `not_going`. It is the number `GET /events/:eventId`
@@ -1743,10 +1755,12 @@ and Carnatic as a party.
 
 ### GET /events/:eventId/room-preview — the room from the door
 
-`{ hereCount, hereConfirmed, tasteMatchCount }` for anyone who can open the event (the gate of
+`{ hereCount, earlierCount, hereConfirmed, tasteMatchCount }` for anyone who can open the event (the gate of
 `GET /events/:id`; a draft or a stranger's private event is a 404). No check-in
-needed. `hereCount` is the Room's own number, inside now; `hereConfirmed`
-is how many of them were seen or checked in within the last 30 minutes.
+needed. `hereCount` is the Room's own number, here now (seen within 30 minutes);
+`earlierCount` the people still checked in and not seen since; `hereConfirmed`
+is deprecated and equals `hereCount`. The taste bucket is drawn from the people
+here now.
 
 **`tasteMatchCount` is a bucket, never a count (SCRUM-914).** It is `null`,
 `3` or `10`:
@@ -2429,8 +2443,8 @@ stop 12 hours after the event ends (`CHAT_CLOSED`), and a withdrawn or
 taken-down post closes the room (404). To block or report somebody there, use
 the Lobby's own routes (by post or by ask): the user routes read a Lobby
 room's handle as an unknown id. In an event's room the roster (`/participants`) lists the
-people **in the room now** — checked in to its event, as `hereCount` counts
-them — and its hosts (`admin`, `moderator`) whether or not they are; a member
+people **in the room now** — here now at its event, as `hereCount` counts
+them (a guest silent for 30 minutes drops off until their next ping) — and its hosts (`admin`, `moderator`) whether or not they are; a member
 who checked out or whose window expired is not listed, nor anybody the deck
 leaves out (a block, a closed conversation, somebody you reported, a friend).
 Its `totalCount` is the people listed, not the headcount: "show online status"
@@ -2543,6 +2557,11 @@ friend out of a roster. To a caller for whom `identityVisible` is false they
 answer `201` with the created-request shape and a fresh id, write nothing and
 notify nobody. The 409s are unchanged for everyone else — the app can read the
 same facts from `GET /users/:userId`'s `connection`.
+
+**A request across the recipient's own report** (they reported its sender) is the
+ordinary `201`, and is kept as one already declined: the recipient gets no push,
+no bell row and no entry in their pending list or badge.
+To its sender it is a request like any other from then on (SCRUM-1630).
 
 ### GET /message-requests: where you met (`metIn`)
 
@@ -2787,14 +2806,16 @@ is the place, not by `event.title` ("Venue day · ‹place› · ‹date›", bo
 go live and expire, is the differencing the venue's bucket exists to stop (D-19).
 
 An event's room carries `hereCount`: how many are **in the room now**, the
-Room's own number — checked in, attendees, not suspended (`hereNowFor`, the
+Room's own number — here now (seen within 30 minutes), attendees, not suspended (`hereNowFor`, the
 same figure as `room-preview`, the events list, `GET /events/:id`'s
 `stats.hereCount` and the sockets' `hereCount`). Never the room's members: a
 member row outlives the check-in (a checkout or an expiry leaves it `active`),
 so a count of members was everybody ever in who had not pressed Leave.
 `memberCount` is the same number under its old name, for the apps installed
-before `hereCount`. `hereConfirmed` is how many of `hereCount` were seen or
-checked in within the last 30 minutes (null with it).
+before `hereCount`. `earlierCount` is the people still checked in and not seen
+for 30 minutes (null with `hereCount`); `hereConfirmed` is deprecated and equals
+`hereCount`. `isCheckedIn` below is the caller's own check-in and does not look
+at pings.
 
 Each group carries `isCheckedIn` — the caller is `checked_in` to that event with
 no `check_out_time`, so the room is live for them right now. The app lifts those
@@ -3133,9 +3154,10 @@ ref, or a handle from before they revealed; a raw id for somebody still a
 pseudonym is `403`.
 
 **A Lobby ask between people who already have a link is silent.** The link is
-`pairIsLinked`: a friendship, any conversation (open or closed), or any friend
-request (including withdrawn and dismissed). The same question decides a
-mutual like (`mutual: false`, no match) and a Lobby ask, so they cannot drift.
+`pairIsLinked`: a friendship, any conversation (open or closed), any friend
+request (including withdrawn and dismissed), or a report by either of them about
+the other (SCRUM-1501). The same question decides a mutual like or wave (`mutual: false`,
+no match) and a Lobby ask, so they cannot drift.
 `POST /events/:id/board/:postId/requests` for such a pair answers `201` and
 `status: "pending"` exactly as for a stranger, and records the ask as declined
 with `board_requests.silenced_at`: no push to the author, not in their lists,
@@ -3288,7 +3310,7 @@ un-reveal anything already seen — nothing can.
 |--------|----------|-------------|
 | GET | `/message-requests` | List pending requests |
 | POST | `/message-requests` | Send a message request |
-| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has |
+| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has; so is any answer to a request already declined |
 
 **Only an accept tells the sender** (SCRUM-621): a push and a bell row, "Message
 request accepted" / "Your message request was accepted", naming nobody (launch
@@ -3334,7 +3356,9 @@ already is: counted in the headcount, listed nowhere.
   `event_likes` between them, so an unfriend cannot resurrect a match.
 - **Friends here:** `GET /events/:id/friends-here?order=recent|name&limit&cursor&q`
   → `{ friends: [{ userId, name, photo }], total, nextCursor }`. Your friends
-  checked in at the event who turned on "Friends can see I'm here"
+  here now at the event (checked in and seen within the last 30 minutes,
+  SCRUM-1573; nothing is sent when a friend crosses the 30 minutes, the next
+  read has it) who turned on "Friends can see I'm here"
   (`friends_see_me_in_rooms`) and have "Show online status" on, by REAL id (open
   the DM with `POST /friends/:userId/conversation`). Not reciprocal (it is the
   friend's consent). Not listed: staff, suspended, checked out, a match still
@@ -4425,10 +4449,14 @@ every 18+ event and the dating tag a year later, indefinitely, and the only way
 out was to lie about their age — the opposite of what the gate wants. A birth
 date does not go stale.
 
-Three rules follow from that:
+Four rules follow from that:
 
 - **The date wins over the number, in both directions.** A stale 17 does not
   keep an adult out, and a stale 30 does not let a 17-year-old in.
+- **A birthday counts from its first hour anywhere on earth** (the date in
+  UTC+14), so nobody is refused on their own 18th birthday for the time zone
+  they are in (SCRUM-1648). The age shown and an event's own minimum age move
+  with it, up to 14 hours before the date begins in UTC.
 - **Writing a date refreshes the number beside it**, so the fallback stays
   usable and the dashboard column stays true on the day it is set.
 - **Nothing returns it.** Not `GET /profiles/:userId` even to its owner, not
@@ -4691,7 +4719,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/users/:userId` | Get user profile. `:userId` may be a room handle, echoed back as `id`, and is then answered in that room's terms — see Room handles. When `identityVisible` is true it also carries `connection: { conversationId, request: "sent" \| "received" \| null, youRevealed, theyRevealed }` — your open conversation, any pending message request between you, and who has revealed in it as `GET /conversations/:id` says (both false with no open conversation; additive, for the one-sided copy); absent otherwise, so the side that has not been revealed to learns nothing |
+| GET | `/users/:userId` | Get user profile. `:userId` may be a room handle, echoed back as `id`, and is then answered in that room's terms — see Room handles. When `identityVisible` is true it also carries `connection: { conversationId, request: "sent" \| "received" \| null, youRevealed, theyRevealed }` — your open conversation, the message request between you (`"sent"`: yours, until it is accepted, so a decline or a block still reads `"sent"`; `"received"`: theirs, while it waits for your answer, and it comes first if there are both; SCRUM-1630), and who has revealed in it as `GET /conversations/:id` says (both false with no open conversation; additive, for the one-sided copy); absent otherwise, so the side that has not been revealed to learns nothing |
 | POST | `/users/:userId/block` | Block/unblock user (`DELETE` to unblock) |
 | GET | `/users/blocked` | The people you blocked. `blocked_id` is an **opaque ref to the block** (`bk_…`), not their account id — somebody blocked by their Lobby post or room handle was never shown one, and this list must not be where it arrives. Send it back to `DELETE /users/:userId/block` to unblock; only a block you made is removed. A raw id still unblocks, for older clients, on your own block only. Name and photo appear only where the identity rules allow. Each row also carries `seen_as` (the pseudonym you were shown for them when you blocked — a room's, the Lobby's or a match's, never a real name; null when none was shown or the block predates 2026-11-20 outside a match), `seen_in` (where you blocked from: the event's title, a venue day's venue, or a crew's, Mix's or post's room name — a message request sent from a Lobby room keeps that room's name; null when not recorded) and `account_deleted`. `?q=` (1–100 characters, trimmed; longer is 400) searches on the server, case-insensitively, over `seen_as`, `seen_in`, a match's pseudonym and a real name **only where this list would show it** — a hidden name finds nobody — with `pagination.totalCount` the number of matches. 60 a minute |
 | GET | `/users/:userId/favorites` | Get your saved events, each with `visibility` — your own id only (403 otherwise); drafts are dropped, cancelled ones stay with `status` set (SCRUM-176); also `changedAt`/`changedFields`, as on `GET /me/rsvps`, and `organizer` as `GET /events/:eventId` sends it (the org, never the creating user) |
@@ -5026,9 +5054,9 @@ your incoming list.
 checks: the keyword filter, contact details, then OpenAI within one second. A
 room message that fails is stored hidden and counted toward a mute (except a contact detail, which is hidden but not counted). The Lobby has
 no moderation queue, so a failing post is refused with **422** and never stored.
-Contact details say what was found (*"This looks like a phone number. The Lobby is
-anonymous, so contact details can't go on it."*). Anything else reads
-*"This can't go in the Lobby."*, which tells a poster nothing about the filter.
+Contact details say what was found (*"This looks like a phone number. Everyone in
+the Lobby goes by a nickname, so contact details can’t go in it."*). Anything else reads
+*"This can’t go in the Lobby."*, which tells a poster nothing about the filter.
 
 If OpenAI doesn't answer inside the second, the post goes up, as a room message
 does. Then, as in the room, it is looked at again without the time limit, and

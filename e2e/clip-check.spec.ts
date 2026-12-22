@@ -1,6 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * A clip added by link is checked in the editor (SCRUM-1106): the size, poster
@@ -11,7 +10,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
 test.use({ storageState: "e2e/.auth/admin.json" })
 test.skip(!process.env.MEDIA_WORKER_URL, "needs the clip check on (MEDIA_WORKER_URL, any address: the route is stubbed)")
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let eventId: string | undefined
 
 test.afterAll(async () => {
@@ -67,9 +65,10 @@ test("a pasted clip is checked: facts, poster and copies saved; a refusal stops 
 
   await page.goto("/dashboard/events/new")
   await page.locator(`input[name="title"]:visible`).fill("e2e clip check (SCRUM-1106)")
-  await page.getByLabel("Description").fill("Saved by e2e/clip-check.spec.ts.")
-  await page.getByLabel("Starts").fill("2030-11-10T19:00")
-  await page.getByLabel("Ends").fill("2030-11-10T22:00")
+  // While the page streams, React keeps a hidden copy of the form beside the live one: fill the one that shows (SCRUM-1588).
+  await page.getByLabel("Description").filter({ visible: true }).fill("Saved by e2e/clip-check.spec.ts.")
+  await page.getByLabel("Starts").filter({ visible: true }).fill("2030-11-10T19:00")
+  await page.getByLabel("Ends").filter({ visible: true }).fill("2030-11-10T22:00")
   await page.getByRole("button", { name: "Save draft" }).first().click()
   await expect(page).toHaveURL(/\/dashboard\/events\/[0-9a-f-]{36}$/, { timeout: 30_000 })
   eventId = new URL(page.url()).pathname.split("/").pop()!

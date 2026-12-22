@@ -247,15 +247,15 @@ export function checkContactInfo(content: string): ModerationResult | null {
 /**
  * The sentence shown above the composer before sending.
  *
- * Names the room's promise rather than a rule: "the room is anonymous" is a
- * reason somebody can agree with, where "this is not allowed" is one they will
- * route around. Says what will happen, because it will: the message is removed
+ * Names the room's promise rather than a rule: "everyone here goes by a
+ * nickname" is a reason somebody can agree with, where "this is not allowed"
+ * is one they will route around. Says what will happen, because it will: the message is removed
  * on send, not judged later.
  */
 export function contactInfoWarning(findings: readonly ContactInfoFinding[]): string | null {
   if (findings.length === 0) return null
   const what = findings.map((f) => f.hint).join(" ")
-  return `${what} This room is anonymous — a message with contact details is removed before anyone sees it.`
+  return `${what} Everyone here goes by a nickname — a message with contact details is removed before anyone sees it.`
 }
 
 /*

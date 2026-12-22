@@ -4,7 +4,7 @@ import { isRazorpayReviewOrg, REVIEW_ORG_REFUSAL } from "./review-demo-org"
 import { Refusal } from "./refusal"
 
 import { auditInTx } from "@/lib/audit-log"
-import { ALREADY_DECIDED, decisionFrom, isWriteConflict, reasonFrom, refuseUnlessDecided } from "@/lib/decision"
+import { ALREADY_DECIDED, decisionFrom, isWriteConflict, reasonFrom, refuseUnconfirmedAddress, refuseUnlessDecided } from "@/lib/decision"
 import { getAuth } from "@/lib/auth"
 import { requireAdmin } from "@/lib/current-user"
 import { claimFlags, type ClaimFlag } from "@/lib/claim-flags"
@@ -16,7 +16,7 @@ import { db } from "@/lib/db"
 import { violatedConstraint } from "@/lib/prisma-errors"
 import { owningOrgFor, StaffMayNotCreate } from "@/lib/event-ownership"
 import { logger } from "@/lib/logger"
-import { notifyClaimant } from "@/lib/claim-decision-notify"
+import { claimantAddresses, notifyClaimant } from "@/lib/claim-decision-notify"
 import { appUrl } from "@/lib/email"
 
 /**
@@ -85,9 +85,11 @@ export async function fileEventClaim(
    */
   const session = await getAuth()
   let orgId: string | null = null
+  let filedBy: string | null = null
   if (session?.user && session.user.role !== "app_admin") {
     try {
       orgId = await owningOrgFor(session.user)
+      filedBy = session.user.id
     } catch (error) {
       if (error instanceof StaffMayNotCreate) return { ok: false, error: "Ask an owner or admin of your organization to claim this event." }
       orgId = null
@@ -177,6 +179,7 @@ export async function fileEventClaim(
         event_id: event.id,
         org_id: orgId,
         onboarding_id: input.onboardingId ?? null,
+        filed_by: filedBy,
         contact_email: email,
         note: input.note?.trim() || null,
         flags,
@@ -247,6 +250,7 @@ export async function decideEventClaim(
       status: true,
       org_id: true,
       onboarding_id: true,
+      filed_by: true,
       contact_email: true,
       event: { select: { id: true, title: true, ...curationSelect } },
     },
@@ -267,7 +271,7 @@ export async function decideEventClaim(
   const request = claim.onboarding_id
     ? await db.organiser_onboarding_requests.findUnique({
         where: { id: claim.onboarding_id },
-        select: { org_id: true, contact_email: true },
+        select: { org_id: true, contact_email: true, email_verified_at: true },
       })
     : null
   // Filing already refused a request that is not the claimant's own; checked
@@ -279,6 +283,7 @@ export async function decideEventClaim(
   const orgId = claim.org_id ?? request?.org_id ?? null
 
   if (decision === "approve") {
+    refuseUnconfirmedAddress(claim, request)
     if (!orgId) {
       throw new Refusal(
         "Approve their application first — there is no organisation to hand this to yet."
@@ -300,6 +305,9 @@ export async function decideEventClaim(
       )
     }
   }
+
+  // Read before the write, so the audit row can say that nobody could be told.
+  const [claimant] = await claimantAddresses([claim])
 
   /*
    * The race the check above cannot close.
@@ -349,7 +357,12 @@ export async function decideEventClaim(
         action: decision === "approve" ? "event_claim.approved" : "event_claim.declined",
         resource: "event_claim",
         resourceId: claimId,
-        details: { eventId: claim.event.id, title: claim.event.title, orgId },
+        details: {
+          eventId: claim.event.id,
+          title: claim.event.title,
+          orgId,
+          ...(claimant ? {} : { emailSent: false, emailSkipped: "address_unconfirmed" }),
+        },
       })
 
       if (decision !== "approve") return
@@ -375,11 +388,11 @@ export async function decideEventClaim(
     throw error
   }
 
-  // The claimant may have no account yet — the address on the claim is who
-  // we talk to. Superseded claims are not declines and are not written to.
+  // Superseded claims are not declines and are not written to.
+  if (!claimant) return { notified: false }
   const notified = await notifyClaimant({
-    to: claim.contact_email,
-    name: null,
+    to: claimant.email,
+    name: claimant.name,
     what: `the event ${claim.event.title}`,
     outcome: decision === "approve" ? "approved" : "declined",
     reason: trimmed || null,

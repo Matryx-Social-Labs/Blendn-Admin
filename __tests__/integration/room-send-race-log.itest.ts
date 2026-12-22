@@ -1,4 +1,6 @@
 import { NextRequest } from "next/server"
+import type { PrismaClient } from "@prisma/client"
+import { db as appDb } from "@/lib/db"
 
 /*
  * One log line per room send that reached the moderation race (SCRUM-1525, D-062).
@@ -26,7 +28,11 @@ jest.mock("@/lib/moderation/openai-moderation", () => ({
 const mockHere = jest.fn()
 jest.mock("@/lib/attendee-counts", () => ({
   ...jest.requireActual("@/lib/attendee-counts"),
-  hereNowFor: async (...a: unknown[]) => ({ hereCount: await mockHere(...a), hereConfirmed: 0 }),
+  // Everybody here now; the big-room rule reads hereCount + earlierCount (D-065).
+  hereNowFor: async (...a: unknown[]) => {
+    const hereCount = await mockHere(...a)
+    return { hereCount, hereConfirmed: hereCount, earlierCount: 0 }
+  },
 }))
 const emitted: string[] = []
 jest.mock("@/lib/socket-server", () => ({
@@ -53,6 +59,40 @@ const SMALL = 8
 const users: string[] = []
 const events: string[] = []
 const realSetTimeout = global.setTimeout
+
+/*
+ * A send leaves writes running after its response: the `clean` status, a review flag, the hide and
+ * auto-mute queries, and the product-events flush whose timer `runOnlyPendingTimers` fires. A measured
+ * run had each finished within ~20 ms of the test's end.
+ * A test ends when they have, so none of them runs into the next test or the clean-up. Counted on the
+ * app's own client (`lib/db`, its pool and timeouts), the one the routes use; closeDb closes it.
+ */
+let inFlight = 0
+let opsSeen = 0
+beforeAll(() => {
+  globalThis.prisma = appDb.$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        inFlight++
+        opsSeen++
+        try {
+          return await query(args)
+        } finally {
+          inFlight--
+        }
+      },
+    },
+  }) as unknown as PrismaClient
+})
+// shortcut: "settled" is no operation in flight for QUIET_POLLS polls in a row; a chain with a longer gap than that between two writes would be cut short. Upgrade to awaiting the route's own promises if one appears.
+const QUIET_POLLS = 5
+async function writesSettled() {
+  for (let quiet = 0, polls = 0; quiet < QUIET_POLLS; polls++) {
+    if (polls > 5000) throw new Error("the send's writes never settled")
+    await new Promise((r) => realSetTimeout(r, 1))
+    quiet = inFlight === 0 ? quiet + 1 : 0
+  }
+}
 
 afterAll(async () => {
   if (events.length) {
@@ -149,7 +189,10 @@ afterEach(async () => {
   // The spies first: restored after the clock, the setTimeout spy would put the fake one back.
   jest.restoreAllMocks()
   jest.useRealTimers()
-  await new Promise((r) => realSetTimeout(r, 200))
+  await writesSettled()
+  // The counter sees the routes' own client: were it to stop, the drain above would be a 5 ms sleep.
+  expect(opsSeen).toBeGreaterThan(0)
+  opsSeen = 0
 })
 
 describe.each(["group", "event"] as const)("the %s route", (route) => {

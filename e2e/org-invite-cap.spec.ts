@@ -1,10 +1,9 @@
 import { randomBytes, createHash } from "crypto"
 
 import { test, expect } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * An organisation has at most 50 unanswered invites out (SCRUM-1245).
@@ -22,7 +21,6 @@ import { statePathFor } from "./global-setup"
  * Every invite here is removed by id or exact address; the seed is untouched.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const RUN = Date.now()
 const address = (n: number | string) => `e2e.invite-cap.${RUN}.${n}@blendn.app`
 const CAP = 50
@@ -65,7 +63,8 @@ test("the 51st pending invite is refused on the Team page, writes no row, and a 
   const page = await context.newPage()
   await page.goto("/dashboard/organisation", { waitUntil: "domcontentloaded" })
   // Nothing is mailed from CI: the page says email is off before anything is sent.
-  await expect(page.getByText("Email is not configured.")).toBeVisible()
+  // `visible`: while the page streams, React keeps a hidden copy of the notice beside the live one (SCRUM-1588).
+  await expect(page.getByText("Email is not configured.").filter({ visible: true })).toBeVisible()
 
   const panel = page.getByRole("main").locator("section", { has: page.getByRole("heading", { level: 2, name: "Nightshift Collective" }) })
   const emailBox = panel.getByPlaceholder("colleague@yourcompany.com")

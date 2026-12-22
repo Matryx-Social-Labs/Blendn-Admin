@@ -24,9 +24,15 @@ export const MODERATION_RETRY_AFTER_SECONDS = 5
 export const MODERATION_UNAVAILABLE_MESSAGE =
   "This room is busy and messages can’t be checked right now. Try again in a few seconds."
 
-/** One count, and only ever on the failure path. */
+/**
+ * One count, and only ever on the failure path. Everybody checked in, here now
+ * or here earlier (D-065): a pocketed phone still receives the line, so the
+ * larger number is the safe one.
+ */
 async function isBigRoom(eventId: string | null): Promise<boolean> {
-  return eventId !== null && (await hereNowFor(eventId)).hereCount > BIG_ROOM_HERE_COUNT
+  if (eventId === null) return false
+  const { hereCount, earlierCount } = await hereNowFor(eventId)
+  return hereCount + earlierCount > BIG_ROOM_HERE_COUNT
 }
 
 /** The 503 a refused send answers with (also a retry of a held row, `lib/room-retry.ts`). */

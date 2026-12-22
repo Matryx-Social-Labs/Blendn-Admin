@@ -245,8 +245,12 @@ export async function closedPairKeys(userId: string): Promise<Set<string>> {
  * existing DM send path only looked one way, so someone you had blocked could
  * still be messaged by you, which is not what "block" means to either party.
  */
-export async function blockedEitherWay(a: string, b: string): Promise<boolean> {
-  const row = await db.blocked_users.findFirst({
+export async function blockedEitherWay(
+  a: string,
+  b: string,
+  client: Pick<Prisma.TransactionClient, "blocked_users"> = db
+): Promise<boolean> {
+  const row = await client.blocked_users.findFirst({
     where: {
       OR: [
         { blocker_id: a, blocked_id: b },
@@ -256,6 +260,25 @@ export async function blockedEitherWay(a: string, b: string): Promise<boolean> {
     select: { id: true },
   })
   return row !== null
+}
+
+/**
+ * Pairs (a, b) across two sides with a report between them, as `a|b` keys both
+ * ways, like `blocksBetween` (lib/crews/blocks.ts): filed by either one, and
+ * whatever became of it. It may only ever keep people apart: what is refused on
+ * it is answered as if there were nothing there, so nobody learns of a report.
+ */
+export async function reportsBetween(
+  as: readonly string[],
+  bs: readonly string[],
+  client: Pick<Prisma.TransactionClient, "user_reports"> = db
+): Promise<Set<string>> {
+  const [A, B] = [[...as], [...bs]]
+  const rows = await client.user_reports.findMany({
+    where: { OR: [{ reporter_id: { in: A }, reported_id: { in: B } }, { reporter_id: { in: B }, reported_id: { in: A } }] },
+    select: { reporter_id: true, reported_id: true },
+  })
+  return new Set(rows.flatMap((r) => [`${r.reporter_id}|${r.reported_id}`, `${r.reported_id}|${r.reporter_id}`]))
 }
 
 /**

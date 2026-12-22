@@ -3,16 +3,17 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { syncOccurrences } from "../lib/occurrences"
 import { openSession } from "../lib/presence-sessions"
 import { ensureOrgBrand } from "./seed-brand"
-import { describeLive, describeRefresh, holdSeedOccurrences, refreshSeededEvent } from "./seed-occurrences"
+import { describeLive, describeRefresh, holdSeedOccurrences, realGuestHolds, refreshSeededEvent } from "./seed-occurrences"
 import { mirrorToTigris, SEED_BUCKET, stayedHotlinked } from "./seed-media"
 import { environmentRefusal, TEST_ORG_NAMES } from "./test-accounts"
 import { CROWD_CHAT, CROWD_REVIEWS, CROWD_SIZE, ensureCrowd } from "./seed-blr-crowd"
 import PHOTOS from "./seed-blr-photos.json"
 import { realEventsWhere } from "../lib/event-kind"
+import { closeDb } from "../lib/db"
 import { leaveOtherRooms } from "./seed-one-room"
+import { resetSeededSocial } from "./seed-reset"
 import {
   HOME_SLUG,
-  cityMatchFor,
   clockFor,
   isHome,
   loadSeedCity,
@@ -22,6 +23,8 @@ import {
   neutralLink,
   placeVenues,
   seededEventsWhere,
+  retireSeededEvents,
+  staleSeededEventsWhere,
   slugPrefix,
   type Clock,
   type Fence,
@@ -51,19 +54,24 @@ import {
  * Times are offsets from the moment of the run, so the live event is live for
  * a few hours after `--apply`. Re-run `--apply` to put the clock back; it is
  * idempotent, and it resets the seeded RSVPs, check-ins and rooms on these
- * events (and only these events).
+ * events (and only these events): the seed's accounts' rows, and in a room the
+ * QA accounts', never anybody else's. It prints how many of those it left, per
+ * event, and a capped night counts real people going against its scenario
+ * (`resetSeededSocial`, SCRUM-1599).
  *
  * ## What it removes
  *
- * Every other Bangalore/Bengaluru event, **soft-deleted** (`deleted_at`), which
- * is what every read path filters on and what `seed-qa.ts` already does to
- * retire rows. A hard delete would cascade through check-ins, chat and ratings
- * a tester may be looking at. Running `seed:qa --apply` afterwards puts its own
- * Bengaluru events back — run this after it, not before.
+ * Only what this seed made and no longer lists: the city's `blr-` events in its
+ * own hands (its events organisation, or the admin's curated rows) whose slug is
+ * gone from `EVENTS`, **soft-deleted** (`deleted_at`). Never another seed's or a
+ * real organizer's event: it used to take every other Bengaluru event, and on
+ * staging that list named the pilot's night (D-063, SCRUM-1596). If a real person
+ * (anyone outside the QA accounts, `realPersonWhere`) checked in to, RSVPed to or
+ * wrote in one of them, it prints the event ids and exits 1 having written nothing.
  *
  * ## Needs
  *
- * The accounts from `seed-qa.ts` (attendees, the three product owners) and
+ * The accounts from `seed-qa.ts` (the attendees) and
  * `test-accounts.ts` (the organiser and its organisation), and the category
  * taxonomy (`seed-categories.ts`). Missing people are skipped with a warning
  * rather than invented — an account nobody has the password for is not one a
@@ -82,8 +90,7 @@ import {
  * that city's own zone: slugs `<slug>-…` instead of `blr-…`, the venues moved
  * into the city's box under neutral "(test)" names, the copy's Indian places
  * and rupee amounts swapped out (`scripts/seed-city.ts`). Its remove step
- * soft-deletes that city's other events only — never Bengaluru's, never
- * another city's. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
+ * takes that city's own retired `<slug>-` scenarios only, as above. It seats its own crowd (`<slug>.crowd.blendn.invalid`) and
  * never the named QA people, whose one open check-in stays in Bengaluru.
  *
  * A new country or city:
@@ -147,9 +154,6 @@ const PEOPLE = {
   imran: "imran.q@blendn.app",
   sneha: "sneha.p@blendn.app",
   vikram: "vikram.s@blendn.app",
-  sagar: "sagar.kishore@blendn.app",
-  hemanth: "hemanth.ramesh@blendn.app",
-  likhith: "likhith.gowda@blendn.app",
 } as const
 type Person = keyof typeof PEOPLE
 
@@ -352,7 +356,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free from Wood Street", Toilets: "Accessible toilet on the ground floor", Seating: "Chairs with backs at every table" },
       extra: { "Dress code": "Smart casual", Parking: "Valet on Wood Street", Age: "All ages" },
     },
-    social: { going: ["rohan", "kavya", "ananya", "sneha"], maybe: ["imran"], favorites: ["ananya", "vikram", "hemanth", "sagar"] },
+    social: { going: ["rohan", "kavya", "ananya", "sneha"], maybe: ["imran"], favorites: ["ananya", "vikram"] },
   },
   {
     slug: "blr-founders-breakfast",
@@ -381,7 +385,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Two steps at the front door; staff can help", Toilets: "Standard" },
       extra: { Format: "Seats rotate every 30 minutes", Frequency: "Every other Tuesday" },
     },
-    social: { going: ["sagar", "likhith", "imran"], favorites: ["hemanth", "ananya"] },
+    social: { going: ["imran"], favorites: ["ananya"] },
   },
   {
     slug: "blr-standup-tonight",
@@ -444,7 +448,6 @@ export const EVENTS: EventSpec[] = [
     },
     social: {
       going: ["sneha", "imran", "rohan", "kavya", "ananya"],
-      favorites: ["hemanth"],
       room: "active",
       chat: [
         ["sneha", "first time at a cupping, any tips?"],
@@ -485,7 +488,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free from Kasturba Road gate", Surface: "Grass and paved bandstand" },
       extra: { Level: "All levels", "What to wear": "Comfortable clothes" },
     },
-    social: { going: ["kavya", "sneha", "ananya"], favorites: ["rohan", "likhith", "ananya", "vikram"] },
+    social: { going: ["kavya", "sneha", "ananya"], favorites: ["rohan", "ananya", "vikram"] },
   },
 
   /* ── happening now ─────────────────────────────────────────────────────── */
@@ -519,19 +522,17 @@ export const EVENTS: EventSpec[] = [
       extra: { Duration: "About 2.5 hours with no interval", Parking: "Free parking in the hall compound" },
     },
     social: {
-      going: ["sneha", "likhith", "kavya"],
-      checkedIn: ["sneha", "likhith"],
-      favorites: ["hemanth"],
+      going: ["sneha", "kavya"],
+      checkedIn: ["sneha"],
       room: "active",
       chat: [
         ["sneha", "the balcony really does sound better"],
-        ["likhith", "saving two seats in row C if anyone's still outside"],
       ],
     },
   },
   {
     slug: "blr-ai-in-production-meetup",
-    scenario: "LIVE, busy (halfway through). Six inside, active room with announcement, sponsor, match preferences.",
+    scenario: "LIVE, busy (halfway through). Five personas and a crowd inside, active room with announcement, sponsor, match preferences.",
     title: "AI in Production — Bangalore Tech Meetup #42",
     short: "Three talks on shipping LLM features that survive real users.",
     description:
@@ -562,9 +563,9 @@ export const EVENTS: EventSpec[] = [
       extra: { Parking: "Visitor parking at basement 2, ₹60/hour", Food: "Pizza after the talks (veg and non-veg)" },
     },
     social: {
-      going: ["rohan", "kavya", "imran", "sneha", "vikram", "sagar", "hemanth"],
-      checkedIn: ["rohan", "kavya", "imran", "sneha", "vikram", "sagar"],
-      favorites: ["ananya", "likhith"],
+      going: ["rohan", "kavya", "imran", "sneha", "vikram"],
+      checkedIn: ["rohan", "kavya", "imran", "sneha", "vikram"],
+      favorites: ["ananya"],
       room: "active",
       announcement: "Talk 3 is starting in 5 minutes in the main hall. Pizza is out in the pantry right after!",
       chat: [
@@ -573,7 +574,7 @@ export const EVENTS: EventSpec[] = [
         ["imran", "the 800 ms budget talk was 🔥"],
         ["sneha", "is there a slide link anywhere?"],
         ["vikram", "they said the deck goes up on the meetup page tonight"],
-        ["sagar", "grabbing coffee at the back, come say hi"],
+        ["imran", "grabbing coffee at the back, come say hi"],
         ["kavya", "the wifi password is on the pillar near reception btw"],
         ["rohan", "saving seats in row 3 for talk 3"],
       ],
@@ -650,7 +651,7 @@ export const EVENTS: EventSpec[] = [
       extra: { "Kick-off": "One hour after doors", Parking: "Paid parking on Old Airport Road" },
     },
     social: {
-      going: ["rohan", "vikram", "hemanth"],
+      going: ["rohan", "vikram"],
       checkedIn: ["rohan", "vikram"],
       room: "locked",
       announcement: "The room is read-only for the second half — see you at the next screening!",
@@ -691,14 +692,13 @@ export const EVENTS: EventSpec[] = [
       extra: { Parking: "Palace Grounds parking, ₹100 per day", Kids: "Kids' workshop tent near Gate 1" },
     },
     social: {
-      going: ["ananya", "kavya", "sneha", "likhith"],
-      checkedIn: ["kavya", "likhith"],
-      favorites: ["rohan", "hemanth"],
+      going: ["ananya", "kavya", "sneha"],
+      checkedIn: ["kavya"],
+      favorites: ["rohan"],
       room: "active",
       chat: [
         ["kavya", "the bamboo pavilion near gate 2 is stunning"],
-        ["likhith", "anyone going to the 3 PM studio talk?"],
-        ["kavya", "yes, meet at the info desk at 2:50"],
+        ["kavya", "going to the 3 PM studio talk? meet at the info desk at 2:50"],
       ],
     },
   },
@@ -784,16 +784,16 @@ export const EVENTS: EventSpec[] = [
       extra: { Distance: "70 km round trip", Pace: "22–25 km/h on the flat" },
     },
     social: {
-      going: ["vikram", "rohan", "sagar", "ananya"],
-      checkedOut: ["vikram", "rohan", "sagar", "ananya"],
+      going: ["vikram", "rohan", "ananya"],
+      checkedOut: ["vikram", "rohan", "ananya"],
       ratings: [
         ["vikram", 5, "That sunrise above the clouds was worth the 4 AM alarm."],
-        ["sagar", 4, "Great group. The descent was cold — bring a jacket."],
+        ["rohan", 4, "Great group. The descent was cold — bring a jacket."],
       ],
       room: "archived",
       chat: [
         ["vikram", "made it to the top 🙌"],
-        ["sagar", "clouds below us, unreal"],
+        ["ananya", "clouds below us, unreal"],
         ["rohan", "dosa place was perfect, thanks for organising"],
       ],
     },
@@ -853,7 +853,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free via the Domlur gate" },
       extra: { Language: "Kannada with English subtitles", Runtime: "2 hours 30 minutes" },
     },
-    social: { going: ["ananya", "rohan", "kavya", "hemanth"], favorites: ["sneha"] },
+    social: { going: ["ananya", "rohan", "kavya"], favorites: ["sneha"] },
   },
   {
     slug: "blr-pottery-workshop",
@@ -881,7 +881,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Ground-floor studio, one small step", Seating: "Wheel stools; standing option available" },
       extra: { Price: "₹2,800 including firing and glazing", Group: "Maximum 12" },
     },
-    social: { going: ["ananya", "kavya", "sneha", "imran", "rohan", "vikram", "likhith"], favorites: ["sagar"] },
+    social: { going: ["ananya", "kavya", "sneha", "imran", "rohan", "vikram"] },
   },
   {
     slug: "blr-chefs-table-lupa",
@@ -909,7 +909,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Lift to Level 1 of 1 MG Road Mall", Seating: "Counter stools; a lower table is available on request" },
       extra: { Price: "₹6,500 per person, pairing ₹3,000", "Dress code": "Smart casual" },
     },
-    social: { going: ["rohan", "kavya", "imran", "sneha", "sagar", "likhith"], waitlisted: ["ananya"], favorites: ["vikram"] },
+    social: { going: ["rohan", "kavya", "imran", "sneha"], waitlisted: ["ananya"], favorites: ["vikram"] },
   },
   {
     slug: "blr-techno-warehouse",
@@ -939,7 +939,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Via the Lalit Ashok lobby, lift to the club", Toilets: "Accessible toilet in the lobby" },
       extra: { Age: "21+ strictly", Door: "Guest list only", Lockers: "₹200 at the cloakroom" },
     },
-    social: { going: ["vikram", "rohan", "imran"], favorites: ["kavya", "hemanth"] },
+    social: { going: ["vikram", "rohan", "imran"], favorites: ["kavya"] },
   },
   {
     slug: "blr-singles-mixer",
@@ -1081,7 +1081,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free, lift to all floors", Toilets: "Accessible toilets on each floor", "Quiet room": "Level 2" },
       extra: { Prizes: "₹5,00,000 across three tracks", "Team size": "1–4" },
     },
-    social: { going: ["imran", "vikram", "likhith", "hemanth"], favorites: ["rohan", "ananya", "sagar"], sponsor: "proposed" },
+    social: { going: ["imran", "vikram"], favorites: ["rohan", "ananya"], sponsor: "proposed" },
   },
   {
     slug: "blr-rooftop-sundowner",
@@ -1113,7 +1113,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Express lift from the WTC lobby", Toilets: "Accessible toilet on the 31st floor" },
       extra: { Age: "21+", Parking: "WTC basement parking" },
     },
-    social: { going: ["sneha", "kavya", "rohan"], favorites: ["ananya", "vikram", "imran", "hemanth", "likhith"] },
+    social: { going: ["sneha", "kavya", "rohan"], favorites: ["ananya", "vikram", "imran"] },
   },
   {
     slug: "blr-cubbon-10k-run-club",
@@ -1143,7 +1143,7 @@ export const EVENTS: EventSpec[] = [
       access: { Surface: "Paved inner roads, gentle slopes" },
       extra: { Distance: "5K or 10K", "After-run": "Breakfast at Airlines Hotel" },
     },
-    social: { going: ["sagar", "vikram"], favorites: ["kavya", "sneha", "rohan"] },
+    social: { going: ["vikram"], favorites: ["kavya", "sneha", "rohan"] },
   },
 
   /* ── must NOT reach an attendee ────────────────────────────────────────── */
@@ -1223,7 +1223,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Ground floor" },
       extra: { Visibility: "Link only" },
     },
-    social: { going: ["hemanth", "sagar", "likhith"] },
+    social: { going: ["ananya", "rohan", "kavya"] },
   },
   {
     slug: "blr-deleted-listing",
@@ -1272,7 +1272,8 @@ const CROWD: Record<string, NonNullable<Social["crowd"]>> = {
   "blr-nandi-sunrise-ride": { going: 16, attended: 14, rated: 8, chat: 2 },
   "blr-sunday-soul-sante": { going: 30, attended: 28, rated: 10 },
   "blr-open-air-cinema": { going: 25, interested: 10 },
-  "blr-chefs-table-lupa": { waitlisted: 2, interested: 6 },
+  "blr-pottery-workshop": { going: 1 },
+  "blr-chefs-table-lupa": { going: 2, waitlisted: 2, interested: 6 },
   "blr-techno-warehouse": { going: 35, interested: 12 },
   "blr-singles-mixer": { going: 30, interested: 15 },
   "blr-author-evening-atta-galatta": { going: 10, interested: 12 },
@@ -1342,14 +1343,15 @@ async function mediaFor(spec: EventSpec) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Rows other seed scripts own and that are not the city's *listings*:
- * `seed-me-demo.ts` gives one account an unlisted, already-ended history for
- * the Me tab. Hiding those empties somebody's profile, not the city's feed.
+ * A real person is on an event the run would soft-delete: name it, fail, soft-delete nothing (D-063). Checked before
+ * any write, and again at the remove itself, where only the seed's own crowd and brand rows can have been written.
  */
-const KEEP_SLUG_PREFIXES = ["me-demo-"]
-const notOurs = (city: SeedCity) => ({
-  AND: [{ slug: { not: { startsWith: slugPrefix(city) } } }, ...KEEP_SLUG_PREFIXES.map((p) => ({ NOT: { slug: { startsWith: p } } }))],
-})
+function refusedForRealGuests(eventIds: string[]): boolean {
+  if (eventIds.length === 0) return false
+  console.error(`REFUSING: somebody outside the QA accounts checked in to, RSVPed to or wrote in these events; none soft-deleted:\n${eventIds.map((id) => `    ${id}`).join("\n")}`)
+  process.exitCode = 1
+  return true
+}
 
 /** As if the reminder sweep already ran, except on the event that is waiting for it. */
 const remindedAt = (spec: EventSpec, start: Date): Date | null =>
@@ -1367,9 +1369,9 @@ async function placeDays(spec: EventSpec, eventId: string, start: Date, end: Dat
  * `--refresh-times`: every scenario event back at its offset from now, its days
  * re-synced, and a room the archive sweep closed reopened — nothing else
  * (SCRUM-482). `--apply` resets these events' RSVPs, check-ins and rooms under
- * whoever is testing, and soft-deletes every other event in the city, seed-qa's
- * live one included; this is the only way back to a live event that does
- * neither. The seeded check-ins and RSVPs stay where they were, as with
+ * the QA accounts testing on them; this is the only way back to a live event that does not.
+ * An event a real person is on has its reminder and rating request marked sent
+ * (`refreshSeededEvent`, D-077). The seeded check-ins and RSVPs stay where they were, as with
  * `seed-qa.ts --refresh-times`.
  */
 async function refreshTimes() {
@@ -1416,16 +1418,17 @@ async function clean(city: SeedCity, events: EventSpec[], venues: Record<VenueKe
   const org = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true } })
   const seeded = { ...seededEventsWhere(city, events.map((e) => e.slug), { orgId: org?.id ?? null, adminId: admin.id }), ...realEventsWhere }
   const seededVenues = { name: { in: Object.values<VenueSpec>(venues).map((v) => v.name) }, city: city.name, deleted_at: null }
-  const [eventCount, venueCount] = await Promise.all([db.events.count({ where: seeded }), db.venues.count({ where: seededVenues })])
-  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${eventCount} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  const [{ doomed, refused }, venueCount] = await Promise.all([retireSeededEvents(db, seeded, false), db.venues.count({ where: seededVenues })])
+  console.log(`${APPLY ? "Soft-delete" : "Would soft-delete"} ${doomed.length} ${slugPrefix(city)}* event(s) and ${venueCount} seeded venue(s) in ${city.name}. Nothing else.`)
+  if (refusedForRealGuests(refused)) return
   if (!APPLY) {
     console.log("\nDry run. Re-run with --apply to write.\n")
     return
   }
-  const at = new Date()
-  const gone = await db.events.updateMany({ where: seeded, data: { deleted_at: at, updated_at: at } })
-  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: at } })
-  console.log(`soft-deleted ${gone.count} event(s) and ${removed.count} venue(s)\n`)
+  const { refused: late, retired } = await retireSeededEvents(db, seeded, true)
+  if (refusedForRealGuests(late)) return
+  const removed = await db.venues.updateMany({ where: seededVenues, data: { deleted_at: new Date() } })
+  console.log(`soft-deleted ${retired} event(s) and ${removed.count} venue(s)\n`)
 }
 
 async function main() {
@@ -1480,23 +1483,27 @@ function cityRun() {
   return run
 }
 
-/** `--apply` (and its dry run): the city's other events out, its scenarios in. */
+/** `--apply` (and its dry run): its own retired scenarios out, the current ones in. */
 async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venues: Record<VenueKey, VenueSpec>) {
   /*
    * Never a venue day (F10). They are made by people going live, not by this
    * seed, and soft-deleting one takes a room and everybody's check-ins in it
    * out from under them on staging. Never another city's events either: the
-   * match is this city's catalogue names (`cityMatchFor`).
+   * match is this city's catalogue names (`cityMatchFor`, in `staleSeededEventsWhere`).
    */
-  const cityMatch = cityMatchFor(city)
-  const doomed = await db.events.findMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    select: { slug: true, title: true, status: true },
-    orderBy: { start_time: "asc" },
-  })
-  const names = isHome(city) ? "Bengaluru / Bangalore" : city.matchKeys.join(" / ")
-  console.log(`Soft-delete ${doomed.length} existing ${city.name} event(s) — city ${names} only, no other city's:`)
+  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
+  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
+  if (!organiser || !admin) {
+    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
+    process.exitCode = 1
+    return
+  }
+  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
+  const stale = staleSeededEventsWhere(city, events.map((e) => e.slug), { orgId: eventsOrg?.id ?? null, adminId: admin.id })
+  const { doomed, refused } = await retireSeededEvents(db, stale, false)
+  console.log(`Soft-delete ${doomed.length} retired ${slugPrefix(city)}* scenario event(s) of this seed's own — no other event:`)
   for (const e of doomed) console.log(`    - ${e.slug.padEnd(40)} ${e.status.padEnd(10)} ${e.title}`)
+  if (refusedForRealGuests(refused)) return
 
   console.log(`\nSeed ${events.length} scenario events:`)
   for (const e of events) {
@@ -1510,14 +1517,6 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
   }
 
   /* ── who ──────────────────────────────────────────────────────────────── */
-  const organiser = await db.user.findUnique({ where: { email: ORGANISER_EMAIL }, select: { id: true } })
-  const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL }, select: { id: true } })
-  if (!organiser || !admin) {
-    console.error(`REFUSING: ${ORGANISER_EMAIL} / ${ADMIN_EMAIL} missing — run scripts/test-accounts.ts (or seed:qa) first.`)
-    process.exitCode = 1
-    return
-  }
-  const eventsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.events }, select: { id: true, display_name: true } })
   const venuesOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.venues }, select: { id: true } })
   const venueOwner = await db.user.findUnique({ where: { email: "venue.owner@blendn.app" }, select: { id: true } })
   const brandsOrg = await db.organisations.findFirst({ where: { display_name: TEST_ORG_NAMES.brands }, select: { id: true } })
@@ -1543,11 +1542,9 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
     : null
 
   /* ── remove ───────────────────────────────────────────────────────────── */
-  const removed = await db.events.updateMany({
-    where: { ...cityMatch, deleted_at: null, ...notOurs(city), ...realEventsWhere },
-    data: { deleted_at: new Date(), updated_at: new Date() },
-  })
-  console.log(`\nsoft-deleted ${removed.count} event(s)`)
+  const removal = await retireSeededEvents(db, stale, true)
+  if (refusedForRealGuests(removal.refused)) return
+  console.log(`\nsoft-deleted ${removal.retired} event(s)`)
 
   /* ── venues ───────────────────────────────────────────────────────────── */
   const venueIds: Partial<Record<VenueKey, string>> = {}
@@ -1637,9 +1634,12 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
       reminded_at: remindedAt(spec, start),
       pre_suspension_status: null,
     }
+    // Asked before the write, so the row never reads "not reminded" under a real person going (D-077).
+    const existing = await db.events.findUnique({ where: { slug: spec.slug }, select: { id: true } })
+    const holds = existing ? await realGuestHolds(db, existing.id) : {}
     const event = await db.events.upsert({
       where: { slug: spec.slug },
-      update: fields,
+      update: { ...fields, ...holds },
       create: { slug: spec.slug, ...fields, created_at: createdAt },
     })
 
@@ -1793,6 +1793,12 @@ async function seedSocial(
   const s = spec.social ?? {}
   const everyone = [...ctx.ids(Object.keys(PEOPLE) as Person[]), ...ctx.crowdIds]
 
+  const reset = await resetSeededSocial(db, eventId, everyone, ctx.organiserId)
+  const { left } = reset
+  if (left.rsvps + left.checkIns + left.members + left.messages > 0) {
+    console.log(`    kept, of people outside the QA accounts: ${left.rsvps} RSVP(s) (${left.going} going), ${left.checkIns} check-in(s), ${left.members} room member(s), ${left.messages} message(s)`)
+  }
+
   /*
    * This event's slice of the crowd. The start rotates by slug so each event
    * draws a different mix, and neighbouring events overlap — the same faces
@@ -1803,9 +1809,15 @@ async function seedSocial(
   const offset = [...spec.slug].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % Math.max(1, ctx.crowdIds.length)
   const rotated = [...ctx.crowdIds.slice(offset), ...ctx.crowdIds.slice(0, offset)]
   const take = (from: number, count = 0) => rotated.slice(from, from + Math.min(count, CROWD_SIZE))
-  const crowdGoing = take(0, c.going)
-  const crowdWaitlisted = take(crowdGoing.length, c.waitlisted)
-  const crowdInterested = take(crowdGoing.length + crowdWaitlisted.length, c.interested)
+  const scenarioCrowdGoing = take(0, c.going)
+  const crowdWaitlisted = take(scenarioCrowdGoing.length, c.waitlisted)
+  const crowdInterested = take(scenarioCrowdGoing.length + crowdWaitlisted.length, c.interested)
+  // A capped night keeps its scenario's going count ("5 SPOTS LEFT", FULL): real people going take the seed's seats,
+  // the crowd's first, before anything below is drawn from them.
+  const named = ctx.ids(s.going)
+  const seats = spec.capacity == null ? Infinity : Math.max(0, named.length + scenarioCrowdGoing.length - left.going)
+  const namedGoing = named.slice(0, seats)
+  const crowdGoing = scenarioCrowdGoing.slice(0, Math.max(0, seats - named.length))
   /*
    * Inside: this live room's own slice. One person is open in one room at most
    * (SCRUM-705), so the same crowd faces inside two live rooms would be moved
@@ -1818,19 +1830,10 @@ async function seedSocial(
   const crowdAttended = crowdGoing.slice(0, c.attended ?? 0)
   const crowdRated = crowdAttended.slice(0, c.rated ?? 0)
 
-  const going = [...ctx.ids(s.going), ...crowdGoing]
+  const going = [...namedGoing, ...crowdGoing]
   const maybe = ctx.ids(s.maybe)
   const waitlisted = [...ctx.ids(s.waitlisted), ...crowdWaitlisted]
   const favorites = [...ctx.ids(s.favorites), ...crowdInterested]
-
-  await db.event_rsvps.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_favorites.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_ratings.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_match_preferences.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.presence_sessions.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_check_ins.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: ctx.organiserId } })
-  await db.chat_groups.deleteMany({ where: { event_id: eventId } })
 
   // RSVP'd over the fortnight before, in order — the waitlist promotes by created_at.
   const rsvpAt = (i: number) => new Date(Math.min(start.getTime(), NOW.getTime()) - 14 * 24 * HOUR + i * 5 * HOUR)
@@ -1870,6 +1873,8 @@ async function seedSocial(
         latitude: ctx.venue.lat,
         longitude: ctx.venue.lng,
         device_info: { platform: i % 2 ? "android" : "ios", source: "seed-blr-scenarios" },
+        // Seen now (D-065): here for the first 30 minutes after seeding, then "here earlier" (seeded people never
+        // ping). `--refresh-times` moves the clock, not this: re-seed the scenario to bring the room back.
         last_seen_at: new Date(),
       },
     })
@@ -1928,24 +1933,28 @@ async function seedSocial(
       ...talkers.map((id, i) => [id, CROWD_CHAT[(i + offset) % CROWD_CHAT.length]] as [string, string]),
     ]
     const archived = s.room === "archived"
-    const room = await db.chat_groups.create({
-      data: {
-        event_id: eventId,
-        type: "event",
-        name: spec.title,
-        description: `The room for everyone at ${spec.title}.`,
-        rules: "Be kind. No selling, no spam, no sharing other people's details.",
-        status: s.room,
-        member_count: archived ? 0 : members.length,
-        created_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 20 * HOUR),
-      },
-    })
+    const roomData = {
+      type: "event" as const,
+      name: spec.title,
+      description: `The room for everyone at ${spec.title}.`,
+      rules: "Be kind. No selling, no spam, no sharing other people's details.",
+      status: s.room,
+      member_count: archived ? 0 : members.length + left.members,
+    }
+    // A room a real person is in was kept (`resetSeededSocial`): refilled, their rows and handles as they were.
+    const room = reset.roomId
+      ? await db.chat_groups.update({ where: { id: reset.roomId }, data: roomData })
+      : await db.chat_groups.create({ data: { ...roomData, event_id: eventId, created_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 20 * HOUR) } })
+    const taken = new Set(
+      (await db.chat_group_members.findMany({ where: { chat_group_id: room.id }, select: { anonymous_name: true } })).map((m) => m.anonymous_name)
+    )
+    const handles = Array.from({ length: members.length + taken.size }, (_, i) => handle(i)).filter((h) => !taken.has(h))
     for (const [i, user_id] of members.entries()) {
       await db.chat_group_members.create({
         data: {
           chat_group_id: room.id,
           user_id,
-          anonymous_name: handle(i),
+          anonymous_name: handles[i],
           status: archived ? "left" : "active",
           joined_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 60 * MIN + i * 5 * MIN),
         },
@@ -2017,5 +2026,6 @@ if (require.main === module) {
       console.error(e)
       process.exitCode = 1
     })
-    .finally(() => db.$disconnect())
+    // lib/db's pool too (built by syncOccurrences in --refresh-times and --apply): left open, it held the process 5 minutes idle (SCRUM-1598).
+    .finally(() => Promise.all([db.$disconnect(), closeDb()]))
 }

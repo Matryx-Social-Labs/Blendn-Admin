@@ -413,6 +413,31 @@ describe("the Tier B cooldown cannot be sidestepped (H1, the rate-limit scan)", 
     expect(await changes(me.id)).toBe(3)
   })
 
+  it("a change that waited for the row is stamped when it lands, not when it was asked for", async () => {
+    const me = await who("mv-cd-waited")
+    let asked!: ReturnType<typeof put>
+    const released = await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM profiles WHERE id = ${me.id} FOR UPDATE`
+        asked = put(me, { home_state: "goa" })
+        // Until Postgres says the write is waiting for this row. Asked outside `tx`: inside one, the first answer is repeated.
+        for (let i = 0; ; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          const [{ n }] = await db.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+          if (n > 0) return Date.now()
+          if (i === 250) throw new Error("the write never waited for the row")
+        }
+      },
+      { timeout: 15_000 }
+    )
+    expect((await asked).status).toBe(200)
+
+    const row = await db.profiles.findUniqueOrThrow({ where: { id: me.id }, select: { tier_b_changes: true, tier_b_changed_at: true } })
+    expect(row.tier_b_changed_at!.getTime()).toBeGreaterThanOrEqual(released)
+    expect(row.tier_b_changes).toEqual([row.tier_b_changed_at])
+  })
+
   it("ten PUTs at once, alternating values: at most three changes land, each counted, the stamp on the last", async () => {
     const me = await who("mv-cd-ten")
     await db.profiles.update({ where: { id: me.id }, data: { home_state: "kerala" } })

@@ -26,15 +26,16 @@ jest.mock("@/lib/claim-decision-notify", () => ({
   notifyClaimant: (...a: unknown[]) => mockNotify(...a),
 }))
 
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { NextRequest } from "next/server"
 import type { ReactNode } from "react"
 
 import { VenueClaimForm } from "@/app/claim/venue/[venueId]/claim-form"
+import { POST as verifyRoute } from "@/app/api/onboarding/verify/route"
 
 import { db as appDb } from "@/lib/db"
 import { signAccessToken } from "@/lib/mobile-auth"
-import { fileEventClaim } from "@/lib/event-claim-actions"
+import { decideEventClaim, fileEventClaim } from "@/lib/event-claim-actions"
 import { decideVenueClaim, filePublicVenueClaim, getVenueClaimQueue } from "@/lib/venue-claim-actions"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 
@@ -53,6 +54,7 @@ const orgs: string[] = []
 afterAll(async () => {
   await db.venue_claims.deleteMany({ where: { venue_id: { in: venues } } })
   await db.venues.deleteMany({ where: { id: { in: venues } } })
+  await db.onboarding_email_tokens.deleteMany({ where: { request_id: { in: requests } } })
   await db.organiser_onboarding_requests.deleteMany({ where: { id: { in: requests } } })
   await cleanup(users, events)
   await db.organisations.deleteMany({ where: { id: { in: orgs } } })
@@ -254,6 +256,22 @@ describe("filing a venue claim with no account", () => {
   })
 })
 
+/** The link an application's address gets, and the click on it. */
+async function linkFor(requestId: string) {
+  const token = randomUUID()
+  await db.onboarding_email_tokens.create({
+    data: { token_hash: createHash("sha256").update(token).digest("hex"), request_id: requestId, expires_at: new Date(Date.now() + 3_600_000) },
+  })
+  return () =>
+    verifyRoute(
+      new NextRequest("http://localhost/api/onboarding/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": mockIp },
+        body: JSON.stringify({ token }),
+      })
+    )
+}
+
 describe("deciding a no-account venue claim", () => {
   // A real admin row: requireAdmin reads the caller's role from the database (step 18).
   let adminId = ""
@@ -270,8 +288,8 @@ describe("deciding a no-account venue claim", () => {
   const approve = (requestId: string, orgId: string) =>
     db.organiser_onboarding_requests.update({ where: { id: requestId }, data: { status: "approved", org_id: orgId } })
 
-  async function filed() {
-    const venueId = await venue()
+  async function filed(on?: string) {
+    const venueId = on ?? (await venue())
     const app = await application()
     const result = await filePublicVenueClaim({ venueId, contactEmail: app.contact_email, onboardingId: app.id })
     if (!result.ok) throw new Error(result.error)
@@ -294,6 +312,19 @@ describe("deciding a no-account venue claim", () => {
     expect(await rowNow()).toMatchObject({ waitingOn: "email" })
     await expect(decideVenueClaim(claimId, "approve")).rejects.toThrow(/not confirmed yet/)
     expect(await ownerOf(venueId)).toBeNull()
+  })
+
+  it("goes on once the link is clicked, also when the application was approved first (SCRUM-1375)", async () => {
+    const { venueId, app, claimId } = await filed()
+    const click = await linkFor(app.id)
+    const orgId = await org()
+    await approve(app.id, orgId)
+    asAdmin()
+    await expect(decideVenueClaim(claimId, "approve")).rejects.toThrow(/not confirmed yet/)
+
+    expect((await click()).status).toBe(200)
+    await decideVenueClaim(claimId, "approve")
+    expect(await ownerOf(venueId)).toBe(orgId)
   })
 
   it("refuses to approve a confirmed claim whose application is not approved", async () => {
@@ -343,6 +374,26 @@ describe("deciding a no-account venue claim", () => {
       notified: false,
     })
     expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it("tells the other claimants of an approved venue only where their own address is confirmed", async () => {
+    const winner = await filed()
+    await confirm(winner.app.id)
+    await approve(winner.app.id, await org())
+    const confirmed = await filed(winner.venueId)
+    await confirm(confirmed.app.id)
+    const unconfirmed = await filed(winner.venueId)
+
+    asAdmin()
+    mockNotify.mockClear()
+    await decideVenueClaim(winner.claimId, "approve")
+    expect(mockNotify.mock.calls.map(([mail]) => [mail.to, mail.outcome]).sort()).toEqual(
+      [
+        [winner.app.contact_email, "approved"],
+        [confirmed.app.contact_email, "declined"],
+      ].sort()
+    )
+    expect(await db.venue_claims.findUniqueOrThrow({ where: { id: unconfirmed.claimId } })).toMatchObject({ status: "declined" })
   })
 
   it("refuses to approve over an owner given since the claim was filed", async () => {
@@ -451,6 +502,65 @@ describe("deciding a no-account venue claim", () => {
         expect.stringMatching(/GSTIN passes its checksum only/),
       ])
     )
+  })
+})
+
+describe("deciding a no-account event claim (SCRUM-1375)", () => {
+  it("waits for the address like a venue's, and the link still works once the application is approved", async () => {
+    const adminId = await makeUser(testId("cfe_admin"), "app_admin")
+    users.push(adminId)
+    const eventId = await makeEvent(adminId)
+    events.push(eventId)
+    const start = new Date(Date.now() + 3 * 86_400_000)
+    await db.events.update({
+      where: { id: eventId },
+      data: { curated_at: new Date(), start_time: start, end_time: new Date(start.getTime() + 3 * 3_600_000) },
+    })
+    const app = await application("organizer")
+    const orgId = await org()
+    const click = await linkFor(app.id)
+    const claim = await db.event_claims.create({
+      data: { event_id: eventId, onboarding_id: app.id, contact_email: app.contact_email, status: "pending" },
+    })
+    // Approved by a reviewer before the applicant clicked.
+    await db.organiser_onboarding_requests.update({ where: { id: app.id }, data: { status: "approved", org_id: orgId } })
+    const hostOf = async () =>
+      (await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { organizer_org_id: true } })).organizer_org_id
+    mockGetAuth.mockResolvedValue({ user: { id: adminId, role: "app_admin" } })
+
+    await expect(decideEventClaim(claim.id, "approve")).rejects.toThrow(/not confirmed yet/)
+    expect(await hostOf()).toBeNull()
+    expect(await db.event_claims.findUniqueOrThrow({ where: { id: claim.id } })).toMatchObject({ status: "pending", org_id: null })
+
+    expect((await click()).status).toBe(200)
+
+    await decideEventClaim(claim.id, "approve")
+    expect(await hostOf()).toBe(orgId)
+  })
+})
+
+describe("an event claim filed signed in (SCRUM-1638)", () => {
+  it("records who filed it", async () => {
+    const hostId = await makeUser(testId("cfe_host"), "organizer")
+    users.push(hostId)
+    const orgId = await org()
+    await db.organisation_members.create({ data: { org_id: orgId, user_id: hostId, role: "owner" } })
+    const eventId = await makeEvent(hostId)
+    events.push(eventId)
+    const start = new Date(Date.now() + 3 * 86_400_000)
+    await db.events.update({
+      where: { id: eventId },
+      data: { curated_at: new Date(), start_time: start, end_time: new Date(start.getTime() + 3 * 3_600_000) },
+    })
+    mockGetAuth.mockResolvedValue({ user: { id: hostId, role: "organizer" } })
+
+    const result = await fileEventClaim({ eventId, contactEmail: "bookings@itest.invalid" })
+    if (!result.ok) throw new Error(result.error)
+    expect(await db.event_claims.findUniqueOrThrow({ where: { id: result.claimId } })).toMatchObject({
+      org_id: orgId,
+      onboarding_id: null,
+      filed_by: hostId,
+    })
   })
 })
 

@@ -1,8 +1,7 @@
 import { test, expect, chromium, type Browser } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { randomUUID } from "node:crypto"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1269 driven: the free window is 90 days from the first night with 8
@@ -14,7 +13,6 @@ import { randomUUID } from "node:crypto"
  * that wrote it was over the load limit for a local dev server.
  */
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const DAY = 24 * 60 * 60 * 1000
 const tag = `e2e-free-window-${randomUUID().slice(0, 8)}`
 const PLAN_DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })

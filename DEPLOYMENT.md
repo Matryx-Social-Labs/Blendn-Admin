@@ -161,7 +161,9 @@ Staging's pre-deploy command is `npm run railway:predeploy`
 migrations, then `scripts/test-accounts.ts`. That creates or repairs one
 dashboard account per role — admin, organizer, venue owner and sponsor; the
 addresses are `TEST_ACCOUNTS` in that script — with their organisations and
-memberships, and sets their password to `SEED_PASSWORD`.
+memberships, and sets their password to `SEED_PASSWORD`. Staff members' own
+accounts (`STAFF_ACCOUNTS`) never have it: the step clears one a seed left there,
+and they set their own through "Forgot password".
 
 - **Staging only.** It writes nothing when `SEED_PASSWORD` is unset, and nothing
   on any Railway environment but `staging` even when it is set — production and
@@ -555,11 +557,17 @@ npm start
 The chat sweeper hard-deletes room and Lobby content 180 days after a room
 closes, on every pass from boot (`lib/lobby-retention.ts`, `docs/RETENTION.md`).
 There is no environment variable that makes it a dry run or turns it off, so a
-deploy that carries it deletes. Production takes it only once the privacy
-policy's retention section is live (SCRUM-1138). To stop it in an emergency,
-roll back to a deployment from before it: there the purge is a dry run, unless
-the service has `LOBBY_PURGE=delete` set. A pass that has already started
-finishes its batch.
+deploy that carries it deletes. The order with the privacy policy's retention
+section (SCRUM-1138) depends on the database:
+
+- **Rebuilt empty:** there is nothing to delete. Deploy first, and merge the
+  retention page as soon as the deployment reads SUCCESS, the same day.
+- **Any rows kept:** the page goes live first, after a count of what the first
+  pass would delete and the owner's yes.
+
+To stop it in an emergency, roll back to a deployment from before it: there the
+purge is a dry run, unless the service has `LOBBY_PURGE=delete` set. A pass that
+has already started finishes its batch.
 
 ## Operating production
 

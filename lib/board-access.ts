@@ -359,7 +359,7 @@ export async function checkBoardText(text: string): Promise<BoardTextVerdict> {
   const contact = checkContactInfo(text)
   if (contact) {
     return {
-      refusal: `${contact.reason} The Lobby is anonymous, so contact details can’t go on it.`,
+      refusal: `${contact.reason} Everyone in the Lobby goes by a nickname, so contact details can’t go in it.`,
       unchecked: false,
     }
   }

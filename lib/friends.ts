@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { logger } from "@/lib/logger"
 import { db } from "@/lib/db"
 import { publicSiteOrigin } from "@/lib/env"
-import { conversationPair } from "@/lib/conversations"
+import { conversationPair, reportsBetween } from "@/lib/conversations"
 import { sendPushNotification } from "@/lib/push-notifications"
 import { UNNAMED, cameFromMatch, holdingPair, matchSelect } from "@/lib/conversation-identity"
 import { dropCrewInvitesBetween } from "@/lib/crews/blocks"
@@ -123,7 +123,7 @@ export const eitherWay = (a: string, b: string) => ({
 
 /**
  * Serialise everything that changes one pair's standing — an ask, an accept,
- * a block — for the length of the caller's transaction.
+ * a block, a report — for the length of the caller's transaction.
  *
  * Two people asking each other in the same instant would otherwise each miss
  * the other's uncommitted row and both wait forever; an accept racing a block
@@ -137,31 +137,37 @@ export async function lockPair(tx: Prisma.TransactionClient, a: string, b: strin
 }
 
 /** What `pairIsLinked` reads: a transaction client, or `db`. */
-type LinkReader = Pick<Prisma.TransactionClient, "friendships" | "private_conversations" | "friend_requests">
+type LinkReader = Pick<Prisma.TransactionClient, "friendships" | "private_conversations" | "friend_requests" | "user_reports">
 
 /**
  * Do these two people already have anything between them?
  *
  * True when ANY of these holds: a friendship; any conversation row, open OR
- * closed; any friend request, including a withdrawn or a dismissed one. The one
+ * closed; any friend request, including a withdrawn or a dismissed one; a report
+ * by either about the other (`reportsBetween`, SCRUM-1501). The one
  * question every surface that would CREATE a link between two people asks first
  * — the mutual like, the board ask and accept — so they cannot drift apart:
  * a new link would hand back the old one (its id says which card is the friend)
  * or tie a second pseudonym to the first. A closed conversation counts because
- * leaving is permanent, and a withdrawn request because it is a record that they
- * met.
+ * leaving is permanent, a withdrawn request because it is a record that they
+ * met, and a report because its filer's lists hide the other person
+ * (`hiddenInRooms`): the answer is that of a link, so neither is told of it.
+ *
+ * A link only ever refuses or silences. Never let one grant anything: a report is
+ * one too.
  *
  * Read it under the pair's lock (`lockPair`) when it decides a write, with the
- * transaction's client. Always three queries, whatever the answer.
+ * transaction's client. Always four queries, whatever the answer.
  */
 export async function pairIsLinked(client: LinkReader, a: string, b: string): Promise<boolean> {
   const [user1_id, user2_id] = conversationPair(a, b)
-  const [friendship, conversation, request] = await Promise.all([
+  const [friendship, conversation, request, reports] = await Promise.all([
     client.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
     client.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
     client.friend_requests.findFirst({ where: eitherWay(a, b), select: { id: true } }),
+    reportsBetween([a], [b], client),
   ])
-  return friendship !== null || conversation !== null || request !== null
+  return friendship !== null || conversation !== null || request !== null || reports.size > 0
 }
 
 export async function areFriends(a: string, b: string): Promise<boolean> {

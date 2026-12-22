@@ -5,6 +5,7 @@ import { hiddenInRooms } from "@/lib/room-people"
 import { exposuresFor, recordImpressions } from "./exposure"
 import { db } from "@/lib/db"
 import { inRoomWhere } from "@/lib/event-kind"
+import { isHereNow } from "@/lib/presence"
 import { notifyMatch } from "@/lib/push-notifications"
 import {
   effectiveIntents,
@@ -260,6 +261,9 @@ export async function matchesForEvent(
         user_id: true,
         status: true,
         check_in_time: true,
+        // `isHereNow`'s columns (D-065): scalars on the same row, no second read.
+        last_seen_at: true,
+        expires_at: true,
         user: {
           select: {
             name: true,
@@ -509,7 +513,8 @@ export async function matchesForEvent(
    * the deck keeps people who went home, and two people left in a room of
    * twenty are two, whatever the deck says. Rarity keeps the whole deck.
    */
-  const peopleInside = eligible.filter((c) => c.status === "checked_in").length + 1
+  const now = new Date()
+  const peopleInside = eligible.filter((c) => isHereNow(c, now)).length + 1
   const leadTeam = roomTeam(iplTeams, interestHolders, peopleInside >= MIN_ROOM_FOR_WORK_FIELD)
   const viewerInterestIds = expand(viewerInterests.map((i) => i.category_id))
 
@@ -532,7 +537,8 @@ export async function matchesForEvent(
       gender: (c.user.profile?.gender ?? null) as Gender | null,
       interestedIn: (c.user.profile?.interested_in ?? []) as Gender[],
     },
-    insideNow: c.status === "checked_in",
+    // Here now (D-065): a guest silent for 30 minutes stays on the deck as "was here earlier".
+    insideNow: isHereNow(c, now),
     checkedInAt: c.check_in_time!,
     revealed: false,
     name: c.user.name,
@@ -830,7 +836,7 @@ export async function openIfMutual(eventId: string, actorId: string, otherId: st
   /*
    * Not a match when the pair already have anything between them
    * (`pairIsLinked`: a friendship, any conversation open or closed, any friend
-   * request). Opening one would hand back the existing DM — its id on the
+   * request, a report). Opening one would hand back the existing DM — its id on the
    * like's response and on `room:match` says which card is the friend, or which
    * real-name thread this is — and a second pseudonymous DM would link this
    * event's pseudonyms to the first's. They already have somewhere to talk. The

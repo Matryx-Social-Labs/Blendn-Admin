@@ -5,6 +5,7 @@ import { chatClosesAt, eventHidesRoom } from "@/lib/chat-window"
 import { db } from "@/lib/db"
 import { visibleInRoom } from "@/lib/identity"
 import { tierBBudget } from "@/lib/matching"
+import { seenSince } from "@/lib/presence"
 import { displayTraitsOf, expandInterests, interestParents, iplTeamIds, type TraitProfile } from "@/lib/matches"
 import { NO_TRAITS, personCard, traitHolders, viewerTierB } from "@/lib/overlaps"
 import { roomPersonFacts, type RoomPersonFacts } from "@/lib/room-person-facts"
@@ -69,7 +70,7 @@ export interface NightPerson {
   age: number | null
   ageBand: RoomPersonFacts["ageBand"]
   tenure: RoomPersonFacts["tenure"]
-  /** Still checked in. False is "Was here". */
+  /** Here now: checked in and seen within the last 30 minutes (D-065). False is "Was here". */
   insideNow: boolean
   /** Whether *you* liked them here. Never whether they liked you. */
   youLiked: boolean
@@ -181,7 +182,9 @@ export async function nightPeople(
   }
 
   const rows = await db.$queryRaw<Row[]>`
-    SELECT c.user_id, ${FIRST_IN} AS first_in, bool_or(c.status = 'checked_in') AS inside_now
+    -- Here now (D-065): checked in and seen within the window; false is "Was here". Real events only (above).
+    -- COALESCE: a NULL last_seen_at makes the AND NULL, and bool_or of only NULLs is NULL, never a boolean.
+    SELECT c.user_id, ${FIRST_IN} AS first_in, COALESCE(bool_or(c.status = 'checked_in' AND c.last_seen_at > ${seenSince(now)}), false) AS inside_now
     ${attendees}
        AND ${listable}
      GROUP BY c.user_id

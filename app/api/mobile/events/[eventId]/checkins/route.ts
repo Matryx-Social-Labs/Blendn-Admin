@@ -7,7 +7,7 @@ import { pseudonymsForEvent } from "@/lib/anonymous-names"
 import { ageFrom } from "@/lib/age"
 import { db } from "@/lib/db"
 import { eventNotFoundResponse } from "@/lib/event-access"
-import { inRoomWhere } from "@/lib/event-kind"
+import { hereNowWhere, inRoomWhere } from "@/lib/event-kind"
 import { roomPersonFacts } from "@/lib/room-person-facts"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
@@ -73,18 +73,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       searchParams.get("limit") ?? undefined
     )
 
-    // Check if event exists
-    const event = await db.events.findUnique({
-      where: { id: eventId, deleted_at: null },
-      select: { id: true, status: true },
-    })
-
-    // A draft has no room — including one hidden by its organiser's
-    // suspension (SCRUM-8), which is the case this actually answers.
-    if (!event || event.status === "draft") {
-      return eventNotFoundResponse(authUser.userId, eventId)
-    }
-
     /*
      * You have to have been in the room to see who else was.
      *
@@ -102,9 +90,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // A host's ban closes the room's people as it closes its chat (`roomBanRefusal`).
     // And whoever the deck hides (`hiddenInRooms`): blocks, closed pairs, the people the
     // viewer reported, and friends whatever their switch (a friend who allows it is in
-    // "Friends here" instead). Three independent reads, one wave; the refusals below
-    // still go in their old order.
-    const [banned, attended, hiddenSet] = await Promise.all([
+    // "Friends here" instead). Independent reads, one wave (SCRUM-1597); nothing is answered
+    // before all of them are in, and the refusals go in order: no event, the ban, no check-in.
+    const [event, banned, attended, hiddenSet] = await Promise.all([
+      db.events.findUnique({
+        where: { id: eventId, deleted_at: null },
+        select: { id: true, status: true },
+      }),
       roomBanRefusal(eventId, authUser.userId),
       db.event_check_ins.findFirst({
         where: { event_id: eventId, user_id: authUser.userId, ...inRoomWhere(authUser.userId) },
@@ -113,6 +105,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }),
       hiddenInRooms(authUser.userId),
     ])
+    // A draft has no room — including one hidden by its organiser's
+    // suspension (SCRUM-8), which is the case this actually answers.
+    if (!event || event.status === "draft") {
+      return eventNotFoundResponse(authUser.userId, eventId)
+    }
     if (banned) return banned
 
     if (!attended) {
@@ -142,9 +139,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * at the same moment.
      *
      * That gap narrows but does not close, and it should not: matches select on
-     * `check_in_time: { not: null }`, this selects `status: "checked_in"`, so
-     * someone who has checked out stays matchable and stops being listed as
-     * present. That is the intended difference between "was here" and "is here".
+     * `check_in_time: { not: null }`, this selects here now (`hereNowWhere`), so
+     * someone who has checked out, or gone silent, stays matchable and stops
+     * being listed as present. That is the intended difference between "was
+     * here" and "is here".
      */
     /*
      * The deck's list, the deck's people (SCRUM-1386).
@@ -167,9 +165,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      */
     const visibleCheckIns = {
       event_id: eventId,
-      status: "checked_in" as const,
-      // A venue day lists the people whose window is open now, not whoever the sweeper has yet to reach.
-      ...inRoomWhere(),
+      // Here now, the count's own rule (D-065): a guest silent for 30 minutes is "here earlier" and off the list
+      // until their next ping; a venue day lists the people whose window is open now.
+      ...hereNowWhere(),
       ...(hidden.length > 0 && { user_id: { notIn: hidden } }),
       user: {
         OR: [{ profile: { is: null } }, { profile: { show_online: true } }],

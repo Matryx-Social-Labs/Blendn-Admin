@@ -5,10 +5,11 @@ process.env.MOBILE_JWT_SECRET =
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { conversationPair } from "@/lib/conversations"
-import { lockPair, revealedMatch } from "@/lib/friends"
+import { revealedMatch } from "@/lib/friends"
 import { roomHandle } from "@/lib/room-handle"
 
 import { cleanup, closeDb, db, leaveOtherRooms, makeEvent, makeUser, occurrenceOf, onboard } from "./helpers"
+import { raceTheLock } from "./pair-lock"
 
 /**
  * "If users have matched and they have revealed themselves we can then give an
@@ -335,47 +336,6 @@ describe("the friend offer on conversations and profiles", () => {
     expect((await profileOf(ana, ana.id)).body.data).not.toHaveProperty("friend")
   })
 })
-
-/** Resolves once a query is queued behind an advisory lock that somebody else holds. */
-async function untilQueuedOnTheLock() {
-  for (let i = 0; i < 100; i++) {
-    const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`
-    if (Number(n) > 0) return
-    await new Promise((r) => setTimeout(r, 50))
-  }
-  throw new Error("nothing ever queued on the pair's lock: the operation does not take it")
-}
-
-/**
- * Hold the pair's lock — the one an unmatch, a block, a request and an accept
- * all take — start `operation`, wait until it is really queued behind it (read
- * from `pg_locks`, not a guess at a delay, so the work after the lock is what
- * runs), do `whileHeld` (what the other person did in that moment), release.
- */
-async function raceTheLock<T>(a: Person, b: Person, operation: () => Promise<T>, whileHeld: () => Promise<unknown> = async () => {}): Promise<T> {
-  let release!: () => void
-  const held = new Promise<void>((r) => (release = r))
-  let locked!: () => void
-  const lockTaken = new Promise<void>((r) => (locked = r))
-  const holder = db.$transaction(
-    async (tx) => {
-      await lockPair(tx, a.id, b.id)
-      locked()
-      await held
-    },
-    { timeout: 20_000 }
-  )
-  await lockTaken
-  const pending = operation()
-  try {
-    await untilQueuedOnTheLock()
-    await whileHeld()
-  } finally {
-    release()
-    await holder
-  }
-  return pending
-}
 
 const leave = (as: Person, conversationId: string, body: unknown = {}) =>
   call(leaveRoute.POST as Handler, `/api/mobile/conversations/${conversationId}/leave`, as, {

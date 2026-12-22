@@ -13,6 +13,7 @@ import { leaveOtherRooms } from "./seed-one-room"
 import { cover, mirrorToTigris, RETIRED_COVER_HOST, revivedCover, SEED_BUCKET, stayedHotlinked } from "./seed-media"
 import { ensureTestAccounts, environmentRefusal, TEST_ACCOUNTS, upsertOrg } from "./test-accounts"
 import { realEventsWhere } from "../lib/event-kind"
+import { closeDb } from "../lib/db"
 
 /**
  * A world the QA team can actually test against.
@@ -116,32 +117,6 @@ const PERSONA_ORGS = {
 } as const
 
 const ACCOUNTS = [
-  /*
-   * The three product owners, by name — their own admin accounts, so the audit
-   * log can say who did a thing. Seed data is attributed to `admin@`, not to
-   * them; testing is done as the role accounts in `test-accounts.ts`.
-   */
-  {
-    key: "sagar",
-    email: "sagar.kishore@blendn.app",
-    name: "Sagar Kishore",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
-  {
-    key: "hemanth",
-    email: "hemanth.ramesh@blendn.app",
-    name: "Hemanth Ramesh",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
-  {
-    key: "likhith",
-    email: "likhith.gowda@blendn.app",
-    name: "Likhith Gowda",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
   {
     key: "outsider",
     email: "daniel.weber@blendn.app",
@@ -897,7 +872,12 @@ async function main() {
         where: {
           occurrence_id_user_id: { occurrence_id: slot.occurrence.id, user_id: userId },
         },
-        update: { status },
+        /*
+         * Seen now, as a door stamps it (D-065): a freshly seeded room reads as here for its first
+         * 30 minutes (CONFIRMED_WINDOW_MINUTES), then "here earlier", because seeded people never ping.
+         * Re-run the seed, or ping as one of them, to bring a room back.
+         */
+        update: { status, ...(status === "checked_in" && { last_seen_at: new Date() }) },
         create: {
           event_id: slot.event.id,
           occurrence_id: slot.occurrence.id,
@@ -905,6 +885,7 @@ async function main() {
           kind: "attendee",
           status,
           check_in_time: slot.event.start_time,
+          ...(status === "checked_in" && { last_seen_at: new Date() }),
           // Written when they arrived, as a real check-in is: it is what settles a night for its hosts (SCRUM-887).
           created_at: slot.event.start_time,
           check_out_time: status === "checked_out" ? slot.event.end_time : null,
@@ -979,9 +960,10 @@ async function main() {
    * fixture only *proves* it stayed fixed if somebody in it attended twice.
    *
    * On a single-day world `rows == people`, and every assertion about counting
-   * passes against code that counts either. `e2e/attendance-numbers.spec.ts`
-   * refuses to run without this, which is how its absence was noticed: the
-   * previous world produced two rows per person only because two write paths
+   * passes against code that counts either. The e2e that read these numbers
+   * (deleted; `__tests__/integration/attendance.itest.ts` builds its own
+   * two-day guest) refused to run without this, which is how its absence was
+   * noticed (nothing checks this guest now): the previous world produced two rows per person only because two write paths
    * disagreed about which occurrence a check-in belonged to, and that artifact
    * disappeared the moment the seed started building occurrences properly.
    *
@@ -1238,6 +1220,8 @@ async function main() {
               // domain proves nothing on its own.
               tier: "needs_proof",
               status: "pending",
+              // The link was clicked: without this the claim could never be handed over.
+              email_verified_at: hoursFromNow(-50),
             },
             select: { id: true },
           })
@@ -1591,4 +1575,5 @@ main()
     console.error("FAILED:", error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })
-  .finally(() => db.$disconnect())
+  // lib/db's pool too (built by lib/occurrences and others): left open, it held the process 5 minutes idle (SCRUM-1587).
+  .finally(() => Promise.all([db.$disconnect(), closeDb()]))

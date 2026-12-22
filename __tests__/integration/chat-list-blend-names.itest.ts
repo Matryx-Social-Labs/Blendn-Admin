@@ -37,9 +37,13 @@ async function world() {
   return { viewer, expected }
 }
 
+// Built once, by whichever test asks first: the chat list only reads it (each test already reads it twice).
+let built: ReturnType<typeof world> | undefined
+const sharedWorld = () => (built ??= world())
+
 describe("the chat list's Blend rooms", () => {
   it("name the last speaker by their pseudonym, with one read for all the Blends", async () => {
-    const { viewer, expected } = await world()
+    const { viewer, expected } = await sharedWorld()
     await api.chatGroups(viewer) // warm
     const { result: res, sql } = await counter.during(() => api.chatGroups(viewer))
     expect(res.status).toBe(200)
@@ -51,13 +55,14 @@ describe("the chat list's Blend rooms", () => {
   })
 
   it("waits for them in the same wave, not one after another", async () => {
-    const { viewer } = await world()
+    const { viewer } = await sharedWorld()
     const lagged = waveCounter(40)
     try {
       const { result, waves } = await lagged.during(() => api.chatGroups(viewer))
       expect(result.status).toBe(200)
-      // Before: +2 waves per Blend room after the main wave.
-      expect(waves).toBeLessThanOrEqual(3)
+      // Before: +2 waves per Blend room after the main wave. 4 is the list's own chain and its floor on purpose
+      // (chat-list-shape.itest.ts): the kinds → the doors → the last messages → the names, all the Blends' in one read.
+      expect(waves).toBeLessThanOrEqual(4)
     } finally {
       await lagged.stop()
     }

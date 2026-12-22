@@ -218,6 +218,21 @@ describe("an org's staff member, against real rows (SCRUM-1244)", () => {
     expect(await resolve(owner, "organizer", eventId)).toEqual({ canEdit: true, canOperate: true, canViewAttendees: true })
   })
 
+  it("gives a suspended or deleted owner, and an admin, no organisation though the membership is there (SCRUM-1597)", async () => {
+    const owner = await makeUser("perm_row_decides", "organizer")
+    users.push(owner)
+    const org = await makeOrg(owner)
+    const actor = () => actorFor({ id: owner, role: "organizer" })
+    expect(await actor()).toEqual({ id: owner, role: "organizer", orgIds: [org], editOrgIds: [org] })
+
+    await db.user.update({ where: { id: owner }, data: { suspended_at: new Date() } })
+    expect(await actor()).toEqual({ id: owner, role: "attendee", orgIds: [], editOrgIds: [] })
+    await db.user.update({ where: { id: owner }, data: { suspended_at: null, deletedAt: new Date() } })
+    expect(await actor()).toEqual({ id: owner, role: "attendee", orgIds: [], editOrgIds: [] })
+    await db.user.update({ where: { id: owner }, data: { deletedAt: null, role: "app_admin" } })
+    expect(await actor()).toEqual({ id: owner, role: "app_admin", orgIds: [], editOrgIds: [] })
+  })
+
   it("reads each membership's own role: staff at one org, owner of another", async () => {
     const owner = await makeUser("perm_two_owner", "organizer")
     const person = await makeUser("perm_two_hats", "organizer")

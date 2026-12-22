@@ -1,8 +1,7 @@
 import { test, expect, request as playwrightRequest } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 
 import { signAccessToken } from "../lib/mobile-auth"
+import { db } from "./fixtures/db"
 
 /**
  * E11 - the promise the product is built on.
@@ -36,28 +35,6 @@ import { signAccessToken } from "../lib/mobile-auth"
  * peer's real id may appear either — while the viewer's own may, and must be
  * the one `/users/:id` answers with.
  */
-
-const db = new PrismaClient({
-  adapter: new PrismaPg({
-    connectionString: process.env.DATABASE_URL,
-    /*
-     * One connection, because a spec file queries sequentially.
-     *
-     * Tidiness, not a fix, and the distinction is worth keeping. I capped these
-     * believing five spec pools of ten, plus the server's twenty, were
-     * exhausting Postgres' hundred and hanging CI. Measured: peak connections
-     * were **21 with the caps and 21 without** — node-postgres pools lazily and
-     * these specs never open more than one. The hypothesis was arithmetic, not
-     * evidence.
-     *
-     * The real cause was the organisation being over its Actions minutes; `e2e`
-     * is the longest job and so the only one reclaimed. The cap stays because
-     * ten connections for a sequential file is still wrong, not because it
-     * changed anything.
-     */
-    max: 1,
-  }),
-})
 
 test.afterAll(async () => {
   await db.$disconnect()

@@ -154,8 +154,9 @@ export async function activeOrgsFor(
  * differently would produce a different answer to the same authorization
  * question.
  *
- * Admins short-circuit: they bypass org checks entirely, so loading their
- * memberships would be a query whose result is never read.
+ * The two reads go side by side (SCRUM-1597), and the row still decides: an
+ * admin bypasses org checks and a deleted or suspended account is nobody, so
+ * for them the memberships are read and dropped.
  */
 export async function actorFor(user: {
   id: string
@@ -164,20 +165,21 @@ export async function actorFor(user: {
   /*
    * The role the database holds now, not the one the caller passed (step 18).
    * Callers hand in a session's user, whose role is a claim; the admin
-   * short-circuit below grants everything, so it is decided on the row. A
+   * branch below grants everything, so it is decided on the row. A
    * deleted or suspended account is nobody: no role worth the name, no orgs.
    */
-  const row = await db.user.findUnique({
-    where: { id: user.id },
-    select: { role: true, suspended_at: true, deletedAt: true },
-  })
+  const [row, memberships] = await Promise.all([
+    db.user.findUnique({
+      where: { id: user.id },
+      select: { role: true, suspended_at: true, deletedAt: true },
+    }),
+    db.organisation_members.findMany({
+      where: { user_id: user.id, ...activeMembership },
+      select: { org_id: true, role: true },
+    }),
+  ])
   if (!row || row.deletedAt || row.suspended_at) return { id: user.id, role: "attendee", orgIds: [], editOrgIds: [] }
   if (row.role === "app_admin") return { id: user.id, role: row.role, orgIds: [], editOrgIds: [] }
-
-  const memberships = await db.organisation_members.findMany({
-    where: { user_id: user.id, ...activeMembership },
-    select: { org_id: true, role: true },
-  })
 
   return {
     id: user.id,

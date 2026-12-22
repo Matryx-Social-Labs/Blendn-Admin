@@ -21,9 +21,11 @@ jest.mock("expo-server-sdk", () => ({
 }))
 
 import { randomUUID } from "crypto"
+import { markInboxDelivered } from "@/lib/dm-thread"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { emitPrivateDelivered } from "@/lib/socket-server"
 import { attended, db, closeDb, makeUser, onboard, testId } from "./helpers"
+import { untilQueuedOnARow } from "./pair-lock"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const dmRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as
@@ -147,6 +149,47 @@ describe("loading the inbox", () => {
     const row = await db.private_messages.findUniqueOrThrow({ where: { id: sent.json.data!.id as string } })
     expect(row.delivered_at).not.toBeNull()
     expect(row.is_read).toBe(false)
+  })
+
+  it("waits for no message somebody else holds: the rest are delivered and told, that one at the next load (SCRUM-1670)", async () => {
+    const { a, b, conversationId } = await pair()
+    const [held, free] = [randomUUID(), randomUUID()]
+    await db.private_messages.createMany({
+      data: [held, free].map((id) => ({ id, conversation_id: conversationId, sender_id: a.id, message_text: "hey" })),
+    })
+    const undelivered = () =>
+      db.private_messages.findMany({ where: { conversation_id: conversationId, delivered_at: null }, select: { id: true } })
+    const told: string[][] = []
+    const sockets = globalThis as { __blendnSocketIo?: unknown }
+    sockets.__blendnSocketIo = {
+      to: (room: string) => ({ emit: (event: string, said: { messageIds: string[] }) => told.push([room, event, ...said.messageIds]) }),
+    }
+    const delivery = (id: string) => [`conversation:${conversationId}`, "private:delivered", id]
+    try {
+      let finished = false
+      let marking!: Promise<void>
+      await db.$transaction(
+        async (tx) => {
+          // Held as a delete, a thread being opened or "mark all read" holds it. A mark that waits here while it holds
+          // the other message is half of a deadlock.
+          await tx.$queryRaw`SELECT id FROM private_messages WHERE id = ${held}::uuid FOR UPDATE`
+          marking = markInboxDelivered(b.id).finally(() => {
+            finished = true
+          })
+          expect(await untilQueuedOnARow(() => finished)).toBe(false)
+        },
+        { timeout: 20_000 }
+      )
+      await marking
+      expect(await undelivered()).toEqual([{ id: held }])
+      expect(told).toEqual([delivery(free)])
+
+      await markInboxDelivered(b.id)
+      expect(await undelivered()).toEqual([])
+      expect(told).toEqual([delivery(free), delivery(held)])
+    } finally {
+      sockets.__blendnSocketIo = null
+    }
   })
 })
 

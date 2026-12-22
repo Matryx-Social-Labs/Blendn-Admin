@@ -329,9 +329,10 @@ export interface Headcount {
   /** Distinct staff inside right now. */
   insideStaff: number
   /**
-   * Of those inside, how many have not reported a position within
+   * Of those inside, how many have not reported (a position or a heartbeat) within
    * `CONFIRMED_WINDOW_MINUTES` (SCRUM-1232): the host's counterpart of the
-   * phone's `hereConfirmed`, on sessions rather than check-ins.
+   * phone's `earlierCount` (D-065), on sessions rather than check-ins, staff
+   * included and no suspension rule, so the two can differ.
    *
    * Not subtracted from the counts above — they are still in the room until
    * something says otherwise. This is what lets a screen admit how much of its

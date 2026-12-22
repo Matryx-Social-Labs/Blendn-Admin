@@ -107,8 +107,8 @@ export function participationDenial(
 }
 
 /** Whether this account is known to be under 18: stamped, or a derived age under `ACCOUNT_MIN_AGE`. */
-export function isKnownMinor(profile: Pick<ParticipationProfile, "under_18_since"> & AgeSource): boolean {
-  const age = ageFrom(profile)
+export function isKnownMinor(profile: Pick<ParticipationProfile, "under_18_since"> & AgeSource, now: Date = new Date()): boolean {
+  const age = ageFrom(profile, now)
   return profile.under_18_since != null || (age != null && age < ACCOUNT_MIN_AGE)
 }
 
@@ -282,18 +282,27 @@ function toDate(value: Date | string | null | undefined): Date | null {
 }
 
 /**
- * Whole years between two dates, in UTC.
+ * The time zone every date begins in, 14 hours ahead of UTC all year. A birthday
+ * counts from its first hour anywhere on earth, so nobody is refused on their
+ * own 18th birthday for where they are (SCRUM-1648). The SQL that works out an
+ * age (lib/regulars.ts, lib/room-person-facts.ts) reads the date in this zone.
+ */
+export const FIRST_TIME_ZONE = "Pacific/Kiritimati"
+const FIRST_TIME_ZONE_MS = 14 * 60 * 60 * 1000
+
+/**
+ * Whole years from a birth date to the date `now` is in `FIRST_TIME_ZONE`.
  *
- * UTC on both sides deliberately. `date_of_birth` is a bare date, so reading it
- * in the server's local zone shifts it by a day for anyone born near midnight —
- * and one day either side of a birthday is the difference between 17 and 18 for
- * exactly the people the gate is for.
+ * Never the server's local zone: `date_of_birth` is a bare date, read by its UTC
+ * parts, and one day either side of a birthday is the difference between 17 and
+ * 18 for exactly the people the gate is for.
  *
  * The month/day comparison is what makes it *whole* years: subtracting the year
  * numbers alone would make someone 18 on the 1st of January of the year they
  * turn 18, up to twelve months early.
  */
-function wholeYearsBetween(from: Date, to: Date): number {
+function wholeYearsBetween(from: Date, now: Date): number {
+  const to = new Date(now.getTime() + FIRST_TIME_ZONE_MS)
   let years = to.getUTCFullYear() - from.getUTCFullYear()
   const monthDiff = to.getUTCMonth() - from.getUTCMonth()
   const dayDiff = to.getUTCDate() - from.getUTCDate()
@@ -328,9 +337,9 @@ export const AGE_TOO_OLD = "Enter your real age."
  */
 export function dateOfBirthRefusal(input: unknown, now: Date = new Date()): string | null {
   const date = calendarDate(input)
-  if (!date) return DOB_NOT_A_DATE
+  // The future by the date in UTC: a mistyped tomorrow is no birth date yet, not somebody under 18.
+  if (!date || date.getTime() > now.getTime()) return DOB_NOT_A_DATE
   const years = wholeYearsBetween(date, now)
-  if (years < 0) return DOB_NOT_A_DATE
   if (years < ACCOUNT_MIN_AGE) return ADULTS_ONLY
   return years > ACCOUNT_MAX_AGE ? DOB_TOO_OLD : null
 }

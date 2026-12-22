@@ -122,9 +122,16 @@ describe("GET /events/:id/checkins — who counts as present", () => {
     const where = mockDb.event_check_ins.findMany.mock.calls[0][0].where
     expect(where).toEqual({
       event_id: EVENT,
-      status: "checked_in",
-      // A venue day lists only open Go Live windows; at an event this is a no-op (`inRoomWhere`).
-      AND: [{ OR: [{ event: { kind: "event" } }, { status: "checked_in", expires_at: { gt: expect.any(Date) } }] }],
+      // Here now (`hereNowWhere`, D-065): at an event seen within 30 minutes, at a venue day an open Go Live window.
+      AND: [
+        {
+          status: "checked_in",
+          OR: [
+            { event: { kind: "event" }, last_seen_at: { gt: expect.any(Date) } },
+            { event: { kind: "venue_day" }, expires_at: { gt: expect.any(Date) } },
+          ],
+        },
+      ],
       // The one profile predicate that belongs here: "Show online status" off
       // is counted and not listed (SCRUM-141) — and a missing profile row is
       // not "off", so the NULL case is spelled out.
@@ -167,12 +174,12 @@ describe("GET /events/:id/checkins — who counts as present", () => {
     expect(JSON.stringify(body)).not.toContain('"u2"')
   })
 
-  it("lists only people still checked in, not everyone who ever was", async () => {
+  it("lists only people here now, not everyone who ever was", async () => {
     // The deliberate difference from `/matches`, which selects on
-    // `check_in_time: { not: null }`. Someone who checked out stays matchable
-    // and stops being listed as present.
+    // `check_in_time: { not: null }`. Someone who checked out, or went silent
+    // for 30 minutes (D-065), stays matchable and stops being listed as present.
     await GET(req(), { params })
-    expect(mockDb.event_check_ins.findMany.mock.calls[0][0].where.status).toBe("checked_in")
+    expect(mockDb.event_check_ins.findMany.mock.calls[0][0].where.AND[0].status).toBe("checked_in")
   })
 })
 

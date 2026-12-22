@@ -420,20 +420,31 @@ registry.registerPath({
     "a fix worse than the door's 150 m reading outside (status `unknown`), never checks " +
     "anyone out. Silence alone never checks anyone out " +
     "— a basement with no signal is not an empty room. Staff are never checked out " +
-    "automatically.",
+    "automatically. A heartbeat (SCRUM-1579), `{ \"heartbeat\": true }` with neither coordinate, is for a phone with " +
+    "no location to send (permission off, no fix): it is judged as silence, keeps a guest here now (D-065) by moving " +
+    "`last_seen_at` under the same 5-minute write throttle while no outside reading is on record, and never starts, " +
+    "advances or clears a departure clock or carries a Go Live window on. At a fenced event it answers `unknown` / " +
+    "`no_signal`; staff and a guest already past the departure rules get the answer a ping would give them " +
+    "(`outside` / `staff_exempt`; `outside` / `grace_expired` or `checked_out` / `left_area`). " +
+    "`{}` or a half body is a 400; with both coordinates the flag is ignored.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
     body: {
       content: {
         "application/json": {
-          schema: z.object({
-            latitude: z.number(),
-            longitude: z.number(),
-            accuracy: z.number().nullable().optional().openapi({
-              description: "Metres, as the device reports it. Omit if unknown.",
+          schema: z.union([
+            z.object({
+              latitude: z.number(),
+              longitude: z.number(),
+              accuracy: z.number().nullable().optional().openapi({
+                description: "Metres, as the device reports it. Omit if unknown.",
+              }),
             }),
-          }),
+            z
+              .object({ heartbeat: z.literal(true) })
+              .describe("No location to send: the app is open. Judged as silence (SCRUM-1579)."),
+          ]),
         },
       },
     },
@@ -695,7 +706,7 @@ registry.registerPath({
   tags: ["Mobile Events"],
   summary: "The room from the door: how many are here, how many share your taste",
   description:
-    "Anyone who can open the event (404 otherwise). `hereCount` is distinct people checked in right now (the socket's `hereCount`, not `checkInCount`); `hereConfirmed` is how many of them were seen or checked in within the last 30 minutes. `tasteMatchCount` is a bucket of those inside now and visible to you who share at least one interest, never the count (it could be differenced across a join): `3` for three to nine, `10` for ten or more, `null` for fewer than three (or no interests of your own). An installed client prints it as \"N people here share your taste\".",
+    "Anyone who can open the event (404 otherwise). `hereCount` is distinct people here right now: checked in and seen within the last 30 minutes (D-065; the socket's `hereCount`, not `checkInCount`); `earlierCount` the rest still checked in, and `hereConfirmed` is deprecated (equals `hereCount`). `tasteMatchCount` is a bucket of those here now and visible to you who share at least one interest, never the count (it could be differenced across a join): `3` for three to nine, `10` for ten or more, `null` for fewer than three (or no interests of your own). An installed client prints it as \"N people here share your taste\".",
   security: bearerAuth,
   request: { params: z.object({ eventId: z.string().uuid() }) },
   responses: {
@@ -1212,7 +1223,7 @@ registry.registerPath({
     "stays pending). Withdrawing succeeds on a pending or declined ask and " +
     "again on a withdrawn one — a decline is never delivered to the asker, " +
     "so withdrawing one cannot be the place it lands; only an accepted ask is 409. " +
-    "Between people who already have a link (a friendship, any conversation open or closed, any friend request) an ask is decided when it is MADE: recorded as declined and silenced, pending to the asker, never shown to the author and never pushed. If the pair becomes linked between ask and accept, the accept answers 404 exactly as for an ask the author was never shown, and so does a block — there is no 409 for a closed pair any more. " +
+    "Between people who already have a link (a friendship, any conversation open or closed, any friend request, a report) an ask is decided when it is MADE: recorded as declined and silenced, pending to the asker, never shown to the author and never pushed. If the pair becomes linked between ask and accept, the accept answers 404 exactly as for an ask the author was never shown, and so does a block — there is no 409 for a closed pair any more. " +
     "From an asker who is deleted, suspended or locked as known to be under 18, `accept` and `decline` are the same 404 as an ask that does not exist; `withdraw` is unchanged.",
   security: bearerAuth,
   request: {

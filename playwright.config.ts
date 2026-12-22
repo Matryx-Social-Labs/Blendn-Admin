@@ -34,6 +34,8 @@ export default defineConfig({
    * `e2e/global-setup.ts`.
    */
   globalSetup: "./e2e/global-setup.ts",
+  // Fails the run when a spec could not get the shared database connection, though its retry passed.
+  globalTeardown: "./e2e/global-teardown.ts",
   // One worker: the suite reads a shared seeded world.
   workers: 1,
   fullyParallel: false,
@@ -51,7 +53,13 @@ export default defineConfig({
    * `list` streams to the step log, which is preserved up to the moment of the
    * kill. That is the only channel that survives, so it is the one to spend on.
    */
-  reporter: [["list"]],
+  /*
+   * `github` on CI as well: it keeps no more than `list` does, and it turns every
+   * flaky test (failed, then passed on the retry) into an annotation on the run and
+   * prints the summary, flaky count included, as a notice. `retries: 1` absorbs a
+   * flake; this keeps it seen (SCRUM-1594).
+   */
+  reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {

@@ -115,9 +115,10 @@ export interface ChatRowsInput {
 
 export async function buildChatRows({ userId, memberships, others, notUnread, blockedIds, hiddenLineIds, now }: ChatRowsInput) {
   /*
-   * One wave, not seven in series: nothing here waits on anything else but the
-   * unread count, which waits (inside `unreadAfterMarkers`) on the read markers
-   * it counts from.
+   * One wave, not seven in series: nothing in it waits on anything else in it.
+   * It runs after the callers' doors (`eventRoomWhere` for event rooms,
+   * `ownedRooms` for the rest), so only an admitted room's messages are read
+   * (SCRUM-1597).
    */
   const allRooms = [...memberships, ...others]
   const chatGroupIds = allRooms.map((m) => m.chat_group_id)
@@ -222,8 +223,10 @@ export async function buildChatRows({ userId, memberships, others, notUnread, bl
        * (D-19, F14).
        */
       hereCount: venueDay ? null : here.get(membership.chat_group.event.id)?.hereCount ?? 0,
-      /** Of `hereCount`, seen or checked in within 30 minutes (SCRUM-1232); null with it. */
+      /** Deprecated: equals `hereCount` (SCRUM-1573); null with it. */
       hereConfirmed: venueDay ? null : here.get(membership.chat_group.event.id)?.hereConfirmed ?? 0,
+      /** Still checked in, not seen for 30 minutes: "here earlier" (D-065); null with `hereCount`. */
+      earlierCount: venueDay ? null : here.get(membership.chat_group.event.id)?.earlierCount ?? 0,
       /** `hereCount` under its old name, for the apps installed before it: every one of them prints it as "N in the room". */
       memberCount: venueDay ? null : here.get(membership.chat_group.event.id)?.hereCount ?? 0,
       unreadCount: unreadOf(membership),

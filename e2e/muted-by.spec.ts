@@ -1,12 +1,11 @@
 import { test, expect, request as playwrightRequest, type APIRequestContext } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 import { io as connect, type Socket } from "socket.io-client"
 
 import { signAccessToken } from "../lib/mobile-auth"
 import { roomHandle } from "../lib/room-handle"
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * SCRUM-1458 driven through the real server and database: who muted a guest,
@@ -26,7 +25,6 @@ import { statePathFor } from "./global-setup"
  * `chat:memberMuted` carries the word, the control's copy of all three never
  * does. Each member row is read back and printed (`[readback]`).
  */
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-t00p1-${randomUUID().slice(0, 8)}`
 const HOUR = 60 * 60 * 1000
 const users: string[] = []
@@ -177,12 +175,13 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
     const writes = [(await eventRead.json()).data.write, (await groupRead.json()).data.write]
     console.log(`[drive] ${key}: write ${JSON.stringify(writes.map((w) => ({ reason: w.reason, mutedBy: w.mutedBy })))}`)
 
-    const send = await app.post(`/api/mobile/events/${eventId}/chat`, { data: { content: `${tag} hello from ${key}`, type: "text" } })
+    // No random text in a line the filters read: a tag of eight digits is a phone number to them (SCRUM-1598).
+    const send = await app.post(`/api/mobile/events/${eventId}/chat`, { data: { content: `hello from ${key}`, type: "text" } })
     const sent = await send.json()
     console.log(`[drive] ${key}: send ${send.status()} ${JSON.stringify({ errorCode: sent.errorCode, mutedBy: sent.mutedBy, error: sent.error })}`)
 
     // The other two refusals the composer can meet: a send through the room's own route, and a reaction.
-    const groupSend = await app.post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content: `${tag} hello again from ${key}`, type: "text" } })
+    const groupSend = await app.post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content: `hello again from ${key}`, type: "text" } })
     const groupSent = await groupSend.json()
     const react = await app.post(`/api/mobile/chat/groups/${roomId}/messages/${reactTo}/reactions`, { data: { emoji: "🔥" } })
     const reacted = await react.json()
@@ -222,7 +221,7 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
 
   // The words, pinned: the host's and the filter's are unchanged; staff's blames nobody.
   const sentence = async (key: "auto" | "host" | "staff") =>
-    (await (await apps[key].post(`/api/mobile/events/${eventId}/chat`, { data: { content: `${tag} again`, type: "text" } })).json()).error
+    (await (await apps[key].post(`/api/mobile/events/${eventId}/chat`, { data: { content: "hello once more", type: "text" } })).json()).error
   expect(await sentence("host")).toBe("The host has muted you in this room.")
   expect(await sentence("auto")).toBe("You are muted in this room. Your messages have been flagged for policy violations.")
   expect(await sentence("staff")).toBe("You are muted in this room.")

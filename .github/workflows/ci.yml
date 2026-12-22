@@ -17,12 +17,15 @@ name: CI
 
 on:
   workflow_dispatch:
-  # No paths filter on PRs: lint-and-types, test and build are required checks
-  # on dev, and a docs-only PR that skipped them stayed BLOCKED for good
-  # (SCRUM-1406). The push filter below stays: nothing waits on a push run.
+  # No paths filter on PRs: when lint-and-types, test and build were required
+  # checks, a docs-only PR that skipped them stayed BLOCKED for good
+  # (SCRUM-1406). Dev has no required checks today.
   pull_request:
     branches: [dev, staging, prod]
-  # `push` only on dev. staging and prod are only ever reached through a
+  # `push` only on dev, every merge included: a PR's green run is on its own
+  # head, and two PRs green apart can still be red together, so the push run
+  # is what says dev is green. Docs-only pushes change nothing it tests.
+  # staging and prod are only ever reached through a
   # promotion PR, which already ran this workflow on the identical content —
   # re-running on the post-merge push was ~11 of the 60 runs measured in a day.
   push:
@@ -34,9 +37,11 @@ on:
     - cron: "0 3 * * *"
 
 # Pushing twice in quick succession used to leave the first run grinding to
-# completion against code nobody was waiting on.
+# completion against code nobody was waiting on. The event is in the group so
+# the nightly or a dispatch on dev never cancels the push run that says dev is
+# green, nor a push the nightly's sweeps.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -59,23 +64,14 @@ env:
 jobs:
   lint-and-types:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
     steps:
       - uses: actions/checkout@v7
+      # the tree this run tested; the merge gate compares the tree squashed onto dev with it
+      - name: Print the tested tree
+        # Assigned first so a failed rev-parse fails the step (bash -e) instead of printing an empty tree.
+        run: |
+          tree=$(git rev-parse --verify 'HEAD^{tree}')
+          echo "tested-tree $tree" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -101,8 +97,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Memory by process group into the log while it runs (scripts/ci-mem.sh): tsc died at a 2 GB heap on 12-01..12-10.
       - name: Type check
-        run: npx tsc --noEmit -p tsconfig.json
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npx tsc --noEmit -p tsconfig.json
 
       # There was no audit step at all, which is how two Dependabot alerts sat
       # open for over a week against versions the lockfile had already moved
@@ -218,26 +217,40 @@ jobs:
           echo "::warning::Skipping the audit — npm's advisory endpoint was unreachable twice."
           exit 0
 
+  # The unit suite, on a runner of its own beside the integration suites: in one
+  # job they ran one after the other, 1.9 min then 4.8-6.4 (run 50657213393,
+  # SCRUM-1591), and the unit suite needs no database (it mocks @/lib/db).
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+      - uses: actions/cache@v6
+        id: modules
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Test
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm test -- --ci
+
   test:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
 
     # Postgres lives only in this lane. It cost 24s of startup on every run,
-    # including the two lanes that never touch a database.
+    # including the lanes that never touch a database.
     services:
       postgres:
         image: postgres:16
@@ -272,21 +285,34 @@ jobs:
       - name: Generate Prisma client
         run: npm run db:generate
 
+      # Each integration worker has its own database and pools (lib/db's 20 and
+      # the suites' own): six ran out of Postgres's default 100 connections
+      # ("too many clients already", run 50648274338), and four come near it.
+      # The limit needs a restart.
+      - name: Raise Postgres's connection limit
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart ${{ job.services.postgres.id }}
+          for _ in $(seq 60); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h localhost && break; sleep 1; done
+          test "$(docker exec ${{ job.services.postgres.id }} psql -U postgres -Atc 'SHOW max_connections')" = 300
+
       # `migrate deploy`, so the integration suites run against a schema built
       # the way production builds one. `db push` here would test a schema no
       # deployed environment ever has.
       - name: Apply migrations from empty
         run: npm run db:migrate
 
-      - name: Test
-        run: npm test -- --ci
-
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
-      # Runs in ~2s here because Postgres is on the runner; locally it is ~20s
-      # over Railway's public proxy. Check the test COUNT, not the duration.
+      # Four workers, one per core, each on its own copy of the migrated database
+      # (__tests__/integration/worker-databases.ts). One worker on one database
+      # took 16.5 min (run 50636063377); six were no faster, because the suites
+      # are CPU-bound (1,956 s of file time against 1,273-1,540 on four, run
+      # 50649200622), and held 10.5 GB (SCRUM-1591). Check the test COUNT, not the duration.
       - name: Integration tests
-        run: npm run test:integration -- --ci
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run test:integration -- --ci --maxWorkers=4
 
   # The lane that opens the app.
   #
@@ -322,12 +348,6 @@ jobs:
     # loop while writing a spec. It is a companion to this lane, not a
     # replacement for it.
     runs-on: ubuntu-latest
-
-    # Same merge-skip as the other three lanes: a squash merge into dev is
-    # content this workflow passed minutes earlier as a pull request.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
 
     services:
       postgres:
@@ -390,14 +410,31 @@ jobs:
       - name: Apply migrations from empty
         run: npm run db:migrate
 
+      # About 10 s of work. It once idled 5 more minutes on an open pool (SCRUM-1587): a hang fails here, not absorbed.
       - name: Seed the QA world
+        timeout-minutes: 3
         run: npm run seed:qa -- --apply
 
+      # Next's own type check skipped HERE only: it took 67 s and 3.6 GB, and lint-and-types and the build job's
+      # next build each run it (SCRUM-1594). Restoring .next/cache was tried and saved nothing (run 50654713439).
       - name: Build
-        run: npm run build
+        env:
+          E2E_SKIP_NEXT_TYPECHECK: "1"
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run build
 
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('node_modules/playwright-core/package.json') }}
+
+      # Not `--with-deps`: the runner image has every library Chromium needs, and what apt added (fonts, a minor Pango
+      # upgrade) came from a mirror that once took 16 min 50 s (SCRUM-1598, SCRUM-1677). If an image drops a library, the
+      # first launch fails, and this job with it. `--only-shell`: every launch here is headless. The limit ends a hung download.
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 20
+        run: npx playwright install --only-shell chromium
 
       # Detached, with its output on disk rather than in this step's log.
       #
@@ -515,10 +552,6 @@ jobs:
         env:
           # Skipped on ordinary PRs; runs nightly and under the `full-e2e`
           # label. `$^` matches nothing, so nothing is excluded.
-          # Note: with the job gated above, `schedule` no longer reaches here —
-          # a nightly run would fail on the same memory ceiling and email about
-          # it every morning. The branch is kept so that removing the gate
-          # restores the nightly sweep unchanged.
           E2E_EXCLUDE: >-
             ${{ (github.event_name == 'schedule'
                  || github.event_name == 'workflow_dispatch'
@@ -546,17 +579,9 @@ jobs:
           tail -n +1 -f /tmp/server.log 2>/dev/null | sed -u 's/^/[server] /' &
           TAILER=$!
 
-          ( while true; do
-              # Totals plus the three biggest processes. The totals alone said
-              # 5.4GB was being consumed and could not say by what — Chromium
-              # measured 2.3GB locally, leaving ~3GB unattributed. If that is
-              # the Next server it is a production leak, not a CI problem, so
-              # the question is worth one run to settle.
-              echo "[mem] $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3"M avail="$7"M"}') load=$(cut -d" " -f1 /proc/loadavg) | top: $(ps -eo rss,args --sort=-rss | awk 'NR==2 {printf "%dM <- %s %s %s", $1/1024, $2, $3, $4}')"
-              sleep 5
-            done ) &
-          SAMPLER=$!
-          trap "kill $SAMPLER $TAILER 2>/dev/null || true" EXIT
+          # Memory by process group (server, Chromium, Playwright runner and worker), and the peaks at the end.
+          bash scripts/ci-mem.sh & SAMPLER=$!
+          trap "kill $SAMPLER $TAILER 2>/dev/null || true; wait $SAMPLER 2>/dev/null || true" EXIT
           # Capped so the runner cannot exhaust a 7.9GB box. Measured: Chromium
           # alone peaks around 2.3GB, and the suite drove the machine to 73MB
           # free with a load average of 46.9 before it was reclaimed. A heap
@@ -605,21 +630,6 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    # A squash-merge into dev is content this workflow already passed minutes
-    # earlier as a pull request. Re-running it was 51 of 129 runs.
-    #
-    # It is a message test rather than branch protection because **branch
-    # protection is not available on this plan** — a private repository on Free
-    # gets `403 Upgrade to GitHub Pro`. So a direct push to dev is still
-    # possible, and when it happens this workflow is the only thing that checks
-    # it: the condition skips PR merges, not pushes in general.
-    #
-    # `gh pr merge --squash` always appends `(#N)`. A hand-written commit that
-    # happens to contain `(#` would be skipped too; that is the known edge, and
-    # it is cheaper than paying for every merge.
-    if: >-
-      github.event_name != 'push'
-      || !contains(github.event.head_commit.message, '(#')
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -652,7 +662,9 @@ jobs:
         run: npm run db:generate
 
       - name: Build
-        run: npm run build
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm run build
 
       # `npm run build` compiles server.ts with plain tsc, which resolves the
       # @/ path alias for typechecking and then emits it verbatim into the
@@ -665,3 +677,41 @@ jobs:
       # check and needs no database.
       - name: Compiled server resolves
         run: node -e "require('./dist/lib/socket-server.js')"
+
+  # A red nightly comments on the open issue "Nightly CI is red", or opens it
+  # (SCRUM-1598): GitHub's own mail goes only to whoever last edited the cron
+  # line, and 24 of 30 nights were red. A person closes the issue. Reported: a
+  # failed job, a job over its time limit, a cancelled run. NOT reported: a night
+  # whose jobs GitHub never starts (this job is not expected to start then
+  # either; not seen).
+  nightly-red:
+    needs: [lint-and-types, unit, test, e2e, build]
+    # Not failure() || cancelled(): both are false here when a needed job times out.
+    if: >-
+      always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Comment on or open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          TITLE: Nightly CI is red
+        run: |
+          failed=$(gh run view "$RUN_ID" --json jobs \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"] | join(", ")')
+          body="https://github.com/$GH_REPO/actions/runs/$RUN_ID
+
+          Failed or cancelled jobs: $failed"
+          # Only the job's own issue: anybody can open one with this title.
+          issue=$(gh issue list --state open --app github-actions --search "\"$TITLE\" in:title" --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

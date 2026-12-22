@@ -1,8 +1,9 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import bcrypt from "bcryptjs"
+import { randomUUID } from "crypto"
 
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
+import { db } from "./fixtures/db"
 
 /**
  * The admin role is locked to the company domain (SCRUM-1235) and a promotion
@@ -15,13 +16,10 @@ import { ROLE_ACCOUNTS } from "./fixtures/auth"
  * step, and printed to the CI log.
  */
 const PASSWORD = process.env.SEED_PASSWORD
-// Admin B: a product owner's admin account, seeded by seed:qa with the same password.
-const SECOND_ADMIN = "likhith.gowda@blendn.app"
 // TEST-NET-2, so this file's sign-ins key the limiter and their audit rows apart from every other spec's.
 const IP = `198.51.100.${1 + Math.floor(Math.random() * 254)}`
 const WAITING = "Waiting for a second admin to confirm within 24 hours"
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `rolelock${Date.now().toString(36)}`
 const ids: string[] = []
 
@@ -41,6 +39,19 @@ async function attendee(email: string) {
   return id
 }
 
+/** Admin B, with a password of its own. The test that makes it removes it: no seed makes a second admin. */
+async function secondAdmin() {
+  const email = `${tag}.b@blendn.app`
+  const password = randomUUID()
+  // A name without the tag: "rolelock" in the account button would answer to the sheet's "Role" label too.
+  const { id } = await db.user.create({
+    data: { email, name: "Second Admin", role: "app_admin", password: await bcrypt.hash(password, 4), emailVerified: new Date() },
+  })
+  // Also here, for a timeout that cuts the test's own `finally` short.
+  ids.push(id)
+  return { id, email, password }
+}
+
 async function makeAdmin(page: Page, email: string) {
   await page.goto(`/dashboard/users?search=${encodeURIComponent(email)}`)
   await page.getByRole("row", { name: new RegExp(email) }).getByRole("button", { name: "Open menu" }).click()
@@ -50,11 +61,11 @@ async function makeAdmin(page: Page, email: string) {
   await page.getByRole("button", { name: "Save Changes" }).click()
 }
 
-async function signIn(page: Page, email: string) {
+async function signIn(page: Page, email: string, password: string) {
   await page.context().clearCookies()
   await page.goto("/login")
   await page.locator("#email").fill(email)
-  await page.locator("#password").fill(PASSWORD!)
+  await page.locator("#password").fill(password)
   await page.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL(/\/dashboard/)
 }
@@ -102,32 +113,37 @@ test.describe("a second admin confirms", () => {
     const company = `${tag}@matrixsociallabs.com`
     const id = await attendee(company)
     const a = await idOf(ROLE_ACCOUNTS.admin.email)
-    const b = await idOf(SECOND_ADMIN)
     const requested = { action: "user.admin_promotion_requested", user_id: a, details: { to: "app_admin" } }
+    const b = await secondAdmin()
 
-    await signIn(page, ROLE_ACCOUNTS.admin.email)
-    await makeAdmin(page, company)
-    await expect(page.getByText(WAITING)).toBeVisible()
-    const first = await readBack(id, "A asked")
-    expect(first).toMatchObject({ role: "attendee", admin_requested_by: a, audit: [requested] })
-    expect(first.admin_requested_at).not.toBeNull()
+    try {
+      await signIn(page, ROLE_ACCOUNTS.admin.email, PASSWORD!)
+      await makeAdmin(page, company)
+      await expect(page.getByText(WAITING)).toBeVisible()
+      const first = await readBack(id, "A asked")
+      expect(first).toMatchObject({ role: "attendee", admin_requested_by: a, audit: [requested] })
+      expect(first.admin_requested_at).not.toBeNull()
 
-    await makeAdmin(page, company)
-    await expect(page.getByText(WAITING)).toBeVisible()
-    expect(await readBack(id, "A asked again")).toMatchObject({ role: "attendee", admin_requested_by: a, audit: [requested, requested] })
+      await makeAdmin(page, company)
+      await expect(page.getByText(WAITING)).toBeVisible()
+      expect(await readBack(id, "A asked again")).toMatchObject({ role: "attendee", admin_requested_by: a, audit: [requested, requested] })
 
-    await signIn(page, SECOND_ADMIN)
-    await makeAdmin(page, company)
-    await expect(page.getByText("User updated successfully")).toBeVisible()
-    expect(await readBack(id, "B confirmed")).toEqual({
-      role: "app_admin",
-      admin_requested_by: null,
-      admin_requested_at: null,
-      audit: [
-        requested,
-        requested,
-        { action: "user.role_changed", user_id: b, details: { from: "attendee", to: "app_admin", requestedBy: a, approvedBy: b } },
-      ],
-    })
+      await signIn(page, b.email, b.password)
+      await makeAdmin(page, company)
+      await expect(page.getByText("User updated successfully")).toBeVisible()
+      expect(await readBack(id, "B confirmed")).toEqual({
+        role: "app_admin",
+        admin_requested_by: null,
+        admin_requested_at: null,
+        audit: [
+          requested,
+          requested,
+          { action: "user.role_changed", user_id: b.id, details: { from: "attendee", to: "app_admin", requestedBy: a, approvedBy: b.id } },
+        ],
+      })
+    } finally {
+      await db.user.delete({ where: { id: b.id } })
+    }
+    expect(await db.user.count({ where: { id: b.id } })).toBe(0)
   })
 })

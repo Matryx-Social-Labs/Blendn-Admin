@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { db } from "./db"
 import { ATTENDED } from "./counting"
-import { CONFIRMED_WINDOW_MINUTES } from "./presence"
+import { seenSince } from "./presence"
 
 /**
  * How many *people* attended each of these events.
@@ -83,25 +83,22 @@ export async function distinctAttendeeCountsByDay(
 }
 
 /**
- * Inside now, as `hereNow` says it — one predicate for the Room, the list
- * and the detail, and for the room's people (`GET /chat/groups/:id/participants`).
- * `hereNow` is raw SQL (a FILTER has no Prisma spelling) and writes this
- * predicate, and `inRoomWhere`'s, out by hand: `here-confirmed.itest.ts` holds
- * the two to one number.
- */
-export const HERE_NOW = { status: "checked_in", kind: "attendee", user: { suspended_at: null } } as const
-
-/**
- * The Room's headline numbers. `hereCount`: how many people are inside RIGHT
- * NOW. `hereConfirmed`: how many of them were seen, or checked in, within
- * `CONFIRMED_WINDOW_MINUTES` (SCRUM-1232) — never more than `hereCount`.
+ * The Room's headline numbers (D-065, SCRUM-1573). `hereCount`: how many
+ * people are here RIGHT NOW: checked in and seen within
+ * `CONFIRMED_WINDOW_MINUTES` (at a venue day, a Go Live window still open).
+ * `earlierCount`: the rest of the people checked in, "here earlier": silent
+ * for longer, never counted as here, never checked out for it.
+ * `hereCount + earlierCount` is everybody checked in. `hereConfirmed` is
+ * deprecated: it is `hereCount`, kept so the apps installed before
+ * `earlierCount` still parse (SCRUM-1232 gave it its own meaning).
  */
 export interface HereNow {
   hereCount: number
   hereConfirmed: number
+  earlierCount: number
 }
 
-const NOBODY_HERE: Readonly<HereNow> = Object.freeze({ hereCount: 0, hereConfirmed: 0 })
+const NOBODY_HERE: Readonly<HereNow> = Object.freeze({ hereCount: 0, hereConfirmed: 0, earlierCount: 0 })
 
 /**
  * `hereNow` for one event: the socket emitters, `room-preview`, the event
@@ -126,8 +123,8 @@ export async function hereNowFor(eventId: string): Promise<HereNow> {
  * the check-in row, and a person who cannot enter the room should not be
  * counted in it. "Show online status" off is still counted: the roster's rule
  * is "in the room, counted, not listed" (SCRUM-141), and a count names nobody.
- * At a venue day, a window still open (`inRoomWhere`), not the sweeper's lag
- * (SCRUM-922); a real event is unchanged.
+ * At a venue day, a window still open (`hereNowWhere`), not the sweeper's lag
+ * (SCRUM-922).
  *
  * NOT a chat room's membership. A member row outlives the check-in (checkout
  * and expiry close the window, `last_allowed_at`, and leave the row `active` so
@@ -135,11 +132,12 @@ export async function hereNowFor(eventId: string): Promise<HereNow> {
  * everybody who was ever in and has not pressed Leave. `GET /chat/groups`
  * served that as "N in the room" and said 515 over a room of 483 (RC drive 3).
  *
- * `hereConfirmed` takes nobody out of `hereCount`: pings are foreground only,
- * so a silent phone is in a pocket as often as it went home, and emptying a
- * full room on a timer is the worse lie. It says how much of the number was
- * observed. A FILTER on the same rows, so the two can never disagree about who
- * is in the room, and it costs no second read.
+ * Here now is a ping in the window (D-065): a silent phone is "here earlier"
+ * (`earlierCount`), from a FILTER on the same rows, so the two can never
+ * disagree about who is checked in, and it costs no second read. The same
+ * rule is `hereNowWhere` in Prisma (lib/event-kind.ts) and `isHereNow` for a
+ * row (lib/presence.ts); `silent-guests-not-here.itest.ts` holds them to one
+ * number. The big-room moderation rule reads the sum (lib/moderation/degraded-room.ts).
  *
  * A COUNT in the database, never the rows: this runs on every arrival and
  * departure (the socket emitters), and a concert room is thousands of rows. One
@@ -151,12 +149,12 @@ export async function hereNowFor(eventId: string): Promise<HereNow> {
 export async function hereNow(eventIds: readonly string[]): Promise<Map<string, HereNow>> {
   if (eventIds.length === 0) return new Map()
   const now = new Date()
-  const since = new Date(now.getTime() - CONFIRMED_WINDOW_MINUTES * 60_000)
-  // any-kind: a venue day's room counts too, while its window is open (inRoomWhere); a real event always.
-  const rows = await db.$queryRaw<{ event_id: string; here: number; confirmed: number }[]>`
+  const since = seenSince(now)
+  // any-kind: a venue day's room counts too, while its window is open (the claim); a real event by its pings.
+  const rows = await db.$queryRaw<{ event_id: string; in_room: number; here: number }[]>`
     SELECT c.event_id,
-           COUNT(*)::int AS here,
-           COUNT(*) FILTER (WHERE c.last_seen_at > ${since} OR c.check_in_time > ${since})::int AS confirmed
+           COUNT(*)::int AS in_room,
+           COUNT(*) FILTER (WHERE e.kind <> 'event' OR c.last_seen_at > ${since})::int AS here
     FROM event_check_ins c
     JOIN "User" u ON u.id = c.user_id
     JOIN events e ON e.id = c.event_id
@@ -167,7 +165,9 @@ export async function hereNow(eventIds: readonly string[]): Promise<Map<string, 
       AND (e.kind = 'event' OR c.expires_at > ${now})
     GROUP BY c.event_id
   `
-  return new Map(rows.map((r) => [r.event_id, { hereCount: r.here, hereConfirmed: r.confirmed }]))
+  return new Map(
+    rows.map((r) => [r.event_id, { hereCount: r.here, hereConfirmed: r.here, earlierCount: r.in_room - r.here }])
+  )
 }
 
 type CountRead = { running: Promise<HereNow>; next: Promise<HereNow> | null }

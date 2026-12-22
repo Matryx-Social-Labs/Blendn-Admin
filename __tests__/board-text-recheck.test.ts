@@ -43,6 +43,14 @@ describe("checkBoardText", () => {
     await expect(checkBoardText("anyone going?")).resolves.toEqual({ refusal: null, unchecked: false })
   })
 
+  it("refuses contact details by what was found, in the nickname wording (SCRUM-1577)", async () => {
+    await expect(checkBoardText("call me on 9876543210")).resolves.toEqual({
+      refusal: "This looks like a phone number. Everyone in the Lobby goes by a nickname, so contact details can’t go in it.",
+      unchecked: false,
+    })
+    expect(mockCheck).not.toHaveBeenCalled()
+  })
+
   it("refuses what OpenAI refuses inside the bound", async () => {
     mockCheck.mockResolvedValue(HIDE)
     await expect(checkBoardText("anyone going?")).resolves.toEqual({ refusal: "This can’t go in the Lobby.", unchecked: false })

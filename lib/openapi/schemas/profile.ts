@@ -444,7 +444,7 @@ export const UserPublicProfileSchema = z
         request: z
           .enum(["sent", "received"])
           .nullable()
-          .describe("A pending message request between you, from the caller's side."),
+          .describe("The message request between you, from the caller's side. `sent`: the caller's own, until it is accepted, so a declined or blocked one still reads `sent` (a no is not told). `received`: the other person's, while it waits for the caller's answer; it comes first if there are both. Null otherwise."),
         youRevealed: z.boolean().describe("Whether you revealed in your open conversation, as `GET /conversations/{id}` sends it. False with none. Additive."),
         theyRevealed: z
           .boolean()

@@ -228,7 +228,10 @@ async function world() {
              CASE WHEN now() BETWEEN e.start_time AND e.end_time THEN 'LIVE' ELSE 'soon' END AS state,
              e.title, coalesce(v.name, '(no venue)') AS venue, e.city, e.status,
              coalesce(g.id::text, '(no room yet)') AS room,
-             (SELECT count(*) FROM event_check_ins c WHERE c.event_id = e.id AND c.status = 'checked_in') AS inside
+             (SELECT count(*) FROM event_check_ins c WHERE c.event_id = e.id AND c.status = 'checked_in') AS inside,
+             -- Of inside, seen within 30 minutes (D-065; staff and suspended counted, as in inside); a venue day is its window.
+             (SELECT count(*) FROM event_check_ins c WHERE c.event_id = e.id AND c.status = 'checked_in'
+                 AND (e.kind <> 'event' OR c.last_seen_at > now() - interval '30 minutes')) AS here
         FROM events e
         LEFT JOIN venues v ON v.id = e.venue_id
         LEFT JOIN chat_groups g ON g.event_id = e.id

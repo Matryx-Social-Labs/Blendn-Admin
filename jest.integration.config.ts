@@ -6,8 +6,7 @@ import type { Config } from "jest"
  * The unit suite mocks `@/lib/db` everywhere, which means it cannot detect a
  * Prisma upgrade that changes query behaviour: every test would stay green
  * while every query broke. These tests close that gap by executing real
- * queries against the `postgres:16` service CI already provisions and pushes
- * the schema into.
+ * queries against the `postgres:16` service CI already provisions and migrates.
  *
  * Locally: `DATABASE_URL=... npm run test:integration`
  */
@@ -19,6 +18,8 @@ const config: Config = {
   preset: "ts-jest",
   testEnvironment: "node",
   roots: ["<rootDir>/__tests__/integration"],
+  // Every file's time on its PASS line (jest prints it only past 5 s by default), so CI logs carry per-file timings.
+  slowTestThreshold: 0,
   testMatch: ["**/*.itest.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
@@ -39,9 +40,12 @@ const config: Config = {
     "/node_modules/(expo-server-sdk|@auth/prisma-adapter)/.+\\.js$": ["ts-jest", { tsconfig: "tsconfig.json" }],
   },
   transformIgnorePatterns: ["/node_modules/(?!expo-server-sdk/|@auth/prisma-adapter/)"],
-  // Real DB work is slower than mocked unit tests, and they share one database,
-  // so run serially to keep truncation between suites deterministic.
-  maxWorkers: 1,
+  // Each worker has its own copy of the migrated database and runs its files one at a time against it
+  // (worker-databases.ts), so a suite sees one writer, as it did when the whole run was serial (SCRUM-1591).
+  globalSetup: "<rootDir>/__tests__/integration/worker-databases.ts",
+  setupFiles: ["<rootDir>/__tests__/integration/worker-database-env.ts"],
+  // Two fit a stock Postgres's 100 connections. CI passes more, beside the step that raises its limit (ci.yml).
+  maxWorkers: 2,
   testTimeout: 30_000,
   // The pg pool closes gracefully in closeDb(), but not within the one second
   // jest waits before warning. Verified with --detectOpenHandles: it reports

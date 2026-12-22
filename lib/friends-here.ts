@@ -1,7 +1,7 @@
 import { db } from "@/lib/db"
 import { conversationPair } from "@/lib/conversations"
 import { holdingPair, matchSelect, personCard, personSelect } from "@/lib/friends"
-import { inRoomWhere } from "@/lib/event-kind"
+import { hereNowWhere } from "@/lib/event-kind"
 import { friendsOf } from "@/lib/room-people"
 
 /**
@@ -115,9 +115,9 @@ export async function friendsHere(
     where: {
       event_id: eventId,
       user_id: { in: friendIds },
-      status: "checked_in",
       kind: "attendee",
-      ...inRoomWhere(),
+      // Here now (D-065): a friend silent for 30 minutes is not named as here.
+      ...hereNowWhere(),
       user: {
         suspended_at: null,
         deletedAt: null,

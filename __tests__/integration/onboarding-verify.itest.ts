@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto"
 import { POST as verifyRoute } from "@/app/api/onboarding/verify/route"
 import { NextRequest } from "next/server"
+import { db as appDb } from "@/lib/db"
 import { db, closeDb, testId } from "./helpers"
 
 /**
@@ -33,7 +34,7 @@ afterAll(async () => {
 
 const hash = (t: string) => createHash("sha256").update(t).digest("hex")
 
-async function makeApplication(opts: { expired?: boolean; used?: boolean; verified?: boolean } = {}) {
+async function makeApplication(opts: { expired?: boolean; used?: boolean; verified?: boolean; status?: "approved" | "declined" } = {}) {
   const request = await db.organiser_onboarding_requests.create({
     data: {
       kind: "company",
@@ -41,7 +42,7 @@ async function makeApplication(opts: { expired?: boolean; used?: boolean; verifi
       contact_name: "Probe Person",
       contact_email: `${testId("probe")}@example.test`,
       tier: "domain",
-      status: opts.verified ? "pending" : "email_pending",
+      status: opts.status ?? (opts.verified ? "pending" : "email_pending"),
       email_verified_at: opts.verified ? new Date() : null,
       requested_role: "organizer",
     },
@@ -78,6 +79,7 @@ async function verify(token: string) {
 
 describe("confirming an email", () => {
   it("confirms a live token and flips the application into review", async () => {
+    const { request: other } = await makeApplication()
     const { request, token } = await makeApplication()
 
     const first = await verify(token)
@@ -90,6 +92,53 @@ describe("confirming an email", () => {
     })
     expect(after.status).toBe("pending")
     expect(after.email_verified_at).not.toBeNull()
+    // One click confirms one application.
+    expect(
+      await db.organiser_onboarding_requests.findUniqueOrThrow({ where: { id: other.id }, select: { status: true, email_verified_at: true } })
+    ).toEqual({ status: "email_pending", email_verified_at: null })
+  })
+
+  it.each([
+    // A claim filed with the application waits for this click, so it has to work after the approval too.
+    { status: "approved", http: 200, confirmed: true },
+    { status: "declined", http: 400, confirmed: false },
+  ] as const)("a first click on an application already $status answers $http and leaves the decision alone", async ({ status, http, confirmed }) => {
+    const { request, token } = await makeApplication({ status })
+
+    expect((await verify(token)).status).toBe(http)
+
+    const after = await db.organiser_onboarding_requests.findUniqueOrThrow({
+      where: { id: request.id },
+      select: { status: true, email_verified_at: true },
+    })
+    expect(after.status).toBe(status)
+    expect(after.email_verified_at !== null).toBe(confirmed)
+  })
+
+  it.each([{ expired: true }, { used: true }])("an approved application's link still runs out and works once: %o", async (spent) => {
+    const { request, token } = await makeApplication({ status: "approved", ...spent })
+    expect((await verify(token)).status).toBe(400)
+    const after = await db.organiser_onboarding_requests.findUniqueOrThrow({ where: { id: request.id }, select: { email_verified_at: true } })
+    expect(after.email_verified_at).toBeNull()
+  })
+
+  it.each(["approved", "declined"] as const)("a decision made while the click is being answered stays %s", async (status) => {
+    const { request, token } = await makeApplication()
+    // The reviewer's write lands between the route's read and its own write.
+    const read = appDb.organiser_onboarding_requests.findUnique.bind(appDb.organiser_onboarding_requests)
+    const spy = jest.spyOn(appDb.organiser_onboarding_requests, "findUnique").mockImplementationOnce((async (args: never) => {
+      const row = await read(args)
+      await db.organiser_onboarding_requests.update({ where: { id: request.id }, data: { status } })
+      return row
+    }) as never)
+    try {
+      // 200 for the declined one too: the route had read `email_pending`.
+      expect((await verify(token)).status).toBe(200)
+    } finally {
+      spy.mockRestore()
+    }
+    const after = await db.organiser_onboarding_requests.findUniqueOrThrow({ where: { id: request.id }, select: { status: true } })
+    expect(after.status).toBe(status)
   })
 
   it("treats a SECOND click as success, not as an expired link", async () => {

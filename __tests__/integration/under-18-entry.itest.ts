@@ -29,6 +29,7 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, testId } from 
 const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 const sessionRoute = require("@/app/api/mobile/auth/session/route") as typeof import("@/app/api/mobile/auth/session/route")
 const refreshRoute = require("@/app/api/mobile/auth/refresh/route") as typeof import("@/app/api/mobile/auth/refresh/route")
+const rsvpRoute = require("@/app/api/mobile/events/[eventId]/rsvp/route") as typeof import("@/app/api/mobile/events/[eventId]/rsvp/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const users: string[] = []
@@ -168,6 +169,21 @@ describe("an under-18 entry", () => {
     // No blocklist read in between: this process was told by the route.
     expect((await session(minor.token)).status).toBe(401)
     expect((await put(minor.id, minor.token, { dateOfBirth: bornYearsAgo(25) })).status).toBe(401)
+    // And no RSVP with the same token: refused, nothing written.
+    const host = await makeUser(testId("u18e-retry-host"))
+    users.push(host)
+    const eventId = await makeEvent(host)
+    events.push(eventId)
+    const rsvp = await rsvpRoute.POST(
+      new NextRequest(`http://localhost/api/mobile/events/${eventId}/rsvp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${minor.token}` },
+        body: JSON.stringify({ status: "going" }),
+      }),
+      { params: Promise.resolve({ eventId }) }
+    )
+    expect(rsvp.status).toBe(401)
+    expect(await db.event_rsvps.count({ where: { user_id: minor.id } })).toBe(0)
 
     const after = await row(minor.id)
     expect(after.date_of_birth).toBeNull()

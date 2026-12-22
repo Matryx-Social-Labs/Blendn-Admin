@@ -58,6 +58,23 @@ async function world() {
   const [a, b, c] = await Promise.all([person("cl-a"), person("cl-b"), person("cl-c")])
   await db.blocked_users.create({ data: { blocker_id: v.id, blocked_id: b.id } })
 
+  // Two rooms the list must not show, each with a line in it (SCRUM-1597): an event's the host banned them from, and a
+  // crew's since dissolved, its room still open so that the door is what refuses. First, as only the last arrival is open.
+  const e0 = await liveEvent(host.id)
+  await arrive(e0.eventId, e0.occurrenceId, a, "Heron A0")
+  await arrive(e0.eventId, e0.occurrenceId, v, "Otter V0")
+  const r0 = await db.chat_groups.findUniqueOrThrow({ where: { event_id: e0.eventId }, select: { id: true } })
+  await say(r0.id, a.id, 50)
+  await db.chat_groups.update({ where: { id: r0.id }, data: { last_message_at: at(50) } })
+  await db.chat_group_members.update({
+    where: { chat_group_id_user_id: { chat_group_id: r0.id, user_id: v.id } },
+    data: { status: "banned", banned_by: host.id },
+  })
+  const gone = await crewOf(a, [v], "Gone Corner")
+  await say(gone.roomId, a.id, 51)
+  await db.chat_groups.update({ where: { id: gone.roomId }, data: { last_message_at: at(51) } })
+  await db.crews.update({ where: { id: gone.crewId }, data: { dissolved_at: at(52) } })
+
   const e1 = await liveEvent(host.id)
   for (const [p, name] of [[v, "Otter V"], [a, "Heron A"], [b, "Lynx B"], [c, "Wren C"]] as [Person, string][]) await arrive(e1.eventId, e1.occurrenceId, p, name)
   const r1 = await db.chat_groups.findUniqueOrThrow({ where: { event_id: e1.eventId }, select: { id: true } })
@@ -97,12 +114,16 @@ async function world() {
   await db.chat_groups.update({ where: { id: talk.roomId }, data: { last_message_at: at(32) } })
   const silent = await crewOf(c, [v], "Quiet Corner")
   void silent
-  return { v, mine: new Set([v.id]) }
+  return { v, mine: new Set([v.id]), admitted: [r1.id, talk.roomId], refused: [r0.id, gone.roomId] }
 }
+
+// Built once, by whichever test asks first: the chat list only reads it. A test that writes makes its own people.
+let built: ReturnType<typeof world> | undefined
+const sharedWorld = () => (built ??= world())
 
 describe("the chat list's response", () => {
   it("is what the snapshot says, for a world with every branch in it", async () => {
-    const { v, mine } = await world()
+    const { v, mine } = await sharedWorld()
     await api.chatGroups(v) // warm
     const { result: res, sql } = await counter.during(() => api.chatGroups(v))
     // 43 statements before. The doors of the crew rooms are most of what is left.
@@ -111,6 +132,14 @@ describe("the chat list's response", () => {
     expect(res.body.data.groups).toHaveLength(3)
     expect(res.body.data.rooms).toHaveLength(2)
     expect(normalise(res.body.data, new Map(), mine)).toMatchSnapshot()
+  })
+
+  it("reads no message of a room it refuses, not even to drop it after (SCRUM-1597)", async () => {
+    const { v, admitted, refused } = await sharedWorld()
+    const { sql, bound } = await counter.during(() => api.chatGroups(v))
+    const asked = bound.filter((_, i) => /chat_messages/.test(sql[i])).join()
+    for (const id of admitted) expect(asked).toContain(id) // the capture sees the room ids at all
+    for (const id of refused) expect(asked).not.toContain(id)
   })
 
   it("answers a person in no room at all with empty lists", async () => {
@@ -127,18 +156,20 @@ describe("the chat list's response", () => {
   })
 
   it("waits on the database in few waves, not one read after another", async () => {
-    const { v } = await world()
+    const { v } = await sharedWorld()
     const nobody = await person("cl-nobody-w")
     const lagged = waveCounter(40)
     try {
       const withCrews = await lagged.during(() => api.chatGroups(v))
-      const none = await lagged.during(() => api.chatGroups(nobody))
       expect(withCrews.result.status).toBe(200)
-      // Each Prisma operation held 40 ms, so a wave is a read that waited on another.
-      // Before: the block list, count, page, crew rooms, read markers, last messages,
-      // unread counts, check-ins and names, one after another (7+ with crews, 4 without).
+      // Each Prisma operation held 40 ms, so a wave is a read that waited on another (sql-count.ts `chainOf`): which
+      // kinds of room the viewer is in → those rooms' doors (both chat-list.ts `ownedRooms`) → last messages, unread
+      // counts and the rest (chat-group-rows.ts) → the senders' names. 7+ once, 5 until SCRUM-1597.
+      // 4 is the floor on purpose: message content is read only for rooms already admitted, never beside the doors (the
+      // test "reads no message of a room it refuses").
       expect(withCrews.waves).toBeLessThanOrEqual(4)
-      expect(none.waves).toBeLessThanOrEqual(2)
+      // Nobody in any room: one wave. 2 before.
+      expect((await lagged.during(() => api.chatGroups(nobody))).waves).toBeLessThanOrEqual(1)
     } finally {
       await lagged.stop()
     }
