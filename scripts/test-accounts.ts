@@ -207,7 +207,7 @@ export interface TestAccountsWorld {
   staff: readonly string[]
 }
 
-const WORLD: TestAccountsWorld = {
+export const WORLD: TestAccountsWorld = {
   accounts: TEST_ACCOUNTS,
   orgNames: TEST_ORG_NAMES,
   retired: RETIRED_TEST_ACCOUNTS,
@@ -338,10 +338,11 @@ async function reassertPersonaPasswords(db: PrismaClient, world: TestAccountsWor
 }
 
 /**
- * The shared password, taken off a staff account that still has it, and every
- * session it opened ended. Matched on the stored hash alone, so one they set
- * themselves stays, and a second run finds nothing. It must have run on one
- * deploy before SEED_PASSWORD next changes, or it matches nothing.
+ * The shared password, taken off a staff account that still has it, and the
+ * sessions it opened ended (a live socket goes with the server this deploy
+ * replaces). Matched on the stored hash alone, so one they set themselves stays,
+ * and a second run finds nothing. It must have run on one deploy before
+ * SEED_PASSWORD next changes, or it matches nothing.
  */
 async function clearSharedStaffPasswords(db: PrismaClient, world: TestAccountsWorld, password: string) {
   const staff = await db.user.findMany({
@@ -353,14 +354,19 @@ async function clearSharedStaffPasswords(db: PrismaClient, world: TestAccountsWo
     if (!hash || !(await bcrypt.compare(password, hash))) continue
     // Loaded only when there is one to clear: it brings the socket server's modules with it.
     const { endPhoneSessions } = await import("../lib/session-end")
-    await db.$transaction(async (tx) => {
+    const claimed = await db.$transaction(async (tx) => {
+      // By the hash again, and first: a password they set since the read above stays, and so do its sessions.
+      const { count } = await tx.user.updateMany({ where: { id, password: hash }, data: { password: null } })
+      if (count === 0) return false
       const { at } = await endPhoneSessions(tx, id, "password_reset")
-      // The stamp ends the dashboard sessions. By hash again: a password set since the read above stays.
-      await tx.user.updateMany({ where: { id, password: hash }, data: { password: null, password_changed_at: at } })
+      // What ends the dashboard sessions.
+      await tx.user.update({ where: { id }, data: { password_changed_at: at } })
+      return true
     })
-    cleared++
+    if (claimed) cleared++
   }
-  if (cleared) console.log(`  shared password cleared on ${cleared} staff account(s)`)
+  if (staff.length === 0) return
+  console.log(`  shared password cleared on ${cleared} staff account(s); ${staff.length - cleared} keep a password that does not match it`)
 }
 
 async function renameFormer(db: PrismaClient, account: TestAccount) {

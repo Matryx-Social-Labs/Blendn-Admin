@@ -1,4 +1,5 @@
 import { resetSeededSocial } from "../../scripts/seed-reset"
+import { STAFF_ACCOUNTS } from "../../scripts/test-accounts"
 
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
@@ -67,6 +68,23 @@ it("leaves a real person's RSVP, check-in, room membership and message exactly a
   expect((await rowsOf(n.id, n.roomId, crowd)).flat()).toEqual([])
   expect((await rowsOf(n.id, n.roomId, otherQa)).map((rows) => rows.length)).toEqual([1, 1, 0, 0])
   expect(result).toEqual({ roomId: n.roomId, left: { rsvps: 1, going: 1, checkIns: 1, members: 1, messages: 1 } })
+})
+
+it("clears what older seeds wrote as a staff account, which no seed lists any more (SCRUM-1415)", async () => {
+  const n = await night()
+  // Another night of theirs is not this reset's.
+  const other = await night()
+  const email = STAFF_ACCOUNTS[0]
+  const { id: staff } = await db.user.upsert({ where: { email }, update: {}, create: { email } })
+  users.push(staff)
+  await attend(n, staff, "Staff Otter")
+  await db.event_rsvps.create({ data: { event_id: other.id, user_id: staff, status: "going" } })
+
+  const result = await resetSeededSocial(db, n.id, [], n.organiser)
+
+  expect((await rowsOf(n.id, n.roomId, staff)).flat()).toEqual([])
+  expect(await db.event_rsvps.count({ where: { event_id: other.id, user_id: staff } })).toBe(1)
+  expect(result).toEqual({ roomId: null, left: { rsvps: 0, going: 0, checkIns: 0, members: 0, messages: 0 } })
 })
 
 it("still deletes a room with only the QA accounts in it, and leaves nothing to count", async () => {

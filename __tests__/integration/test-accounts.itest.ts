@@ -420,7 +420,7 @@ describe("ensureTestAccounts", () => {
       expect(await Promise.all(kept.map(read))).toEqual(before.kept)
       expect(await roleAccounts()).toEqual(before.roles)
       expect(await db.user.count({ where: { email: absent } })).toBe(0)
-      expect(printed).toContain("cleared on 2 staff account(s)")
+      expect(printed).toContain("cleared on 2 staff account(s); 2 keep a password that does not match it")
       expect(world.staff.filter((email) => printed.includes(email))).toEqual([])
 
       // The next deploy: one row as it was left, stamp and all; the other with the password they set since.
@@ -428,6 +428,31 @@ describe("ensureTestAccounts", () => {
       const settled = await Promise.all([shared, again].map(read))
       await ensureTestAccounts(db, PASSWORD, world)
       expect(await Promise.all([shared, again].map(read))).toEqual(settled)
+    })
+
+    it("keeps a password set while the step runs, and the sessions opened with it", async () => {
+      const world = worldFor("staffrace")
+      const [shared] = world.staff
+      await signedIn(shared, PASSWORD)
+      const { id } = await read(shared)
+      const chosen = await bcrypt.hash("chosen-while-it-ran", 4)
+      // Between the step's read and its write: they reset it and are signed in on their phone.
+      const racing = new Proxy(db, {
+        get(target, key) {
+          if (key !== "$transaction") return Reflect.get(target, key)
+          return async (work: Parameters<typeof db.$transaction>[0]) => {
+            await db.user.update({ where: { id }, data: { password: chosen, password_changed_at: chosenAt } })
+            return target.$transaction(work)
+          }
+        },
+      })
+
+      await ensureTestAccounts(racing, PASSWORD, world)
+
+      const after = await read(shared)
+      expect(after).toMatchObject({ password: chosen, password_changed_at: chosenAt, mobile_sessions_revoked_at: null })
+      expect(after.mobile_refresh_tokens).toEqual([{ revoked_at: null, revoked_reason: null }])
+      expect(after.push_tokens).toHaveLength(1)
     })
 
     it("is left alone where the shared password is not set, and on production", async () => {

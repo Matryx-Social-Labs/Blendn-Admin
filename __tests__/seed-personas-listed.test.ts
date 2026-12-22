@@ -1,7 +1,7 @@
 import { readFileSync } from "fs"
 import { join } from "path"
 
-import { qaAccountWhere, SEED_PERSONAS, STAFF_ACCOUNTS, STANDING_QA_ATTENDEES, TEST_ACCOUNTS } from "../scripts/test-accounts"
+import { qaAccountWhere, SEED_PERSONAS, STAFF_ACCOUNTS, STANDING_QA_ATTENDEES, TEST_ACCOUNTS, WORLD } from "../scripts/test-accounts"
 
 /*
  * Every person seed-qa makes with the shared password is re-asserted on
@@ -21,7 +21,9 @@ it("lists every one of them for the deploy step", () => {
 })
 
 it("gives the shared password to no staff account, and makes no admin beside the role account (SCRUM-1415)", () => {
-  expect(STAFF_ACCOUNTS.length).toBeGreaterThan(0)
+  // The list the deploy itself runs with: the integration tests bring their own.
+  expect(WORLD.staff).toBe(STAFF_ACCOUNTS)
+  expect(STAFF_ACCOUNTS).toHaveLength(3)
   // Nobody the deploy step gives the password to is one it takes the password from.
   const given = [...seeded, ...SEED_PERSONAS, ...TEST_ACCOUNTS.map((a) => a.email)]
   expect(STAFF_ACCOUNTS.filter((email) => given.includes(email) || email.startsWith(STANDING_QA_ATTENDEES.startsWith))).toEqual([])

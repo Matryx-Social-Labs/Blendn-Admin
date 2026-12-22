@@ -46,6 +46,8 @@ async function secondAdmin() {
   const { id } = await db.user.create({
     data: { email, name: `${tag} admin B`, role: "app_admin", password: await bcrypt.hash(password, 4), emailVerified: new Date() },
   })
+  // Also here, for a timeout that cuts the test's own `finally` short.
+  ids.push(id)
   return { id, email, password }
 }
 
