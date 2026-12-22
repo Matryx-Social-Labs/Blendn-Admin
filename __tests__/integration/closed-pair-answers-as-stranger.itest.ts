@@ -213,6 +213,51 @@ describe("likes: a closed pair's handle answers as a stranger's", () => {
   })
 })
 
+/*
+ * A report between two people is a link (`pairIsLinked`, SCRUM-1501): a gesture returned across one is answered as a
+ * gesture nobody returned, whichever of the two filed it.
+ */
+describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => {
+  const GESTURES = { wave, like }
+
+  it.each([
+    ["wave", "first"],
+    ["wave", "second"],
+    ["like", "first"],
+    ["like", "second"],
+  ] as const)("a %s back, the report filed by the %s to act", async (kind, reporter) => {
+    const gesture = GESTURES[kind]
+    const [first, second, s] = [await person("cpq-1"), await person("cpq-2"), await person("cpq-s")]
+    const metBefore = (await connectionCounts(roomB)).connections
+    await gesture(first, second)
+    const [by, about] = reporter === "first" ? [first, second] : [second, first]
+    await db.user_reports.create({ data: { reporter_id: by.id, reported_id: about.id, reason: "harassment" } })
+    const matched = jest.spyOn(roomMatch, "announceRoomMatch")
+    const pings = jest.spyOn(socketServer, "emitRoomWave")
+
+    const back = await gesture(second, first)
+    expect(back).toEqual(await gesture(second, s))
+    expect(back.body.data.mutual).toBe(false)
+    expect(await pairRows(first, second)).toEqual([])
+    expect(matched).not.toHaveBeenCalled()
+    // Whoever filed the report is not pinged about the person in it.
+    if (reporter === "first") expect(pings.mock.calls.map(([to]) => to)).not.toContain(first.id)
+    // No match opened, so the host's counts do not say they met.
+    expect((await connectionCounts(roomB)).connections).toBe(metBefore)
+  })
+
+  it.each(["wave", "like"] as const)("control: with no report a %s back opens the match, and a later report leaves it counted", async (kind) => {
+    const gesture = GESTURES[kind]
+    const [a, b] = [await person("cpo-a"), await person("cpo-b")]
+    const before = (await connectionCounts(roomB)).connections
+    await gesture(a, b)
+    expect((await gesture(b, a)).body.data.mutual).toBe(true)
+    expect(await pairRows(a, b)).toEqual([{ closed_at: null }])
+    await db.user_reports.create({ data: { reporter_id: a.id, reported_id: b.id, reason: "harassment" } })
+    expect((await connectionCounts(roomB)).connections).toBe(before + 1)
+  })
+})
+
 describe("message requests: a closed pair's handle answers as a stranger's", () => {
   it("the same 201 shape; the stranger's is stored and pushed, X's holds a slot and reaches nobody", async () => {
     const [v, x, s] = [await person("cpm-v"), await person("cpm-x"), await person("cpm-s")]

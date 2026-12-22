@@ -965,7 +965,7 @@ describe("the requests page cannot be filled by history (review #6)", () => {
  * the author sees nothing at all, and nothing is pushed.
  */
 describe("an ask between people who already have a link is silent (H1/H4)", () => {
-  type Link = "friends" | "conversation" | "closed conversation" | "withdrawn request" | "dismissed request"
+  type Link = "friends" | "conversation" | "closed conversation" | "withdrawn request" | "dismissed request" | "the author's report" | "the asker's report"
 
   async function linkThem(kind: Link, a: Person, b: Person) {
     const [user1_id, user2_id] = conversations.conversationPair(a.id, b.id)
@@ -974,11 +974,15 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
     if (kind === "closed conversation") await db.private_conversations.create({ data: { user1_id, user2_id, closed_at: new Date(), closed_reason: "unmatch" } })
     if (kind === "withdrawn request") await db.friend_requests.create({ data: { sender_id: a.id, recipient_id: b.id, withdrawn_at: new Date() } })
     if (kind === "dismissed request") await db.friend_requests.create({ data: { sender_id: a.id, recipient_id: b.id, dismissed_at: new Date() } })
+    // `a` is the author, `b` the asker: a report either way is a link (SCRUM-1501).
+    if (kind === "the author's report") await db.user_reports.create({ data: { reporter_id: a.id, reported_id: b.id, reason: "harassment" } })
+    if (kind === "the asker's report") await db.user_reports.create({ data: { reporter_id: b.id, reported_id: a.id, reason: "harassment" } })
   }
 
   // Friends are not in this list: a friend's post is not on the board at all and an ask to it is the
-  // taken-down 404 (`friends-in-crews-board.itest.ts`), decided earlier than the silent decline.
-  it.each(["conversation", "closed conversation", "withdrawn request", "dismissed request"] as Link[])(
+  // taken-down 404 (`friends-in-crews-board.itest.ts`), decided earlier than the silent decline. So is the post of
+  // somebody the asker reported.
+  it.each(["conversation", "closed conversation", "withdrawn request", "dismissed request", "the author's report"] as Link[])(
     "records an ask between people with %s as silently declined: pending to the asker, nothing to the author",
     async (kind) => {
       const author = await person(`lk-author-${kind.replace(/ /g, "")}`)
@@ -1029,7 +1033,7 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
     expect(conversation.origin_board_request_id).toBe(requestId)
   })
 
-  it.each(["friends", "closed conversation"] as Link[])(
+  it.each(["friends", "closed conversation", "the author's report", "the asker's report"] as Link[])(
     "answers an accept as for an ask never shown when the pair became linked (%s) between ask and accept",
     async (kind) => {
       const author = await person(`lk-b-author-${kind.replace(/ /g, "")}`)

@@ -170,7 +170,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * Decided HERE, at ask time, not at accept time.
      *
      * Between people who already have a link (`pairIsLinked`: a friendship, any
-     * conversation open or closed, any friend request) an accepted ask could only
+     * conversation open or closed, any friend request, a report) an accepted ask could only
      * either open a second DM beside the one they have, or answer with a
      * conversation that ties the board's pseudonym to the name the other thread
      * shows — and a refusal at accept time (a closed pair's 409) tells the author
@@ -181,6 +181,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
      * other writer of the pair's standing. So is an ask from somebody the author
      * reported (`keptApartFrom`, SCRUM-1476): the author's lists hide it, so a
      * push about it would name what they cannot open, and the asker is told nothing.
+     * The link counts a report too; this read is also the one that sees a block made
+     * while the text above was being checked.
      */
     const authorReportedAsker = (await keptApartFrom(user.userId)).includes(post.author_id)
     let created

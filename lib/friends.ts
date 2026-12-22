@@ -137,31 +137,37 @@ export async function lockPair(tx: Prisma.TransactionClient, a: string, b: strin
 }
 
 /** What `pairIsLinked` reads: a transaction client, or `db`. */
-type LinkReader = Pick<Prisma.TransactionClient, "friendships" | "private_conversations" | "friend_requests">
+type LinkReader = Pick<Prisma.TransactionClient, "friendships" | "private_conversations" | "friend_requests" | "user_reports">
 
 /**
  * Do these two people already have anything between them?
  *
  * True when ANY of these holds: a friendship; any conversation row, open OR
- * closed; any friend request, including a withdrawn or a dismissed one. The one
+ * closed; any friend request, including a withdrawn or a dismissed one; a report
+ * by either of the other, whatever became of it (SCRUM-1501). The one
  * question every surface that would CREATE a link between two people asks first
  * — the mutual like, the board ask and accept — so they cannot drift apart:
  * a new link would hand back the old one (its id says which card is the friend)
  * or tie a second pseudonym to the first. A closed conversation counts because
- * leaving is permanent, and a withdrawn request because it is a record that they
- * met.
+ * leaving is permanent, a withdrawn request because it is a record that they
+ * met, and a report because its filer's lists hide the other person
+ * (`hiddenInRooms`): the answer is that of a link, so neither is told of it.
  *
  * Read it under the pair's lock (`lockPair`) when it decides a write, with the
- * transaction's client. Always three queries, whatever the answer.
+ * transaction's client. Always four queries, whatever the answer.
  */
 export async function pairIsLinked(client: LinkReader, a: string, b: string): Promise<boolean> {
   const [user1_id, user2_id] = conversationPair(a, b)
-  const [friendship, conversation, request] = await Promise.all([
+  const [friendship, conversation, request, report] = await Promise.all([
     client.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
     client.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
     client.friend_requests.findFirst({ where: eitherWay(a, b), select: { id: true } }),
+    client.user_reports.findFirst({
+      where: { OR: [{ reporter_id: a, reported_id: b }, { reporter_id: b, reported_id: a }] },
+      select: { id: true },
+    }),
   ])
-  return friendship !== null || conversation !== null || request !== null
+  return friendship !== null || conversation !== null || request !== null || report !== null
 }
 
 export async function areFriends(a: string, b: string): Promise<boolean> {
