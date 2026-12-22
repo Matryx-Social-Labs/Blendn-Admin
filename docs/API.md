@@ -3139,13 +3139,20 @@ friends, `GET /friends/:id` has `conversationId: null` and `POST
 `friend_requests.held_at` (migration `20261022120000_friend_request_held`)
 records it. A held request is shown only on a positive test — the pair's
 conversation is open AND both sides have revealed — so a closed conversation
-never releases anything, and an unmatch (or block) deletes what was held.
+never releases anything, and an unmatch before both swap (or a block) deletes what was held.
 Asking again after a withdrawal while the pair is still pseudonymous is held
 too. A released request is announced exactly once (the release clears `held_at`
 in one statement and only what it cleared is pushed) and carries no `via`: it
 may have come by invite link. Migration `20261022140000_pseudonym_and_held_backfills`
 repaired existing rows (a conversation with one null pseudonym becomes
 `Attendee`; requests between a pair still pseudonymous became held).
+
+**Across a report either way, nothing makes two people friends** (SCRUM-1635). An
+invite link, a person's or a crew's, answers them as a link nobody has. In a match
+where both swapped, the offer stays and an ask is `{ state: "requested" }` as any
+other, kept held for good: no push, not in `incoming`, not acceptable by its id, and
+no friendship when both ask. To its sender it is a request like any other from then
+on. Two people who are friends already stay friends.
 
 `GET /events/:id/peer-ratings` lists the people you matched with **at that
 event** (conversations born of a mutual like there), each by the id the inbox
@@ -3855,7 +3862,7 @@ is being in 10 crews. Joining makes you and the sharer **friends** in the same
 transaction. Already in: your room back, nothing spent. Every way a link cannot
 be used — malformed, unknown, used, revoked, lapsed, its sharer gone, the crew
 ended or hidden, you kept apart (a block or a closed conversation) from anybody
-in it — is the friend link's one `404` (`errorCode: NOT_FOUND`, `reasonCode:
+in it, or from its sharer in any way — is the friend link's one `404` (`errorCode: NOT_FOUND`, `reasonCode:
 INVITE_UNAVAILABLE`), and spends nothing. Links you shared or joined by are
 deleted with your account. Decided per advisor, 2026-11-21.
 

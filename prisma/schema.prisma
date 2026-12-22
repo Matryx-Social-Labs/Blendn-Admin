@@ -3814,8 +3814,8 @@ model friend_requests {
   /// Waiting for a pseudonymous match to be revealed on both sides (lib/friends.ts
   /// `holdingPair`). Recorded and told "requested" to the asker, but not
   /// delivered: no push, hidden from the recipient, not acceptable. Cleared when
-  /// both reveal, which is also when the push goes out. Null for every request
-  /// that was never held.
+  /// both reveal, which is also when the push goes out. Across a report either way
+  /// it is set and never cleared (`readPair`). Null for every request never held.
   held_at      DateTime? @db.Timestamptz(6)
   /// Where the latest ask came from: `link` (an invite link) or `match` (a match both revealed in). Null for a
   /// request from before it was recorded (migration 20261120170000). CHECK `friend_requests_via_known` (migration SQL).

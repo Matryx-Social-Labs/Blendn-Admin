@@ -3,7 +3,7 @@ import { closeConversation } from "@/lib/conversations"
 import { dropCrewInvitesBetween } from "@/lib/crews/blocks"
 import { blockPairIn } from "@/lib/block-pair"
 import { conversationSeen } from "@/lib/block-seen"
-import { eitherWay, lockPair } from "@/lib/friends"
+import { eitherWay, holdingPair, lockPair, matchSelect } from "@/lib/friends"
 
 /**
  * One person leaves a conversation: an unmatch, or a block. The app's only door
@@ -29,11 +29,13 @@ export async function leaveConversationIn(
 ): Promise<void> {
   const { conversationId, userId, otherId, action } = leaver
   await lockPair(tx, userId, otherId)
+  const pseudonymous = holdingPair(await tx.private_conversations.findUnique({ where: { id: conversationId }, select: matchSelect }))
   // Idempotent, and scoped by `closed_at: null`, so a retry never rewrites who left or when.
   await closeConversation(conversationId, userId, action, tx)
-  // A friend request held for this pair dies with the match: a closed
-  // conversation never releases anything, so nothing may appear to the recipient.
-  await tx.friend_requests.deleteMany({ where: { ...eitherWay(userId, otherId), held_at: { not: null } } })
+  // A friend request held until the two swap names dies with the match: a closed
+  // conversation never releases anything. One held between two who had swapped
+  // stays, still "requested" to its sender, as a delivered one does.
+  if (pseudonymous) await tx.friend_requests.deleteMany({ where: { ...eitherWay(userId, otherId), held_at: { not: null } } })
 
   // A block is the shared helper's: the block row, requests, the friendship,
   // and the conversation (already closed above, so it finds nothing to close).
