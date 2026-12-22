@@ -52,6 +52,7 @@ import * as rateLimitStore from "@/lib/rate-limit-store"
 import { BAD_CODE_SHAPE, passCode, passStep } from "@/lib/offers/pass-code"
 import { venueOffersView, weekStart } from "@/lib/offers/venue"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
+import { audienceSql } from "@/lib/regulars"
 import { venueDayBounds } from "@/lib/venue-day"
 
 import { closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, testId } from "./helpers"
@@ -261,6 +262,28 @@ afterAll(async () => {
   await db.user.deleteMany({ where: { id: { in: users } } })
   await closeDb()
 }, 120_000)
+
+describe("who an offer reaches on a birthday (SCRUM-1648)", () => {
+  it("a regular is in the audience from the first hour of their 18th birthday anywhere, not before", async () => {
+    const V = await venue(orgA)
+    const p = await person("rg_birthday")
+    await regular(V, p.id)
+    // 06:00Z of the venue's day; the birthday is the date after it, which begins at UTC+14 at 10:00Z.
+    const day = today()
+    await db.profiles.update({
+      where: { id: p.id },
+      data: { date_of_birth: new Date(Date.UTC(day.getUTCFullYear() - 18, day.getUTCMonth(), day.getUTCDate() + 1)) },
+    })
+    const place = { id: V, timezone: "UTC", day_reset_hour: 6, claimed_at: new Date(day.getTime() - 60 * DAY), owner_org_id: orgA }
+    const audienceAt = async (hour: number, minute: number) => {
+      const now = new Date(day)
+      now.setUTCHours(hour, minute)
+      return (await db.$queryRaw<{ user_id: string }[]>(audienceSql(place, now))).map((r) => r.user_id)
+    }
+    expect(await audienceAt(9, 59)).toEqual([])
+    expect(await audienceAt(10, 0)).toEqual([p.id])
+  })
+})
 
 describe("the send", () => {
   it("without Venue Pro, refuses on the server, naming the plan, and writes nothing (RG-I08)", async () => {

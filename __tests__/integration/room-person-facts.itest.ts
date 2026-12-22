@@ -11,6 +11,7 @@ import { Prisma } from "@prisma/client"
 
 import { ATTENDED } from "@/lib/counting"
 import { roomHandle } from "@/lib/room-handle"
+import { roomPersonFacts } from "@/lib/room-person-facts"
 
 import { db, makeEvent, occurrenceOf, putInRoom, testId } from "./helpers"
 import { arrive, call, cleanupCrewWorld, crewOf, liveEvent, person, world, type Person } from "./crew-world"
@@ -116,6 +117,22 @@ describe("the band waits for a third person in it", () => {
     const after = await rows(viewer)
     expect(after.get(h(a))).toMatchObject({ age: null, ageBand: "25-34" })
     expect(after.get(h(c))).toMatchObject({ age: null, ageBand: "25-34" })
+  })
+})
+
+describe("a band on a birthday (SCRUM-1648)", () => {
+  it.each([
+    ["09:59", "18-24"],
+    ["10:00", "25-34"],
+  ])("three people who turn 25 on 16 June, at an event that starts on the 15th at %sZ, are %s", async (at, band) => {
+    const people = [await person("rpf-bd1"), await person("rpf-bd2"), await person("rpf-bd3")]
+    const ids = people.map((p) => p.id)
+    await db.profiles.updateMany({ where: { id: { in: ids } }, data: { age: null, date_of_birth: new Date("2001-06-16") } })
+    const there = await liveEvent(host.id)
+    await db.events.update({ where: { id: there.eventId }, data: { start_time: new Date(`2026-06-15T${at}:00Z`) } })
+    for (const userId of ids) await putInRoom({ ...there, userId })
+    const facts = await roomPersonFacts(null, there.eventId, ids)
+    expect(ids.map((id) => facts.get(id)?.ageBand)).toEqual([band, band, band])
   })
 })
 
