@@ -84,8 +84,7 @@ export type TierBWrite = "written" | "unchanged" | "refused" | "no_profile"
  */
 export async function writeTierB(
   userId: string,
-  sent: Partial<{ [K in keyof TierBFacts]: TierBFacts[K] | undefined }>,
-  now: Date = new Date()
+  sent: Partial<{ [K in keyof TierBFacts]: TierBFacts[K] | undefined }>
 ): Promise<TierBWrite> {
   const next = { ...sent, ...(sent.languages !== undefined && { languages: normaliseLanguages(sent.languages) }) }
   return db.$transaction(async (tx) => {
@@ -95,6 +94,8 @@ export async function writeTierB(
     const current = rows[0]
     if (!current) return "no_profile"
     if (!changesTierB(next, current)) return "unchanged"
+    // Read under the lock: read any earlier, a write that waited is stamped before the one it waited for.
+    const now = new Date()
 
     // Onboarding's first answers are not counted: nobody is in a room before it.
     let changes: Date[] | undefined
