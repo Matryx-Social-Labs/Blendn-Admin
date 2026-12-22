@@ -31,6 +31,7 @@ const invite = require("@/app/api/mobile/friends/invite/route") as typeof import
 const inviteByToken = require("@/app/api/mobile/friends/invite/[token]/route") as typeof import("@/app/api/mobile/friends/invite/[token]/route")
 const invitePreview = require("@/app/api/mobile/friends/invite/[token]/preview/route") as typeof import("@/app/api/mobile/friends/invite/[token]/preview/route")
 const requests = require("@/app/api/mobile/friends/requests/route") as typeof import("@/app/api/mobile/friends/requests/route")
+const feed = require("@/app/api/mobile/notifications/route") as typeof import("@/app/api/mobile/notifications/route")
 const requestById = require("@/app/api/mobile/friends/requests/[requestId]/route") as typeof import("@/app/api/mobile/friends/requests/[requestId]/route")
 const conversation = require("@/app/api/mobile/conversations/[conversationId]/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/route")
 const revealRoute = require("@/app/api/mobile/conversations/[conversationId]/reveal/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/reveal/route")
@@ -96,10 +97,22 @@ const stored = (from: Person, to: Person) => db.friend_requests.findUnique({ whe
 const friendships = (p: Person) => db.friendships.count({ where: { OR: [{ user1_id: p.id }, { user2_id: p.id }] } })
 const bells = (p: Person) => db.notifications.count({ where: { user_id: p.id, kind: { in: ["friend_request", "friend_accepted"] } } })
 /** A push writes its bell row after the answer: wait for one that comes, so that none for somebody else means none. */
-async function bellOf(p: Person) {
-  for (let i = 0; i < 50 && (await bells(p)) === 0; i++) await new Promise((r) => setTimeout(r, 100))
-  expect(await bells(p)).toBe(1)
+async function bellOf(p: Person, rows = 1) {
+  for (let i = 0; i < 50 && (await bells(p)) < rows; i++) await new Promise((r) => setTimeout(r, 100))
+  expect(await bells(p)).toBe(rows)
 }
+interface BellRow {
+  open?: boolean
+  data: { requestId?: string }
+}
+/** The bell's row about a request, without what is always different: ids and times. */
+async function bellAbout(p: Person, requestId: string) {
+  const { notifications } = (await call(feed.GET, "/api/mobile/notifications", p)).body.data as { notifications: BellRow[] }
+  const row = notifications.find((n) => n.data.requestId === requestId)
+  return row && { ...row, id: "", createdAt: "", data: { ...row.data, requestId: "" } }
+}
+const leave = (as: Person, conversationId: string, body: object = {}) =>
+  call(leaveRoute.POST, `/api/mobile/conversations/${conversationId}/leave`, as, { method: "POST", body, params: { conversationId } })
 
 describe("an invite link between two who are not friends", () => {
   it.each(EITHER_WAY)("is a link nobody has when %s: no name, nothing stored", async (_, file) => {
@@ -174,7 +187,7 @@ describe("asking a match you swapped names with", () => {
 
     // Leaving the chat takes neither request off the asker's list.
     for (const id of [withBen, withEve]) {
-      expect((await call(leaveRoute.POST, `/api/mobile/conversations/${id}/leave`, ana, { method: "POST", body: {}, params: { conversationId: id } })).status).toBe(200)
+      expect((await leave(ana, id)).status).toBe(200)
     }
     expect(await askedOf(ana, ben)).toEqual(await askedOf(ana, eve))
     expect(await askedOf(ana, ben)).toBeDefined()
@@ -228,16 +241,54 @@ describe("a request that was waiting before the report", () => {
     for (const p of [ana, eve]) await ask(p, { userId: ben.id })
     const [anas, eves] = [(await stored(ana, ben))!.id, (await stored(eve, ben))!.id]
     expect((await waiting(ben)).incoming.map((r) => r.id).sort()).toEqual([anas, eves].sort())
+    await bellOf(ben, 2)
+    expect(await bellAbout(ben, anas)).toMatchObject({ open: true })
     expect((await file(ana, ben)).status).toBe(201)
     expect((await takeBack(eve, eves)).status).toBe(200)
 
     expect((await waiting(ben)).incoming).toEqual([])
+    expect(await bellAbout(ben, anas)).toEqual(await bellAbout(ben, eves))
+    expect(await bellAbout(ben, anas)).toMatchObject({ open: false })
     expect(await offer(ben, ana, withAna)).toEqual(await offer(ben, eve, withEve))
     for (const action of ["dismiss", "accept"] as const) expect(await respond(ben, anas, action)).toEqual(await respond(ben, eves, action))
     expect(await ask(ben, { userId: ana.id })).toEqual(await ask(ben, { userId: eve.id }))
     expect(await offer(ana, ben, withAna)).toEqual({ state: "requested", canAdd: false })
     expect(await askedOf(ana, ben)).toBeDefined()
     expect(await friendships(ben)).toBe(0)
+  })
+
+  it("costs no report: while somebody else holds the request's row, the report is written without it", async () => {
+    const [ana, ben] = [await person("fr-row-a"), await person("fr-row-b")]
+    await ask(ana, { token: await linkOf(ben) })
+    const { id } = (await stored(ana, ben))!
+
+    const filed = await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "friend_requests" WHERE "id" = ${id}::uuid FOR UPDATE`
+        return api.report(ben, ana.id)
+      },
+      { timeout: 20_000 }
+    )
+    expect(filed.status).toBe(201)
+    expect(await db.user_reports.count({ where: { reporter_id: ben.id, reported_id: ana.id } })).toBe(1)
+    expect((await stored(ana, ben))?.held_at).toBeNull()
+    expect((await accept(ben, id)).status).toBe(404)
+  })
+
+  it("reads the same whether its sender left the chat with a report or without one", async () => {
+    const [ana, ben, eve] = [await person("fr-left-a"), await person("fr-left-b"), await person("fr-left-e")]
+    const [withAna, withEve] = [await matched(ana, ben), await matched(eve, ben)]
+    for (const p of [ana, eve]) await ask(p, { userId: ben.id })
+    const [anas, eves] = [(await stored(ana, ben))!.id, (await stored(eve, ben))!.id]
+    await bellOf(ben, 2)
+    expect((await leave(ana, withAna, { report: { reason: "harassment" } })).body.data).toMatchObject({ reported: true })
+    expect((await leave(eve, withEve)).status).toBe(200)
+
+    const { incoming } = await waiting(ben)
+    expect(incoming.some((r) => r.id === anas)).toBe(incoming.some((r) => r.id === eves))
+    expect((await bellAbout(ben, anas))?.open).toBe((await bellAbout(ben, eves))?.open)
+    expect(await accept(ben, anas)).toEqual(await accept(ben, eves))
+    expect((await waiting(ben)).incoming).toEqual([])
   })
 
   it("is not accepted when the report lands while the accept waits for the pair's lock", async () => {
