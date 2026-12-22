@@ -4,7 +4,7 @@ import { isRazorpayReviewOrg, REVIEW_ORG_REFUSAL } from "./review-demo-org"
 import { Refusal } from "./refusal"
 
 import { auditInTx } from "@/lib/audit-log"
-import { ALREADY_DECIDED, decisionFrom, isWriteConflict, reasonFrom, refuseUnlessDecided } from "@/lib/decision"
+import { ALREADY_DECIDED, decisionFrom, isWriteConflict, reasonFrom, refuseUnconfirmedAddress, refuseUnlessDecided } from "@/lib/decision"
 import { getAuth } from "@/lib/auth"
 import { requireAdmin } from "@/lib/current-user"
 import { claimFlags, type ClaimFlag } from "@/lib/claim-flags"
@@ -267,7 +267,7 @@ export async function decideEventClaim(
   const request = claim.onboarding_id
     ? await db.organiser_onboarding_requests.findUnique({
         where: { id: claim.onboarding_id },
-        select: { org_id: true, contact_email: true },
+        select: { org_id: true, contact_email: true, email_verified_at: true },
       })
     : null
   // Filing already refused a request that is not the claimant's own; checked
@@ -279,6 +279,7 @@ export async function decideEventClaim(
   const orgId = claim.org_id ?? request?.org_id ?? null
 
   if (decision === "approve") {
+    refuseUnconfirmedAddress(claim, request)
     if (!orgId) {
       throw new Refusal(
         "Approve their application first — there is no organisation to hand this to yet."

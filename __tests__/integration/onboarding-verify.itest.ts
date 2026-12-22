@@ -33,7 +33,7 @@ afterAll(async () => {
 
 const hash = (t: string) => createHash("sha256").update(t).digest("hex")
 
-async function makeApplication(opts: { expired?: boolean; used?: boolean; verified?: boolean } = {}) {
+async function makeApplication(opts: { expired?: boolean; used?: boolean; verified?: boolean; status?: "approved" | "declined" } = {}) {
   const request = await db.organiser_onboarding_requests.create({
     data: {
       kind: "company",
@@ -41,7 +41,7 @@ async function makeApplication(opts: { expired?: boolean; used?: boolean; verifi
       contact_name: "Probe Person",
       contact_email: `${testId("probe")}@example.test`,
       tier: "domain",
-      status: opts.verified ? "pending" : "email_pending",
+      status: opts.status ?? (opts.verified ? "pending" : "email_pending"),
       email_verified_at: opts.verified ? new Date() : null,
       requested_role: "organizer",
     },
@@ -90,6 +90,23 @@ describe("confirming an email", () => {
     })
     expect(after.status).toBe("pending")
     expect(after.email_verified_at).not.toBeNull()
+  })
+
+  it.each([
+    // A claim filed with the application waits for this click, so it has to work after the approval too.
+    { status: "approved", http: 200, confirmed: true },
+    { status: "declined", http: 400, confirmed: false },
+  ] as const)("a first click on an application already $status answers $http and leaves the decision alone", async ({ status, http, confirmed }) => {
+    const { request, token } = await makeApplication({ status })
+
+    expect((await verify(token)).status).toBe(http)
+
+    const after = await db.organiser_onboarding_requests.findUniqueOrThrow({
+      where: { id: request.id },
+      select: { status: true, email_verified_at: true },
+    })
+    expect(after.status).toBe(status)
+    expect(after.email_verified_at !== null).toBe(confirmed)
   })
 
   it("treats a SECOND click as success, not as an expired link", async () => {

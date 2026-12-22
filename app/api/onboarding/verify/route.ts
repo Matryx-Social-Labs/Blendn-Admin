@@ -74,7 +74,8 @@ export async function POST(req: NextRequest) {
 
     // Spent or expired without ever confirming: genuinely no longer usable.
     if (row.used_at || row.expires_at.getTime() <= Date.now()) return invalid
-    if (request.status !== "email_pending") return invalid
+    // Approved before the click still counts: a claim filed on the application waits for this address (lib/decision.ts).
+    if (request.status !== "email_pending" && request.status !== "approved") return invalid
 
     await db.$transaction([
       db.onboarding_email_tokens.update({
@@ -83,7 +84,12 @@ export async function POST(req: NextRequest) {
       }),
       db.organiser_onboarding_requests.update({
         where: { id: request.id },
-        data: { email_verified_at: new Date(), status: "pending" },
+        data: { email_verified_at: new Date() },
+      }),
+      // Only from `email_pending`, asked in the write: an approval made meanwhile stays an approval.
+      db.organiser_onboarding_requests.updateMany({
+        where: { id: request.id, status: "email_pending" },
+        data: { status: "pending" },
       }),
     ])
 
