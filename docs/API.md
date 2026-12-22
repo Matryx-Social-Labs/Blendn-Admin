@@ -3305,7 +3305,7 @@ un-reveal anything already seen — nothing can.
 |--------|----------|-------------|
 | GET | `/message-requests` | List pending requests |
 | POST | `/message-requests` | Send a message request |
-| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has |
+| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has; so is an accept with a report by either of the two about the other, and any answer to a request already declined |
 
 **Only an accept tells the sender** (SCRUM-621): a push and a bell row, "Message
 request accepted" / "Your message request was accepted", naming nobody (launch

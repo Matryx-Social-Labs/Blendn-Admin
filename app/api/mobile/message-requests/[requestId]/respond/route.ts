@@ -1,9 +1,10 @@
 import { logger } from "@/lib/logger"
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ConversationClosedError, blockedEitherWay, openConversation } from "@/lib/conversations"
+import { ConversationClosedError, blockedEitherWay, openConversation, reportsBetween } from "@/lib/conversations"
 import { db } from "@/lib/db"
 import { eventAccessResponse, participationRefusal } from "@/lib/event-access"
+import { lockPair } from "@/lib/friends"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { sendPushNotification } from "@/lib/push-notifications"
@@ -32,6 +33,10 @@ interface RouteParams {
 const respondSchema = z.object({
   action: z.enum(["accept", "decline", "block"]),
 })
+
+/** The answer about a request that is not waiting any more. A declined one is gone, whoever closed it (SCRUM-1630). */
+const notPending = (status?: string) =>
+  !status || status === "declined" ? notFoundResponse("Message request not found") : errorResponse(`This request has already been ${status}`)
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -92,11 +97,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // Verify the request is still pending
-    if (messageRequest.status !== "pending") {
-      return errorResponse(
-        `This request has already been ${messageRequest.status}`
-      )
-    }
+    if (messageRequest.status !== "pending") return notPending(messageRequest.status)
 
     const now = new Date()
 
@@ -109,49 +110,45 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const newStatus = statusMap[action]
 
-    // Update the message request
-    await db.message_requests.update({
-      where: { id: requestId },
-      data: {
-        status: newStatus,
-        responded_at: now,
-        updated_at: now,
-      },
-    })
-
     let conversationId: string | null = null
 
-    // If accepted, create a private conversation.
-    //
-    // Through the shared helper, which sorts the pair. This used to write
-    // (sender, recipient) in request order while POST /conversations wrote them
-    // sorted — and `@@unique([user1_id, user2_id])` cannot tell that (a, b) and
-    // (b, a) are the same two people, so one pair could end up with two rows.
     if (action === "accept") {
       /*
-       * Re-check the block at accept time, not only at request time.
-       *
-       * A request can sit pending for days, and either party may have blocked
-       * the other in between. Without this, accepting an old request creates a
-       * conversation between two blocked people -- and once that row exists,
-       * `mayConverse` returns true for them forever.
+       * Decided under the pair's lock, so a block or a report comes before the accept, and is seen here, or after it
+       * (SCRUM-1630). A request can sit pending for days, and `accepted` is what lets two people talk (`mayConverse`),
+       * so it is written only after both are checked.
        */
-      if (await blockedEitherWay(messageRequest.sender_id, authUser.userId)) {
-        return forbiddenResponse("This request can no longer be accepted")
-      }
-      try {
-        const conversation = await openConversation(messageRequest.sender_id, authUser.userId)
-        conversationId = conversation.id
-      } catch (e) {
-        // These two left each other before. Accepting a request cannot undo
-        // that -- leaving is permanent -- and silently handing back the closed
-        // row would give both sides a thread that is invisible in their inbox
-        // and refuses every message.
-        if (e instanceof ConversationClosedError) {
-          return conflictResponse("This conversation was closed and cannot be reopened")
+      const outcome = await db.$transaction(async (tx) => {
+        await lockPair(tx, messageRequest.sender_id, authUser.userId)
+        const current = await tx.message_requests.findUnique({ where: { id: requestId }, select: { status: true } })
+        if (current?.status !== "pending") return notPending(current?.status)
+        if (await blockedEitherWay(messageRequest.sender_id, authUser.userId, tx)) {
+          return forbiddenResponse("This request can no longer be accepted")
         }
-        throw e
-      }
+        // A report by either one: closed as a decline is, which tells the sender nothing, and gone for the recipient.
+        if ((await reportsBetween([messageRequest.sender_id], [authUser.userId], tx)).size > 0) {
+          await tx.message_requests.update({ where: { id: requestId }, data: { status: "declined", responded_at: now, updated_at: now } })
+          return notPending("declined")
+        }
+        await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        try {
+          // The shared helper sorts the pair, so one pair never has two rows.
+          return (await openConversation(messageRequest.sender_id, authUser.userId, undefined, tx)).id
+        } catch (e) {
+          // These two left each other before. Accepting a request cannot undo
+          // that -- leaving is permanent -- and silently handing back the closed
+          // row would give both sides a thread that is invisible in their inbox
+          // and refuses every message.
+          if (e instanceof ConversationClosedError) {
+            return conflictResponse("This conversation was closed and cannot be reopened")
+          }
+          throw e
+        }
+      })
+      if (typeof outcome !== "string") return outcome
+      conversationId = outcome
+    } else {
+      await db.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
     }
 
     /*
