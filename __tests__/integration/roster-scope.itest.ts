@@ -29,7 +29,7 @@ async function world(coordinates: string[], revealedLocation = "Bengaluru") {
   await arrive(eventId, occurrenceId, viewer, "Otter Viewer")
   await db.user.update({ where: { id: viewer.id }, data: { name: "Name viewer" } }) // listed to themselves, by name
   const now = Date.now()
-  const cast = ["friend", "blocked", "offline", "revealed", "plain-1", "plain-2", "plain-3", "plain-4", "plain-5", "plain-6"]
+  const cast = ["friend", "blocked", "offline", "revealed", "plain-1", "plain-2", "plain-3", "plain-4", "plain-5", "plain-6", "banned"]
   const label = new Map<string, string>()
   for (const [i, l] of cast.entries()) {
     const p = await person(`rs-${l}`, `Name ${l}`)
@@ -48,8 +48,9 @@ async function world(coordinates: string[], revealedLocation = "Bengaluru") {
     if (l === "revealed") await db.event_match_preferences.create({ data: { event_id: eventId, user_id: p.id, revealed: true } })
     if (l === "friend") await befriend(viewer, p)
     if (l === "blocked") await db.blocked_users.create({ data: { blocker_id: viewer.id, blocked_id: p.id } })
+    if (l === "banned") await db.chat_group_members.updateMany({ where: { user_id: p.id }, data: { status: "banned", banned_by: host.id } })
   }
-  return { viewer, eventId, label }
+  return { viewer, host, eventId, label }
 }
 
 describe("the room roster", () => {
@@ -67,8 +68,8 @@ describe("the room roster", () => {
         return rest
       })
       expect(rows).toMatchSnapshot()
-      expect(res.body.data.pagination.totalCount).toBe(8) // not the viewer's friend or blocked, not "offline"
-      expect(label.size).toBe(10)
+      expect(res.body.data.pagination.totalCount).toBe(8) // not the viewer's friend or blocked, not "offline" or banned
+      expect(label.size).toBe(11)
 
       // No read geocodes (SCRUM-1229), and beside a pseudonym no city is sent at all (D-030).
       expect(fetchSpy).not.toHaveBeenCalled()
@@ -100,6 +101,20 @@ describe("the room roster", () => {
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  it("refuses in one order, however many reasons hold: no event, then the host's ban, then no check-in", async () => {
+    const { host, eventId } = await world([])
+    const outsider = await person("rs-outsider")
+    const answer = () => api.checkins(outsider, eventId)
+
+    // Each reason is added to the ones before it, so each answer is the first of the reasons that hold.
+    expect(await answer()).toEqual({ status: 403, body: { success: false, error: "Check in to see who else is here", errorCode: "FORBIDDEN" } })
+    const room = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+    await db.chat_group_members.create({ data: { chat_group_id: room.id, user_id: outsider.id, status: "banned", banned_by: host.id } })
+    expect(await answer()).toEqual({ status: 403, body: { success: false, error: "The host has removed you from this room.", errorCode: "USER_BANNED" } })
+    await db.events.update({ where: { id: eventId }, data: { status: "draft" } })
+    expect(await answer()).toEqual({ status: 404, body: { success: false, error: "Event not found", errorCode: "NOT_FOUND" } })
   })
 
   // Measured once, read by the budget and by its SCRUM-1597 twin, in whichever order they run.
