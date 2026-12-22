@@ -26,6 +26,7 @@ jest.mock("expo-server-sdk", () => ({
 import { signAccessToken } from "@/lib/mobile-auth"
 import { conversationPair } from "@/lib/conversations"
 import { sendPushNotification } from "@/lib/push-notifications"
+import * as push from "@/lib/push-notifications"
 import { inviteToCrew } from "@/lib/crews/crews"
 import { notifyEventDetailsChanged } from "@/lib/services/event-notifications.service"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
@@ -268,10 +269,12 @@ describe("crew invites always reach the bell", () => {
     }
     const first = await make("Riso Owls")
     const second = await make("Riso Larks")
+    const sends = jest.spyOn(push, "sendPushNotification")
     expect(await inviteToCrew(owner, first, [me])).not.toHaveProperty("refusal")
     expect(await inviteToCrew(owner, second, [me])).not.toHaveProperty("refusal")
-    // The pushes are fire-and-forget: wait for the rows.
-    for (let i = 0; i < 50 && (await db.notifications.count({ where: { user_id: me, kind: "crew_invite" } })) < 2; i++) await new Promise((r) => setTimeout(r, 50))
+    // The pushes are fire-and-forget: wait for every send the invites started. A push goes out after its row is written.
+    expect(sends).toHaveBeenCalledTimes(1)
+    await Promise.all(sends.mock.results.map((r) => r.value))
 
     const rows = await db.notifications.findMany({ where: { user_id: me, kind: "crew_invite" }, select: { data: true } })
     expect(rows.map((r) => (r.data as { crewId: string }).crewId).sort()).toEqual([first, second].sort())
