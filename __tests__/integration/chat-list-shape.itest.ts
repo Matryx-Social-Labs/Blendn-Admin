@@ -100,9 +100,13 @@ async function world() {
   return { v, mine: new Set([v.id]) }
 }
 
+// Built once, by whichever test asks first: the chat list only reads it. A test that writes makes its own people.
+let built: ReturnType<typeof world> | undefined
+const sharedWorld = () => (built ??= world())
+
 describe("the chat list's response", () => {
   it("is what the snapshot says, for a world with every branch in it", async () => {
-    const { v, mine } = await world()
+    const { v, mine } = await sharedWorld()
     await api.chatGroups(v) // warm
     const { result: res, sql } = await counter.during(() => api.chatGroups(v))
     // 43 statements before. The doors of the crew rooms are most of what is left.
@@ -130,7 +134,7 @@ describe("the chat list's response", () => {
   let measured: Promise<{ status: number; withCrews: number; none: number }> | undefined
   const measure = () =>
     (measured ??= (async () => {
-      const { v } = await world()
+      const { v } = await sharedWorld()
       const nobody = await person("cl-nobody-w")
       const lagged = waveCounter(40)
       try {

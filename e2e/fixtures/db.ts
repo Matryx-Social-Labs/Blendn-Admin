@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { appendFileSync, mkdirSync } from "node:fs"
+import { dirname } from "node:path"
 import { Pool, type PoolClient } from "pg"
 
 let client: PrismaClient | undefined
@@ -8,14 +10,19 @@ const PG_ACQUIRE_TIMEOUT = "timeout exceeded when trying to connect"
 
 type ConnectCallback = (err: Error | undefined, client: PoolClient | undefined, done: (release?: unknown) => void) => void
 
-const named = (err: Error): Error =>
-  err.message === PG_ACQUIRE_TIMEOUT
-    ? new Error(
-        `e2e/fixtures/db: no connection within ${ACQUIRE_TIMEOUT_MS / 1000} s from the specs' one-connection pool; ` +
-          "an earlier test in this worker still holds it (a transaction or query it never ended)",
-        { cause: err },
-      )
-    : err
+const named = (err: Error): Error => {
+  if (err.message !== PG_ACQUIRE_TIMEOUT) return err
+  const message =
+    `e2e/fixtures/db: no connection within ${ACQUIRE_TIMEOUT_MS / 1000} s from the specs' one-connection pool; ` +
+    "an earlier test in this worker still holds it (a transaction or query it never ended)"
+  // Read by e2e/global-teardown.ts, which fails the run: the retry passes in a new worker, where nothing holds it.
+  const marker = process.env.E2E_POOL_TIMEOUT_FILE
+  if (marker) {
+    mkdirSync(dirname(marker), { recursive: true })
+    appendFileSync(marker, `${message}\n`)
+  }
+  return new Error(message, { cause: err })
+}
 
 /**
  * pg's own acquire timeout names neither this fixture nor the one connection: a held connection

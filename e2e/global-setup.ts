@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { chromium, type FullConfig } from "@playwright/test"
 import { encode } from "next-auth/jwt"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { PERSONA_ACCOUNTS, ROLE_ACCOUNTS, type PersonaKey, type RoleKey } from "./fixtures/auth"
@@ -79,6 +79,10 @@ async function writeSweeperProbe(db: PrismaClient, organizerId: string) {
 }
 
 export default async function globalSetup(config: FullConfig) {
+  // Workers inherit this environment: e2e/fixtures/db.ts writes the file, e2e/global-teardown.ts reads it.
+  process.env.E2E_POOL_TIMEOUT_FILE = join(config.projects[0].outputDir, "pool-timeout.txt")
+  rmSync(process.env.E2E_POOL_TIMEOUT_FILE, { force: true })
+
   const baseURL =
     config.projects[0]?.use?.baseURL ?? process.env.E2E_BASE_URL ?? "http://localhost:3000"
 
