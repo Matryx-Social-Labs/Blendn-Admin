@@ -57,8 +57,9 @@ async function wrote(
 ) {
   for (const [i, n] of messages.entries()) {
     for (let k = 0; k < n; k++) {
-      const m = await db.chat_messages.create({ data: { chat_group_id: night.room, user_id: people[i], content: `${tag} ${category} ${k}` } })
-      await db.event_feedback.create({ data: { event_id: night.event, message_id: m.id, sentiment, category, confidence: 0.9, source: "lexicon" } })
+      // One write: the server's sentiment sweep, once a minute, labels any message it finds without feedback, over ours.
+      const feedback = { create: { event_id: night.event, sentiment, category, confidence: 0.9, source: "lexicon" as const } }
+      await db.chat_messages.create({ data: { chat_group_id: night.room, user_id: people[i], content: `${tag} ${category} ${k}`, feedback } })
     }
   }
 }

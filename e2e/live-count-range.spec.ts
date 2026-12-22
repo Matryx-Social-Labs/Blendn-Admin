@@ -74,7 +74,8 @@ async function readBack(label: string) {
 }
 
 // The hero: the nearest section around its eyebrow ("In the room · 22:41 · live").
-const hero = (page: Page) => page.getByText(/^In the room · /).locator("xpath=ancestor::section[1]")
+// While the page streams, React keeps a hidden copy beside the live one (SCRUM-1598).
+const hero = (page: Page) => page.getByText(/^In the room · /).filter({ visible: true }).locator("xpath=ancestor::section[1]")
 
 test("three in, one quiet for 40 minutes: the host reads 2–3 here; once it pings, one number", async ({ page, baseURL }) => {
   test.setTimeout(180_000)

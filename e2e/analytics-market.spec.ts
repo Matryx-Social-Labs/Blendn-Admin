@@ -187,7 +187,8 @@ test("a Toronto organizer past its window sees its own figures and the launch li
   for (const width of WIDTHS) {
     const { ctx, page } = await open(baseURL!, width)
     await expect(page.getByText(LINE)).toHaveCount(0)
-    await expect(page.getByText("Know which nights worked")).toBeVisible()
+    // While the page streams, React keeps a hidden copy beside the live one (SCRUM-1598).
+    await expect(page.getByText("Know which nights worked").filter({ visible: true })).toBeVisible()
     await expect(page.getByText(STAY)).toHaveCount(0)
     await expect(planCard(page)).toBeVisible()
     expect(await overflow(page), `overflow at ${width}`).toBeLessThanOrEqual(0)

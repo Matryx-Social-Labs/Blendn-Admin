@@ -116,11 +116,19 @@ beforeAll(async () => {
 })
 
 /*
- * A fresh event, room and DM thread for every case. Some cases change the world
- * they meet (a DELETE removes the event, a leave closes the thread), and every
- * case after one of those would stop at a 404 before reaching its input.
+ * A fresh event, room and DM thread after every case that could have changed
+ * the world. Some do (a DELETE removes the event, a leave closes the thread),
+ * and every case after one of those would stop at a 404 before reaching its
+ * input. A GET changes nothing a later case needs, and most cases are GETs.
  */
+let worldChanged = true
+
+const phoneBlocklist = () =>
+  (globalThis as typeof globalThis & { __blendnBlocklist?: { phonesEndedAt: Map<string, number>; phonesEndedNow: Map<string, number> } }).__blendnBlocklist
+
 beforeEach(async () => {
+  ;(global.fetch as jest.Mock).mockClear()
+  if (!worldChanged) return
   const { me, other, admin } = people
   /*
    * `POST /auth/signout` with a body it cannot read signs every phone out, which
@@ -129,7 +137,7 @@ beforeEach(async () => {
    * stop at a 401 before reaching its input, so the world is put back.
    */
   await db.user.update({ where: { id: me }, data: { mobile_sessions_revoked_at: null } })
-  const blocklist = (globalThis as typeof globalThis & { __blendnBlocklist?: { phonesEndedAt: Map<string, number>; phonesEndedNow: Map<string, number> } }).__blendnBlocklist
+  const blocklist = phoneBlocklist()
   blocklist?.phonesEndedAt.delete(me)
   blocklist?.phonesEndedNow.delete(me)
   // Out of the cases before: a member of one room per case, `GET /chat/groups` grew with every case and timed out.
@@ -144,7 +152,8 @@ beforeEach(async () => {
   await db.private_conversations.deleteMany({ where: { user1_id, user2_id } })
   const conversation = await db.private_conversations.create({ data: { user1_id, user2_id } })
   Object.assign(real, { eventId, id: eventId, chatGroupId: group.id, conversationId: conversation.id, userId: other })
-  ;(global.fetch as jest.Mock).mockClear()
+  // Only once it is all built: a rebuild that throws leaves the next case to rebuild again.
+  worldChanged = false
 })
 
 // Nothing here should reach the outside world: not even a failure a route swallows.
@@ -159,6 +168,7 @@ afterAll(async () => {
 })
 
 async function call(r: Route, m: Method, params: Record<string, string>, query = "", body?: string) {
+  if (m !== "GET") worldChanged = true
   const url = `http://localhost${r.path.replace(/\[([^\]]+)\]/g, (_, p) => params[p])}${query}`
   const req = new NextRequest(url, {
     method: m,
@@ -218,6 +228,16 @@ describe("one junk query value on a GET", () => {
 
   it.each(cases.map((c) => [`GET ${c.r.path}${c.q}`, c]))("%s", async (_, { r, m, q }) => {
     expect(await call(r, m, withReal(r), q)).toBeLessThan(500)
+  })
+
+  // Every case above met the one world built before them: none of them may have spent it.
+  it("leaves the world the cases share as it was", async () => {
+    const { me } = people
+    expect(await db.events.findUniqueOrThrow({ where: { id: real.eventId }, select: { deleted_at: true } })).toEqual({ deleted_at: null })
+    expect(await db.chat_group_members.count({ where: { chat_group_id: real.chatGroupId, user_id: me } })).toBe(1)
+    expect(await db.private_conversations.findUniqueOrThrow({ where: { id: real.conversationId }, select: { closed_at: true } })).toEqual({ closed_at: null })
+    expect(await db.user.findUniqueOrThrow({ where: { id: me }, select: { mobile_sessions_revoked_at: true } })).toEqual({ mobile_sessions_revoked_at: null })
+    expect([phoneBlocklist()?.phonesEndedAt.has(me), phoneBlocklist()?.phonesEndedNow.has(me)]).not.toContain(true)
   })
 })
 
