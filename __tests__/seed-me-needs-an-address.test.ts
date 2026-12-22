@@ -1,0 +1,48 @@
+import { execFileSync } from "child_process"
+import { readFileSync } from "fs"
+import { join } from "path"
+
+/**
+ * The two seeds that fill one account with a life take that account from
+ * SEED_ME_EMAIL and from nowhere else: with none given they stop before the
+ * first query, and neither names a person (SCRUM-1641).
+ */
+const SCRIPTS = ["seed-blr-my-banter.ts", "seed-me-demo.ts"]
+const path = (script: string) => join(__dirname, "..", "scripts", script)
+
+/** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
+function run(script: string, email: string | undefined) {
+  try {
+    execFileSync("npx", ["tsx", path(script), "--apply"], {
+      env: { ...process.env, RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none", SEED_ME_EMAIL: email },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 60_000,
+    })
+    return { status: 0, stdout: "", stderr: "" }
+  } catch (error) {
+    const e = error as { status: number; stdout: string; stderr: string }
+    return { status: e.status, stdout: e.stdout, stderr: e.stderr }
+  }
+}
+
+describe.each(SCRIPTS)("%s", (script) => {
+  it.each([undefined, " "])("refuses to run without SEED_ME_EMAIL (%p), before it reaches the database", (email) => {
+    const { status, stdout, stderr } = run(script, email)
+    expect(status).toBe(1)
+    expect(stderr).toContain("REFUSING: set SEED_ME_EMAIL to the account to seed")
+    expect(stdout).not.toContain("database")
+  }, 70_000)
+
+  it("goes on to the database when it is given one", () => {
+    const { status, stdout, stderr } = run(script, "someone@example.com")
+    expect(status).toBe(1)
+    expect(stdout).toContain("database")
+    expect(stderr).toContain("Can't reach database server")
+  }, 70_000)
+
+  it("holds no address but the example's", () => {
+    const addresses = readFileSync(path(script), "utf8").match(/[\w.%+-]+@[\w-]+(\.[\w-]+)+/g) ?? []
+    expect(addresses.filter((a) => !a.endsWith("@example.com"))).toEqual([])
+  })
+})

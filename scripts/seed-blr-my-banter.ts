@@ -13,7 +13,7 @@ import { leaveOtherRooms } from "./seed-one-room"
  *
  *   DATABASE_URL=... RAILWAY_ENVIRONMENT_NAME=staging npx tsx scripts/seed-blr-my-banter.ts            # dry run
  *   DATABASE_URL=... RAILWAY_ENVIRONMENT_NAME=staging npx tsx scripts/seed-blr-my-banter.ts --apply
- *   SEED_ME_EMAIL=someone@example.com ...   to target another account
+ * `SEED_ME_EMAIL` is the account to fill (`SEED_ME_EMAIL=you@example.com ...`); without it nothing runs.
  *
  * **Run after `seed-blr-scenarios.ts --apply`**, every time: that script
  * rebuilds the rooms, which takes this account's room memberships and room
@@ -40,7 +40,11 @@ import { leaveOtherRooms } from "./seed-one-room"
 
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
 const APPLY = process.argv.includes("--apply")
-const EMAIL = (process.env.SEED_ME_EMAIL ?? "hemanth@unbothered.studio").trim().toLowerCase()
+const EMAIL = process.env.SEED_ME_EMAIL?.trim().toLowerCase() ?? ""
+if (!EMAIL) {
+  console.error("REFUSING: set SEED_ME_EMAIL to the account to seed")
+  process.exit(1)
+}
 
 const MIN = 60_000
 const HOUR = 60 * MIN
