@@ -164,8 +164,8 @@ export const SEED_PERSONAS: readonly string[] = [
 /**
  * Staff members' own accounts, which `seed-qa` made until SCRUM-1415. No seed
  * writes them now: the deploy step takes the shared password off them, and they
- * set their own through "Forgot password". Still in the QA set below: what the
- * seeds once wrote as them is a seed's to reset.
+ * set their own through "Forgot password". Still in the QA set below, so a night
+ * the seeds once put them on does not read as a real guest's.
  *
  * Disposable, like `RETIRED_TEST_ACCOUNTS`.
  */
