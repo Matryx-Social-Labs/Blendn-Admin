@@ -2261,7 +2261,7 @@
     "dashboard-chat-no-user-ids.itest.ts": {
       "guards": "GET /api/events/:id/chat/messages: a ban's `bannedBy` is the side that made it (the organizer, the venue, Blend'n staff, or null for somebody on neither side any more), the same for the organizer, the venue and an admin, and no moderator's name is in the response (SCRUM-1632).",
       "mutation": "The messages route as on dev a7416d4a, before the change.",
-      "observed": "CI run 51072573102 on 7f4417c8, the tests alone: the 5 new cases failing and nothing else in 6,978.",
+      "observed": "CI run 51072573102 on 7f4417c8, the tests alone: the 5 new cases failing and nothing else in 6,978. Control run 51074829431 (the old name kept beside the new field): the 5 cases failing on the name found in the response, and nothing else in 6,984.",
       "date": "2026-12-22"
     },
     "dashboard-chat-ids-boundary.test.ts": {
