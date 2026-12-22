@@ -109,7 +109,7 @@ async function race(a: () => Promise<unknown>, b: () => Promise<unknown>) {
   const lost = [ra, rb].filter((r): r is PromiseRejectedResult => r.status === "rejected")
   expect(won).toHaveLength(1)
   expect(lost).toHaveLength(1)
-  expect(String(lost[0].reason?.message)).toMatch(/Someone else decided this|already|Somebody else’s claim was approved first/)
+  expect(String(lost[0].reason?.message)).toMatch(/Someone else decided this|[Aa]lready|This application was declined|Somebody else’s claim was approved first/)
   return { firstWon: ra.status === "fulfilled" }
 }
 
@@ -289,6 +289,8 @@ describe("an application", () => {
   it("decline ∥ decline: one decline, one email", async () => {
     const app = await application()
     await race(() => declineOnboardingRequest(app.id, REASON), () => declineOnboardingRequest(app.id, REASON))
+    const row = await db.organiser_onboarding_requests.findUniqueOrThrow({ where: { id: app.id }, select: { status: true, org_id: true } })
+    expect(row).toEqual({ status: "declined", org_id: null })
     expect(await auditCount(app.id, "onboarding.")).toBe(1)
     expect(sent.filter((m) => m.to === app.email)).toHaveLength(1)
   })
