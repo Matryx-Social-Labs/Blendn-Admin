@@ -124,7 +124,7 @@ async function written(sub: string, addresses: string[]) {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** Every sign-in row started so far is in the table: a second one too, however late, so "exactly one" is read after both. */
+/** Every sign-in row started so far is in the table: a second one too, however late it lands, so "exactly one" is read after both. */
 async function landed() {
   const deadline = Date.now() + 5_000
   for (;;) {
@@ -139,13 +139,13 @@ async function landed() {
   }
 }
 
-/** The pause is for what nothing here counts: a write that starts after the answer, or one to another table. */
+/** The pause gives a write that starts after the answer time to start, and is all there is for one to another table. */
 async function settled() {
   await pause(100)
   await landed()
 }
 
-// No row of one test lands between two counts of the next.
+// So that a row of one test does not land between two counts of the next.
 afterEach(landed)
 
 describe("the right person: a live admin on the staff domain, verified, on the Workspace", () => {
@@ -163,6 +163,7 @@ describe("the right person: a live admin on the staff domain, verified, on the W
     ])
 
     await settled()
+    expect(mockStarted).toContain(admin.id) // or the wait above waits for nothing
     const rows = await db.audit_logs.findMany({ where: { user_id: admin.id, action: "auth.dashboard_signin" } })
     expect(rows).toEqual([expect.objectContaining({ resource: "user", resource_id: admin.id, details: { provider: "google" }, ip_address: "198.51.100.44" })])
 
@@ -199,6 +200,7 @@ describe("a password sign-in through the same handler", () => {
     })
     expect(String(res.redirect)).not.toContain("error=")
     await settled()
+    expect(mockStarted).toContain(admin.id) // or the wait above waits for nothing
     const rows = await db.audit_logs.findMany({ where: { user_id: admin.id, action: "auth.dashboard_signin" } })
     expect(rows).toEqual([expect.objectContaining({ details: { provider: "credentials" } })])
   })
