@@ -6,7 +6,7 @@ import { befriendIn, firstName, INVITE_TOKEN, lockPair, mayConnect, newInviteTok
 import { logger } from "../logger"
 import { notifyFriendshipChanged } from "../room-friends"
 import { getAccessibleMediaUrl } from "../tigris"
-import { blocksBetween } from "./blocks"
+import { blocksBetween, crewApartBetween } from "./blocks"
 import { ADULTS, admitLocked, isRefusal, mayJoinCrews, tagView, type CrewRefusal } from "./crews"
 import { lockCrew } from "./sweep"
 
@@ -158,10 +158,10 @@ function previewOf(found: NonNullable<Awaited<ReturnType<typeof openLink>>>): Cr
   }
 }
 
-/** Does the join refuse this person for somebody in the crew (`blocksBetween`) or, unless they are in it already, for the sharer (`mayConnect`)? */
+/** Does the join refuse this person for somebody in the crew (`crewApartBetween`; for a member, a block alone) or, unless they are in it, for the sharer (`mayConnect`)? */
 async function keptApart(viewerId: string, { link, members }: NonNullable<Awaited<ReturnType<typeof openLink>>>): Promise<boolean> {
-  if ((await blocksBetween([viewerId], members)).size > 0) return true
-  return !members.includes(viewerId) && !(await mayConnect(viewerId, link.created_by))
+  if (members.includes(viewerId)) return (await blocksBetween([viewerId], members)).size > 0
+  return (await crewApartBetween([viewerId], members)).size > 0 || !(await mayConnect(viewerId, link.created_by))
 }
 
 /**
@@ -231,7 +231,7 @@ export async function joinByLink(
         const room = await tx.chat_groups.findUniqueOrThrow({ where: { crew_id: crewId }, select: { id: true } })
         return { chatGroupId: room.id, befriended: false }
       }
-      if ((await blocksBetween([userId], active, tx)).size > 0) return NO_LINK
+      if ((await crewApartBetween([userId], active, tx)).size > 0) return NO_LINK
       const removed = await removedFor(tx, crewId, sharerId, userId)
       if (removed && !removed.liftable) return NO_LINK
 

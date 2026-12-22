@@ -1,5 +1,5 @@
 // Relative imports throughout — see lib/conversations.ts.
-import { blockCounterparties } from "../conversations"
+import { blockCounterparties, firstReportsBetween, isAfterReport, keptApartIn } from "../conversations"
 import { CREW } from "../constants"
 import { db } from "../db"
 import { inRoomWhere } from "../event-kind"
@@ -12,7 +12,7 @@ import { blocksBetween, blocksExclude } from "./blocks"
 import { hiddenOf } from "./hides"
 import { UNNAMED } from "../conversation-identity"
 import { idForViewer } from "../room-handle"
-import { strangersApartBetween } from "../room-people"
+import { REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
 import { CREWS_OFF, NO_CREW, NO_EVENT, tagView, type CrewRefusal } from "./crews"
 import { crewBadges, nightsTogether, rankCrewsFor, type RankedCrew } from "./signals"
 import type { Badge, Overlap } from "../overlaps"
@@ -146,23 +146,27 @@ export interface CrewCard {
 /**
  * Your side's likes and waves at these crews tonight, and their waves at your
  * side: your crews here, or you alone. Their LIKES are never read (a like is
- * secret until mutual).
+ * secret until mutual). A wave made after a report between its own two sides is
+ * not shown (SCRUM-1631); one made before it stays.
  */
-async function gesturesBetween(occurrenceId: string, viewerId: string, mine: string[], crewIds: string[]) {
+async function gesturesBetween(occurrenceId: string, viewerId: string, mine: string[], crewIds: string[], members: ReadonlyMap<string, string[]>) {
   if (crewIds.length === 0) return { liked: new Set<string>(), waved: new Set<string>(), wavedAtYou: new Set<string>() }
   const mySide = mine.length ? { from_crew_id: { in: mine } } : { from_user_id: viewerId }
   const toMySide = mine.length ? { to_crew_id: { in: mine } } : { to_user_id: viewerId }
-  const [out, back] = await Promise.all([
+  const peopleOf = (crewId: string | null) => (crewId === null ? [viewerId] : (members.get(crewId) ?? []))
+  const [out, back, reports] = await Promise.all([
     db.crew_likes.findMany({ where: { occurrence_id: occurrenceId, to_crew_id: { in: crewIds }, ...mySide }, select: { to_crew_id: true, is_wave: true } }),
     db.crew_likes.findMany({
       where: { occurrence_id: occurrenceId, is_wave: true, from_crew_id: { in: crewIds }, ...toMySide },
-      select: { from_crew_id: true },
+      select: { from_crew_id: true, to_crew_id: true, created_at: true },
     }),
+    firstReportsBetween(mine.length ? mine.flatMap(peopleOf) : [viewerId], crewIds.flatMap(peopleOf)),
   ])
+  const shown = back.filter((w) => !isAfterReport(reports, peopleOf(w.to_crew_id), peopleOf(w.from_crew_id), w.created_at))
   return {
     liked: new Set(out.map((l) => l.to_crew_id as string)),
     waved: new Set(out.filter((l) => l.is_wave).map((l) => l.to_crew_id as string)),
-    wavedAtYou: new Set(back.map((l) => l.from_crew_id as string)),
+    wavedAtYou: new Set(shown.map((l) => l.from_crew_id as string)),
   }
 }
 
@@ -214,7 +218,8 @@ export type CrewsAtEvent =
  * - Never a crew with any member kept apart (a block, or a closed
  *   conversation, either way) from the caller or from any member of the
  *   caller's crews here now: a block between any two members hides the crews
- *   from each other (§6 Safety, C6).
+ *   from each other (§6 Safety, C6). A report hides one way: a crew with
+ *   somebody the caller reported is off the caller's list, and nobody else's.
  * - A caller here without a crew of their own sees crews only after opting
  *   in ("Open to joining a crew tonight", until the end of the occurrence they
  *   said it at), and then only crews they may meet (`crewMayMeetSolo`: room
@@ -252,10 +257,17 @@ export async function crewsAtEvent(
   const mySide = [...new Set([viewerId, ...mine.flatMap((c) => members.get(c.id) ?? [])])]
   // Kept apart: blocks and closed pairs, AND friendships across the two sides (D18): a friend
   // across would be a stranger to the other inside a pseudonymous crew room.
-  const blocked = await strangersApartBetween(mySide, [...new Set(others.flatMap((c) => members.get(c.id) ?? []))])
-  // A crew you hid ("Block" on a crew) is never on your cards; a crewmate's hide is theirs alone.
-  const hidden = await hiddenOf(viewerId, others.map((c) => c.id))
-  let visible = others.filter((c) => !hidden.has(c.id) && !blocksExclude(mySide, members.get(c.id) ?? [], blocked))
+  const [blocked, notForYou, hidden] = await Promise.all([
+    strangersApartBetween(mySide, [...new Set(others.flatMap((c) => members.get(c.id) ?? []))], db, REPORTS_HANDLED_BY_CALLER),
+    // Whoever you reported among them: your list alone leaves their crew out.
+    keptApartIn(viewerId).then((ids) => new Set(ids)),
+    // A crew you hid ("Block" on a crew) is never on your cards; a crewmate's hide is theirs alone.
+    hiddenOf(viewerId, others.map((c) => c.id)),
+  ])
+  let visible = others.filter((c) => {
+    const people = members.get(c.id) ?? []
+    return !hidden.has(c.id) && !blocksExclude(mySide, people, blocked) && !people.some((id) => notForYou.has(id))
+  })
 
   let viewerIntents: string[] = []
   if (mine.length === 0) {
@@ -302,7 +314,7 @@ export async function crewsAtEvent(
         })
       : new Map<string, RankedCrew>()
   // Both ways, tonight, across every visible crew (the pin reorders pages): bounded by the crews here.
-  const { liked, waved, wavedAtYou } = await gesturesBetween(occurrenceId, viewerId, mine.map((c) => c.id), visible.map((c) => c.id))
+  const { liked, waved, wavedAtYou } = await gesturesBetween(occurrenceId, viewerId, mine.map((c) => c.id), visible.map((c) => c.id), members)
   const pinned = (id: string) => (wavedAtYou.has(id) && !liked.has(id) ? 1 : 0)
   const scoreOf = (id: string) => ranked.get(id)?.score ?? 0
   visible.sort(

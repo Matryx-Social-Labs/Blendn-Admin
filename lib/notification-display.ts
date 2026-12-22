@@ -118,7 +118,8 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
   const crewRows = rows.filter((r) => r.kind === "crew_invite" || r.kind === "crew_here")
 
   /*
-   * Everybody kept apart from the reader (a block either way, or a closed conversation): read once for the page and
+   * Everybody kept apart from the reader (a block either way, or a closed conversation; never a report, which leaves
+   * an open Blend and a match as they are, and which the invite's door reads itself): read once for the page and
    * shared by every door below that asks it (an invite's, a Blend's, a match's), never once per door or per row.
    */
   const apart: Promise<ReadonlySet<string>> =

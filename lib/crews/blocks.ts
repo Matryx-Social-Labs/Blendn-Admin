@@ -2,6 +2,7 @@
 // sweeper both reach this.
 import type { Prisma } from "@prisma/client"
 
+import { reportsBetween } from "../conversations"
 import { db } from "../db"
 
 /**
@@ -42,6 +43,30 @@ export async function blocksBetween(
   ])
   const pairs = [...blocks.map((r) => [r.blocker_id, r.blocked_id]), ...closed.map((c) => [c.user1_id, c.user2_id])]
   return new Set(pairs.flatMap(([x, y]) => [`${x}|${y}`, `${y}|${x}`]))
+}
+
+/**
+ * Pairs who may not come to share a crew, by an invite or a link: `blocksBetween`,
+ * and a report by either about the other between two who are not friends (two who
+ * are stay so, SCRUM-1635). Asked of somebody coming in, never of two who are in
+ * the crew already.
+ */
+export async function crewApartBetween(
+  as: readonly string[],
+  bs: readonly string[],
+  client: Reader & Pick<Prisma.TransactionClient, "friendships" | "user_reports"> = db
+): Promise<Set<string>> {
+  const [A, B] = [[...as], [...bs]]
+  const [blocks, reports, friendships] = await Promise.all([
+    blocksBetween(A, B, client),
+    reportsBetween(A, B, client),
+    client.friendships.findMany({
+      where: { OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }] },
+      select: { user1_id: true, user2_id: true },
+    }),
+  ])
+  const friends = new Set(friendships.flatMap((f) => [`${f.user1_id}|${f.user2_id}`, `${f.user2_id}|${f.user1_id}`]))
+  return new Set([...blocks, ...[...reports].filter((pair) => !friends.has(pair))])
 }
 
 /**

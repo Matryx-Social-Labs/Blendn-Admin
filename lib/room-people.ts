@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client"
 
-import { blockCounterparties, blockCounterpartiesMany, closedPairKeys, conversationPair } from "./conversations"
+import { blockCounterparties, blockCounterpartiesMany, closedPairKeys, conversationPair, reportsBetween } from "./conversations"
 import { blocksBetween } from "./crews/blocks"
 import { db } from "./db"
 
@@ -179,11 +179,18 @@ export async function recordEndedFriendship(client: Pick<Prisma.TransactionClien
 }
 
 /**
+ * `strangersApartBetween` without the reports, for a caller that answers one itself: where nothing else explains a
+ * refusal, it would tell somebody of the report.
+ */
+export const REPORTS_HANDLED_BY_CALLER = "reports-handled-by-caller"
+
+/**
  * Pairs (x, y) kept apart across two sides, as `x|y` keys both ways: blocks, a
- * closed conversation (what `blocksBetween` answers) AND a friendship. For
- * crews, Blends and board seating, where a friend across the two sides would be a
- * stranger to the other inside a pseudonymous room. Three reads however large
- * the sets; pass the transaction to read under its locks.
+ * closed conversation (what `blocksBetween` answers), a report by either AND a
+ * friendship. For crews, Blends and board seating, where a friend across the two
+ * sides would be a stranger to the other inside a pseudonymous room. A fixed
+ * number of reads however large the sets; pass the transaction to read under its
+ * locks.
  *
  * Not a change to `blocksBetween`: crew invites and membership REQUIRE a
  * friendship and use it.
@@ -191,16 +198,18 @@ export async function recordEndedFriendship(client: Pick<Prisma.TransactionClien
 export async function strangersApartBetween(
   as: readonly string[],
   bs: readonly string[],
-  client: BlockReader & FriendReader = db
+  client: BlockReader & FriendReader & Pick<Prisma.TransactionClient, "user_reports"> = db,
+  reports?: typeof REPORTS_HANDLED_BY_CALLER
 ): Promise<Set<string>> {
   if (as.length === 0 || bs.length === 0) return new Set()
   const [A, B] = [[...as], [...bs]]
   const across = { OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }] }
-  const [apart, friendships, ended] = await Promise.all([
+  const [apart, reported, friendships, ended] = await Promise.all([
     blocksBetween(A, B, client),
+    reports === REPORTS_HANDLED_BY_CALLER ? [] : reportsBetween(A, B, client),
     client.friendships.findMany({ where: across, select: { user1_id: true, user2_id: true } }),
     client.ended_friendships.findMany({ where: { ...across, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
   ])
   const pairs = [...friendships, ...ended].flatMap((f) => [`${f.user1_id}|${f.user2_id}`, `${f.user2_id}|${f.user1_id}`])
-  return new Set([...apart, ...pairs])
+  return new Set([...apart, ...reported, ...pairs])
 }

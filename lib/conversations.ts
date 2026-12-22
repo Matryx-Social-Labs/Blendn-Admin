@@ -273,12 +273,38 @@ export async function reportsBetween(
   bs: readonly string[],
   client: Pick<Prisma.TransactionClient, "user_reports"> = db
 ): Promise<Set<string>> {
+  return new Set((await firstReportsBetween(as, bs, client)).keys())
+}
+
+/** `reportsBetween`, with the time of each pair's first report: what was shown before it stays shown (`isAfterReport`). */
+export async function firstReportsBetween(
+  as: readonly string[],
+  bs: readonly string[],
+  client: Pick<Prisma.TransactionClient, "user_reports"> = db
+): Promise<Map<string, Date>> {
   const [A, B] = [[...as], [...bs]]
   const rows = await client.user_reports.findMany({
     where: { OR: [{ reporter_id: { in: A }, reported_id: { in: B } }, { reporter_id: { in: B }, reported_id: { in: A } }] },
-    select: { reporter_id: true, reported_id: true },
+    select: { reporter_id: true, reported_id: true, created_at: true },
+    // Newest first, so the first report is the one a pair's key ends with.
+    orderBy: { created_at: "desc" },
   })
-  return new Set(rows.flatMap((r) => [`${r.reporter_id}|${r.reported_id}`, `${r.reported_id}|${r.reporter_id}`]))
+  return new Map(
+    rows.flatMap((r) => [
+      [`${r.reporter_id}|${r.reported_id}`, r.created_at] as const,
+      [`${r.reported_id}|${r.reporter_id}`, r.created_at] as const,
+    ])
+  )
+}
+
+/** Was this done after the first report between anybody on one side and anybody on the other? Pure. */
+export function isAfterReport(firstReports: ReadonlyMap<string, Date>, as: readonly string[], bs: readonly string[], at: Date): boolean {
+  return as.some((a) =>
+    bs.some((b) => {
+      const first = firstReports.get(`${a}|${b}`)
+      return first !== undefined && at >= first
+    })
+  )
 }
 
 /**

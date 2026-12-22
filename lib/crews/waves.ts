@@ -1,6 +1,7 @@
 // Relative imports throughout — see lib/conversations.ts.
+import { firstReportsBetween, isAfterReport, keptApartIn } from "../conversations"
 import { db } from "../db"
-import { strangersApartBetween } from "../room-people"
+import { REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
 import { blocksExclude } from "./blocks"
 import { hiddenOf } from "./hides"
 import { membersOf } from "./presence"
@@ -14,7 +15,9 @@ import { membersOf } from "./presence"
  * Read with the like's own rules, asked again now: a crew that ended or a
  * moderator hid, one the person hid, and one with anybody kept apart from them
  * (a block, a closed conversation, a friend) is not listed — a block landing
- * after the wave takes it away.
+ * after the wave takes it away. A report takes it from the one who filed it; to
+ * the other, a wave from before it stays and one made after it is never listed
+ * (SCRUM-1631).
  */
 
 /**
@@ -51,16 +54,23 @@ export async function crewWavesAt(viewerId: string, eventId: string): Promise<Cr
       select: { to_crew_id: true, occurrence_id: true },
     }),
   ])
-  const apart = await strangersApartBetween([viewerId], [...new Set([...members.values()].flat())])
+  const people = [...new Set([...members.values()].flat())]
+  const [apart, notForYou, reports] = await Promise.all([
+    strangersApartBetween([viewerId], people, db, REPORTS_HANDLED_BY_CALLER),
+    keptApartIn(viewerId).then((ids) => new Set(ids)),
+    firstReportsBetween([viewerId], people),
+  ])
   const answered = new Set(back.map((b) => `${b.to_crew_id}|${b.occurrence_id}`))
   const seen = new Set<string>()
   const out: CrewWave[] = []
   // Newest first, so a crew that waved on two nights of a run is listed once, by its latest.
   for (const r of rows) {
     const crewId = r.from_crew_id as string
-    if (seen.has(crewId)) continue
+    const crew = members.get(crewId) ?? []
+    // Before `seen`: a wave not shown leaves the crew's older one in its place.
+    if (seen.has(crewId) || isAfterReport(reports, [viewerId], crew, r.created_at)) continue
     seen.add(crewId)
-    if (hidden.has(crewId) || blocksExclude([viewerId], members.get(crewId) ?? [], apart)) continue
+    if (hidden.has(crewId) || blocksExclude([viewerId], crew, apart) || crew.some((id) => notForYou.has(id))) continue
     out.push({
       crewId,
       name: r.from_crew!.name,
