@@ -123,7 +123,7 @@ export const eitherWay = (a: string, b: string) => ({
 
 /**
  * Serialise everything that changes one pair's standing — an ask, an accept,
- * a block — for the length of the caller's transaction.
+ * a block, a report — for the length of the caller's transaction.
  *
  * Two people asking each other in the same instant would otherwise each miss
  * the other's uncommitted row and both wait forever; an accept racing a block
