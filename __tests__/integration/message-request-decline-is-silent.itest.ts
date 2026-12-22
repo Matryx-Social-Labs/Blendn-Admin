@@ -10,8 +10,13 @@ jest.mock("@/lib/push-notifications", () => {
   const actual = jest.requireActual<typeof import("@/lib/push-notifications")>("@/lib/push-notifications")
   return { ...actual, sendPushNotification: jest.fn(actual.sendPushNotification) }
 })
+// The real module too: one case makes a conversation fail to open.
+jest.mock("@/lib/conversations", () => {
+  const actual = jest.requireActual<typeof import("@/lib/conversations")>("@/lib/conversations")
+  return { ...actual, openConversation: jest.fn(actual.openConversation) }
+})
 
-import { conversationPair, mayConverse } from "@/lib/conversations"
+import { conversationPair, mayConverse, openConversation } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 
@@ -179,6 +184,14 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     expect(lost.status).toBe(code)
     expect(lost).toEqual(await read(await accept(w)))
     expect(await statusOf(w)).toBe(status)
+    await expectNothingOpened(w)
+  })
+
+  it("an accept whose conversation fails to open is an error, and the request still waits", async () => {
+    const w = await pending()
+    ;(openConversation as jest.Mock).mockRejectedValueOnce(new Error("no connection"))
+    expect((await accept(w)).status).toBe(500)
+    expect(await statusOf(w)).toBe("pending")
     await expectNothingOpened(w)
   })
 
