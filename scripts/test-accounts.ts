@@ -172,20 +172,20 @@ export const SEED_PERSONAS: readonly string[] = [
  */
 export const STANDING_QA_ATTENDEES = { startsWith: "qa.auditfx.", endsWith: "@blendn.app" } as const
 
-/**
- * A real person: any account that is not one of the above or the seeds' crowd (`*crowd.blendn.invalid`, every city's).
- * What a seed must never soft-delete a night under, or push to (D-063, D-077). A sign-up throwaway or the App Store
- * reviewer counts as real, so the seed errs towards refusing.
- */
-export const realPersonWhere = {
-  NOT: {
-    OR: [
-      { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...RETIRED_TEST_ACCOUNTS] } },
-      { email: { endsWith: CROWD_DOMAIN } },
-      { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
-    ],
-  },
+/** The QA set: the accounts above and the seeds' crowd (`*crowd.blendn.invalid`, every city's). The only rows a seed resets. */
+export const qaAccountWhere = {
+  OR: [
+    { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...RETIRED_TEST_ACCOUNTS] } },
+    { email: { endsWith: CROWD_DOMAIN } },
+    { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
+  ],
 } satisfies Prisma.UserWhereInput
+
+/**
+ * A real person: any account outside the QA set. What a seed must never soft-delete a night under, push to, or reset
+ * (D-063, D-077). A sign-up throwaway or the App Store reviewer counts as real, so the seed errs towards keeping.
+ */
+export const realPersonWhere = { NOT: qaAccountWhere } satisfies Prisma.UserWhereInput
 
 export interface TestAccountsWorld {
   accounts: readonly TestAccount[]

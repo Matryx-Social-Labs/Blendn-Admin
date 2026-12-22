@@ -35,6 +35,12 @@
     "2026-10-26: M2203 to M2238 are feat/razorpay-verification's (policy pages, the second review's status moves, admin-suspension shapes and route-level doors, the Razorpay review seed and its security fixes, the review-organisation guard, the policy-page frame guard), taken after origin/dev's last (M2202)."
   ],
   "verified": {
+    "seed-reset-spares-real-guests.itest.ts": {
+      "guards": "SCRUM-1599: seed-blr-scenarios --apply (resetSeededSocial, scripts/seed-reset.ts) resets a current scenario night's rows of the seed's own accounts, and in its room the QA set's (qaAccountWhere); a real person's (realPersonWhere) RSVP, check-in, room membership and message are left exactly as they were and counted; a room with only the QA set in it is still deleted whole.",
+      "mutation": "M1599a the room deleted whatever is in it (the pre-change reset). M1599b a kept room loses every message. M1599c a kept room loses every member. M1599d the QA set's messages stay in a kept room. M1599e the RSVPs left counted without the real-person filter. M1599f the per-event reset by the whole QA set instead of the seed's own accounts. Review pass: M1599g a real person's messages not asked about before the room delete. M1599h a real person's membership not asked about.",
+      "observed": "Red first (the reset moved unchanged): 2 of 2 failing, the guest's membership and message gone with the room. After the review pass, of 4: M1599a 3 failing; M1599b, c 2 failing; M1599d, e, f, g, h 1 failing each. Restored; 4/4.",
+      "date": "2026-12-21"
+    },
     "wave-push.test.ts": {
       "guards": "SCRUM-1527 (register D-060): a wave's push says \"Someone at {event} waved at you\" with the event's name (clipped at 60) as the title, carries {type: wave, eventId, chatGroupId} and nothing of the sender; nothing for push_waves off; at most 3 wave rows in the recipient's rolling hour, the 4th logged once as \"Wave push capped\" with the event id only; never throws.",
       "mutation": "(NC) the suite on origin/dev fc6d6420 (no lib/wave-push). (M3) the cap read as > 3 instead of >= 3. (M4) the preference check removed.",
