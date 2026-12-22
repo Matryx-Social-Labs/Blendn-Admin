@@ -1447,6 +1447,13 @@
       "observed": "RED: 5 of 9 failing at origin/dev (the four refusal cases on the route and the poll's). M2270: 1 of 9 (the campaign sentence; the unknown-kind refusal still writes nothing). M2271: 1 of 9 (the poll refused as Forbidden, not by the campaign rule). M2272: 1 of 9. M2273: 2 of 9. M2274: 1 of 9. M2275: 3 of 9 (sponsored and the other kinds posted as announcements). Restored each (cmp against copies); 9 of 9 on trust14.",
       "date": "2026-11-27"
     },
+    "integration/refresh-limits.itest.ts": {
+      "guards": "SCRUM-1672: a hundred accounts behind one network address all refresh inside one window; one account on one network is refused with RATE_LIMITED after 20, whether it repeats a token or follows its own rotation, from any address of an IPv6 /64, with its session live and usable from another network and nobody else limited; a token we did not sign counts against no account; a used token that comes back from another network still ends its family; the address keeps a ceiling of its own",
+      "mutation": "(RED) lib and the refresh route at origin/dev 42637832. (A) the route's key made the token's id. (B) the key made the account without its network.",
+      "observed": "RED (CI run 51089714674, the first three cases and the ceiling): 3 of 4 failing, 80 of 100 phones answered 429. A (CI run 51092981431): 2 of 5 failing, the rotation case and the reuse case. B (CI run 51093004985): 3 of 5 failing, the repeated token, the rotation and the reuse case. Nothing else in 6,994 either time.",
+      "reverted": true,
+      "date": "2026-12-22"
+    },
     "integration/refresh-replay.itest.ts": {
       "guards": "that a refresh token replayed within 20 minutes of rotation, while its successor was never used, is re-issued (the idle-phone lost-response case, SCRUM-138); that a replay whose successor WAS used ends the family whatever the clock says; that a replay past the window ends the family",
       "mutation": "A: REFRESH_REUSE_GRACE_MS back to 60 * 1000. B: drop `revoked_at: null, replaced_by: null` from the successor-retiring updateMany",

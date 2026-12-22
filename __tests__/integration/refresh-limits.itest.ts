@@ -7,6 +7,7 @@ import { NextRequest } from "next/server"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import jwt from "jsonwebtoken"
 import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
 import { signRefreshToken, storeRefreshToken } from "@/lib/mobile-auth"
 import { hit } from "@/lib/rate-limit-store"
@@ -61,7 +62,11 @@ it("limits one token refreshed in a loop, without ending its session or limiting
     const res = await refresh(token, "203.0.113.1")
     statuses.push(res.status)
     if (res.status === 200) newest = await successorOf(res)
-    else expect(await res.json()).toMatchObject({ errorCode: "RATE_LIMITED", retryAfter: expect.any(Number) })
+    else {
+      const body = (await res.json()) as { errorCode: string; retryAfter: number }
+      expect(body.errorCode).toBe("RATE_LIMITED")
+      expect(body.retryAfter).toBeLessThanOrEqual(RATE_LIMIT_WINDOW.REFRESH / 1000)
+    }
   }
   expect(statuses).toEqual([...Array(20).fill(200), ...Array(5).fill(429)])
 
@@ -73,18 +78,27 @@ it("limits one token refreshed in a loop, without ending its session or limiting
   expect((await refresh(neighbor.token, "203.0.113.1")).status).toBe(200)
 })
 
-it("limits a client that follows its own rotation in a loop", async () => {
+it("limits a client that follows its own rotation in a loop, from any address of its IPv6 network", async () => {
   const { userId, token } = await signedIn("rl-rotation")
   const statuses: number[] = []
   let held = token
   for (let i = 0; i < 25; i++) {
-    const res = await refresh(held, "203.0.113.11")
+    const res = await refresh(held, `2001:db8:1:2::${i + 1}`)
     statuses.push(res.status)
     if (res.status === 200) held = await successorOf(res)
   }
   expect(statuses).toEqual([...Array(20).fill(200), ...Array(5).fill(429)])
   expect(await liveSessions(userId)).toBe(1)
-  expect((await refresh(held, "203.0.113.12")).status).toBe(200)
+  expect((await refresh(held, "2001:db8:1:3::1")).status).toBe(200)
+})
+
+it("counts only a token we signed against an account", async () => {
+  const { userId, token } = await signedIn("rl-forged")
+  for (let i = 0; i < 20; i++) {
+    const forged = jwt.sign({ userId, email: "x@y.z", type: "refresh", jti: `forged-${i}` }, "not-the-secret-not-the-secret-000")
+    expect((await refresh(forged, "203.0.113.21")).status).toBe(401)
+  }
+  expect((await refresh(token, "203.0.113.21")).status).toBe(200)
 })
 
 it("still ends the family when a used token comes back, whatever was spent on another network", async () => {
