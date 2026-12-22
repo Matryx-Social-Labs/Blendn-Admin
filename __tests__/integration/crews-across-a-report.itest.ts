@@ -79,6 +79,12 @@ const mixesOf = ({ crewId }: Crew) => db.blends.count({ where: { OR: [{ a_crew_i
 const saidIn = async ({ roomId }: Crew, kind: "crew_wave" | "crew_waved") =>
   (await db.chat_messages.findMany({ where: { chat_group_id: roomId, metadata: { path: ["kind"], equals: kind } }, orderBy: { created_at: "asc" }, select: { content: true } })).map((m) => m.content)
 
+/** Whether each wave a crew's chat was told of is marked as answered, as its history says it. */
+const answeredIn = async (as: Person, { roomId }: Crew) =>
+  ((await api.read(as, roomId)).body.data.messages as { metadata: { kind?: string } | null; answered?: boolean }[])
+    .filter((m) => m.metadata?.kind === "crew_waved")
+    .map((m) => m.answered)
+
 /** Somebody's bell row of one kind, as the bell shows it. */
 const bell = async (p: Person, kind: "crew_invite" | "blend") =>
   ((await call(feed.GET, "/api/mobile/notifications", p)).body.data.notifications as { kind: string; display?: { title?: string; context?: string }; open?: boolean }[]).find((n) => n.kind === kind)
@@ -175,7 +181,9 @@ describe("a crew's wave at a crew", () => {
       const { messages } = (await api.read(p, w.orbit.roomId)).body.data as { messages: { content: string }[] }
       expect(messages.map((m) => m.content)).toContain("Nebula waved at your crew")
     }
+    expect(await answeredIn(w.orbit.people[0], w.orbit)).toEqual([false])
     expect(await wave(w, w.orbit, w.nebula)).toMatchObject({ status: 200, body: { data: { liked: true, waved: true, blend: null } } })
+    expect(await answeredIn(w.orbit.people[0], w.orbit)).toEqual([true])
     expect(await mixesOf(w.orbit)).toBe(0)
   })
 
@@ -268,6 +276,17 @@ describe("a crew and one person", () => {
     expect([await hers(), await theirs()]).toEqual(before)
   })
 
+  it.each(EITHER_WAY)("her wave from before %s is marked as answered by the crew's back, which makes no Mix", async (_, file) => {
+    const w = await room("rx-pca")
+    await api.waveCrew(w.meera, w.eventId, w.nebula.crewId)
+    await file(w.meera, w.nebula.people[1])
+    expect(await answeredIn(w.nebula.people[0], w.nebula)).toEqual([false])
+
+    expect(await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)).toEqual(STOOD)
+    expect(await answeredIn(w.nebula.people[0], w.nebula)).toEqual([true])
+    expect(await mixesOf(w.nebula)).toBe(0)
+  })
+
   it("a wave she was shown before somebody in the crew reported her stays, and hers back makes no Mix", async () => {
     const w = await room("rx-cpo")
     await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)
@@ -294,6 +313,22 @@ describe("a crew and one person", () => {
 
     const { crewWaves } = (await api.waves(w.meera, w.eventId)).body.data as { crewWaves: { name: string; wavedAt: string }[] }
     expect(crewWaves.map((c) => [c.name, c.wavedAt])).toEqual([["Nebula", then.toISOString()]])
+  })
+
+  it("her rooms come by the newest wave she is shown, not by one she is not", async () => {
+    const [w, later] = [await room("rx-ord"), await room("rx-ord2")]
+    await report(w.orbit.people[1], w.meera)
+    const MINUTE_MS = 60_000
+    const at = (minutes: number) => new Date(Date.now() + minutes * MINUTE_MS)
+    for (const [r, crew, when] of [[w, w.nebula, at(1)], [later, later.nebula, at(2)], [w, w.orbit, at(3)]] as const) {
+      const { id } = await db.event_occurrences.findFirstOrThrow({ where: { event_id: r.eventId }, select: { id: true } })
+      await db.crew_likes.create({
+        data: { occurrence_id: id, from_crew_id: crew.crewId, to_user_id: w.meera.id, liked_by_user_id: crew.people[0].id, is_wave: true, created_at: when },
+      })
+    }
+
+    const { crewRooms } = (await api.wavesWaiting(w.meera)).body.data as { crewRooms: { eventId: string; waiting: number }[] }
+    expect(crewRooms.map((r) => [r.eventId, r.waiting])).toEqual([[later.eventId, 1], [w.eventId, 1]])
   })
 
   it("a wave she was shown is off her lists once she reported somebody in the crew", async () => {
