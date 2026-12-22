@@ -543,10 +543,6 @@ jobs:
         env:
           # Skipped on ordinary PRs; runs nightly and under the `full-e2e`
           # label. `$^` matches nothing, so nothing is excluded.
-          # Note: with the job gated above, `schedule` no longer reaches here —
-          # a nightly run would fail on the same memory ceiling and email about
-          # it every morning. The branch is kept so that removing the gate
-          # restores the nightly sweep unchanged.
           E2E_EXCLUDE: >-
             ${{ (github.event_name == 'schedule'
                  || github.event_name == 'workflow_dispatch'
@@ -672,3 +668,35 @@ jobs:
       # check and needs no database.
       - name: Compiled server resolves
         run: node -e "require('./dist/lib/socket-server.js')"
+
+  # A red nightly comments on the open issue "Nightly CI is red", or opens it
+  # (SCRUM-1598): GitHub's own mail goes only to whoever last edited the cron
+  # line, and 24 of 30 nights were red. A person closes the issue. NOT reported:
+  # a cancelled night, and one whose jobs GitHub never starts (this job is not
+  # expected to start then either; not seen).
+  nightly-red:
+    needs: [lint-and-types, unit, test, e2e, build]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Comment on or open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          TITLE: Nightly CI is red
+        run: |
+          failed=$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
+          body="https://github.com/$GH_REPO/actions/runs/$RUN_ID
+
+          Failed jobs: $failed"
+          issue=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
