@@ -83,6 +83,14 @@ describe("stamping", () => {
     for (const id of [adult, noAge, grownUp, deleted]) expect(await stampOf(id)).toBeNull()
   })
 
+  it.each([
+    ["is listed until it begins anywhere", "2026-06-15T09:59:59Z", true],
+    ["is not listed from its first hour anywhere", "2026-06-15T10:00:00Z", false],
+  ])("somebody whose 18th birthday is 16 June %s (SCRUM-1648)", async (_, at, listed) => {
+    const id = await person("u18-birthday", { date_of_birth: new Date("2008-06-16") })
+    expect((await knownMinorsUnstamped(db, new Date(at))).includes(id)).toBe(listed)
+  })
+
   it("is idempotent: a second run stamps nobody it stamped, and the first time stands", async () => {
     const teen = await person("u18-twice", { age: 15 })
     const earlier = new Date(Date.now() - 9 * DAY_MS)

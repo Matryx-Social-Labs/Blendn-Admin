@@ -2,6 +2,7 @@ import "server-only"
 
 import { Prisma } from "@prisma/client"
 
+import { FIRST_TIME_ZONE } from "./age"
 import { venueDayBounds } from "./venue-day"
 
 /**
@@ -98,15 +99,18 @@ export function nightsSql(v: RegularsVenue, from: Date, to: Date, onlyUsers?: Pr
  * a drink, and the app is 18+ (owner, 2026-09-27); accounts from before that
  * ruling can still be younger.
  */
-const adultSql = Prisma.sql`
+const adultSql = (now: Date) => {
+  const today = Prisma.sql`(${now}::timestamptz AT TIME ZONE ${FIRST_TIME_ZONE})::date`
+  return Prisma.sql`
   COALESCE(
     CASE WHEN p.date_of_birth IS NOT NULL
-               AND p.date_of_birth <= (now() AT TIME ZONE 'UTC')::date
-               AND p.date_of_birth > (now() AT TIME ZONE 'UTC')::date - interval '150 years'
-         THEN extract(year FROM age((now() AT TIME ZONE 'UTC')::date, p.date_of_birth))::int
+               AND p.date_of_birth <= ${today}
+               AND p.date_of_birth > ${today} - interval '150 years'
+         THEN extract(year FROM age(${today}, p.date_of_birth))::int
     END,
     p.age
   ) >= 18`
+}
 
 /**
  * The people an offer to "regulars" goes to now: rows of `user_id`.
@@ -129,7 +133,7 @@ export function audienceSql(v: RegularsVenue, now: Date = new Date()): Prisma.Sq
        AND u.suspended_at IS NULL
        AND u."createdAt" <= ${now}::timestamptz - make_interval(days => ${MIN_ACCOUNT_AGE_DAYS})
        AND p.offers_from_places = true
-       AND ${adultSql}
+       AND ${adultSql(now)}
        AND NOT EXISTS (SELECT 1 FROM venue_offer_mutes m WHERE m.venue_id = ${v.id}::uuid AND m.user_id = n.user_id)
        AND NOT EXISTS (SELECT 1 FROM organisation_members om WHERE om.org_id = ${v.owner_org_id}::uuid AND om.user_id = n.user_id)`
 }
