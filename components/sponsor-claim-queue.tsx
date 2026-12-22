@@ -62,7 +62,7 @@ function ClaimCard({ claim }: { claim: SponsorClaimQueueRow }) {
             ? `${claim.orgName} now owns ${claim.brandName}.`
             : notified
               ? "Claim rejected — the reason has been emailed to the claimant."
-              : "Claim rejected — email is not configured, so nothing was sent. Tell them yourself."
+              : "Claim rejected — no email went out (email is off here, or we have no confirmed address for them). Tell them yourself if you can."
         )
         router.refresh()
       } catch (e) {

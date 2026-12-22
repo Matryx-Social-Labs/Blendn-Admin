@@ -63,7 +63,7 @@ function ClaimCard({ claim }: { claim: ClaimQueueRow }) {
             ? `${claim.orgName} now owns ${claim.venueName}.`
             : notified
               ? "Claim declined — the reason has been emailed to the claimant."
-              : "Claim declined — no email went out (email is off here, or their address is unconfirmed). Tell them yourself if you can."
+              : "Claim declined — no email went out (email is off here, or we have no confirmed address for them). Tell them yourself if you can."
         )
         router.refresh()
       } catch (e) {
