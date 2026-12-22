@@ -671,13 +671,16 @@ jobs:
 
   # A red nightly comments on the open issue "Nightly CI is red", or opens it
   # (SCRUM-1598): GitHub's own mail goes only to whoever last edited the cron
-  # line, and 24 of 30 nights were red. A person closes the issue. NOT reported:
-  # a cancelled night, which is also what a job over its time limit counts as,
-  # and one whose jobs GitHub never starts (this job is not expected to start
-  # then either; not seen).
+  # line, and 24 of 30 nights were red. A person closes the issue. Reported: a
+  # failed job, a job over its time limit, a cancelled run. NOT reported: a night
+  # whose jobs GitHub never starts (this job is not expected to start then
+  # either; not seen).
   nightly-red:
     needs: [lint-and-types, unit, test, e2e, build]
-    if: failure() && github.event_name == 'schedule'
+    # Not failure() || cancelled(): both are false here when a needed job times out.
+    if: >-
+      always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -690,10 +693,11 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           TITLE: Nightly CI is red
         run: |
-          failed=$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
+          failed=$(gh run view "$RUN_ID" --json jobs \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"] | join(", ")')
           body="https://github.com/$GH_REPO/actions/runs/$RUN_ID
 
-          Failed jobs: $failed"
+          Failed or cancelled jobs: $failed"
           # Only the job's own issue: anybody can open one with this title.
           issue=$(gh issue list --state open --app github-actions --search "\"$TITLE\" in:title" --json number,title \
             --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
