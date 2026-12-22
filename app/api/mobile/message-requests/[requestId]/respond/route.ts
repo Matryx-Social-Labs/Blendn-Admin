@@ -143,7 +143,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           opened = conflictResponse("This conversation was closed and cannot be reopened")
         }
         // Last: an account deletion locks the person before their requests, so this row is not held while the conversation waits for them.
-        await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        // Still pending, or it throws and all of this rolls back: a decline or a block from another phone may have come first.
+        await tx.message_requests.update({ where: { id: requestId, status: "pending" }, data: { status: newStatus, responded_at: now, updated_at: now } })
         return opened
       })
       if (typeof outcome !== "string") return outcome

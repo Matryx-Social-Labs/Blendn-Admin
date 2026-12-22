@@ -16,7 +16,7 @@ import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 
 import { cleanup, closeDb, db, makeUser } from "./helpers"
-import { raceTheLock } from "./pair-lock"
+import { raceTheLock, untilQueuedOnARow } from "./pair-lock"
 
 /**
  * SCRUM-621: a decline tells the sender nothing. The owner's ruling of 2026-10-09
@@ -156,6 +156,24 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     const res = await acceptDuring(w, () => db.message_requests.update({ where: { id: w.requestId }, data: { status: "declined" } }))
     expect(res.status).toBe(404)
     expect(await statusOf(w)).toBe("declined")
+    await expectNothingOpened(w)
+  })
+
+  it("a request blocked while its conversation opens stays blocked, and the conversation is rolled back", async () => {
+    const w = await pending()
+    let accepting!: Promise<Response>
+    await db.$transaction(
+      async (tx) => {
+        // The sender's row, as an account deletion holds it: the new conversation waits for it.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
+        accepting = accept(w)
+        await untilQueuedOnARow()
+        await db.message_requests.update({ where: { id: w.requestId }, data: { status: "blocked" } })
+      },
+      { timeout: 20_000 }
+    )
+    expect((await accepting).status).toBe(500)
+    expect(await statusOf(w)).toBe("blocked")
     await expectNothingOpened(w)
   })
 
