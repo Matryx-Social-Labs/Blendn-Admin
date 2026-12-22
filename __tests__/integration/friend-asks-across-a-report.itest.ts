@@ -129,6 +129,16 @@ describe("an invite link between two who are not friends", () => {
     expect(await stored(ana, ben)).toBeNull()
   })
 
+  it("is one too when the report lands while the ask waits for the pair's lock", async () => {
+    const [ana, ben] = [await person("fr-lrace-a"), await person("fr-lrace-b")]
+    const token = await linkOf(ben)
+
+    const refused = await raceTheLock(ana, ben, () => ask(ana, { token }), () => report(ben, ana))
+    expect(refused).toEqual(await ask(ana, { token: UNKNOWN }))
+    expect(refused.status).toBe(404)
+    expect(await stored(ana, ben)).toBeNull()
+  })
+
   it.each(EITHER_WAY)("into a crew is one too when %s, and is not spent", async (_, file) => {
     const [ana, ben, mate] = [await person("fr-crew-a"), await person("fr-crew-b"), await person("fr-crew-m")]
     const { crewId } = await crewOf(ben, [mate])
@@ -208,7 +218,13 @@ describe("asking a match you swapped names with", () => {
       expect((await waiting(p)).incoming).toEqual([])
       expect((await waiting(p)).outgoing).toHaveLength(1)
       expect(await friendships(p)).toBe(0)
-      expect(await bells(p)).toBe(0)
+    }
+    // Somebody else's ask reaches each of them, and is the only one that does.
+    const eve = await person("fr-both-e")
+    for (const p of [ana, ben]) {
+      await ask(eve, { token: await linkOf(p) })
+      await bellOf(p)
+      expect(await bellAbout(p, (await stored(eve, p))!.id)).toMatchObject({ open: true })
     }
   })
 })
@@ -291,8 +307,8 @@ describe("a request that was waiting before the report", () => {
     expect((await leave(eve, withEve)).status).toBe(200)
 
     const { incoming } = await waiting(ben)
-    expect(incoming.some((r) => r.id === anas)).toBe(incoming.some((r) => r.id === eves))
-    expect((await bellAbout(ben, anas))?.open).toBe((await bellAbout(ben, eves))?.open)
+    expect(incoming.map((r) => r.id).sort()).toEqual([anas, eves].sort())
+    for (const id of [anas, eves]) expect(await bellAbout(ben, id)).toMatchObject({ open: true })
     expect(await accept(ben, anas)).toEqual(await accept(ben, eves))
     expect((await waiting(ben)).incoming).toEqual([])
   })

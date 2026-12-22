@@ -79,6 +79,10 @@ const mixesOf = ({ crewId }: Crew) => db.blends.count({ where: { OR: [{ a_crew_i
 const saidIn = async ({ roomId }: Crew, kind: "crew_wave" | "crew_waved") =>
   (await db.chat_messages.findMany({ where: { chat_group_id: roomId, metadata: { path: ["kind"], equals: kind } }, orderBy: { created_at: "asc" }, select: { content: true } })).map((m) => m.content)
 
+/** Somebody's bell row of one kind, as the bell shows it. */
+const bell = async (p: Person, kind: "crew_invite" | "blend") =>
+  ((await call(feed.GET, "/api/mobile/notifications", p)).body.data.notifications as { kind: string; display?: { title?: string; context?: string }; open?: boolean }[]).find((n) => n.kind === kind)
+
 interface Card {
   crewId: string
   name: string
@@ -155,6 +159,7 @@ describe("a crew's wave at a crew", () => {
 
     expect(await wave(w, w.nebula, w.orbit)).toMatchObject({ status: 200, body: { data: { liked: true, waved: true, blend: null } } })
     expect(await card(w.nebula.people[0], w, w.orbit)).toMatchObject({ youWaved: true })
+    expect(await saidIn(w.nebula, "crew_wave")).toEqual(["waved at Orbit for the crew"])
     expect(await card(w.orbit.people[0], w, w.nebula)).toMatchObject({ wavedAtYou: false })
     expect(await saidIn(w.orbit, "crew_waved")).toEqual([])
   })
@@ -165,16 +170,40 @@ describe("a crew's wave at a crew", () => {
     await file(w.nebula.people[1], w.orbit.people[1])
 
     expect(await card(w.orbit.people[0], w, w.nebula)).toMatchObject({ wavedAtYou: true })
-    expect(await saidIn(w.orbit, "crew_waved")).toEqual(["Nebula waved at your crew"])
+    // The line in the crew's own chat is there for both of them, the one with the report too.
+    for (const p of w.orbit.people) {
+      const { messages } = (await api.read(p, w.orbit.roomId)).body.data as { messages: { content: string }[] }
+      expect(messages.map((m) => m.content)).toContain("Nebula waved at your crew")
+    }
     expect(await wave(w, w.orbit, w.nebula)).toMatchObject({ status: 200, body: { data: { liked: true, waved: true, blend: null } } })
     expect(await mixesOf(w.orbit)).toBe(0)
+  })
+
+  it.each(EITHER_WAY)("is told apart for each of two crews one person is in, when %s in one of them", async (_, file) => {
+    const w = await room("rx-two")
+    const both = w.orbit.people[0]
+    await befriend(w.comet.people[0], both)
+    await api.invite(w.comet.people[0], w.comet.crewId, [both.id])
+    expect((await api.join(both, w.comet.crewId)).status).toBe(200)
+    await file(w.nebula.people[1], w.comet.people[1])
+
+    await wave(w, w.nebula, w.comet)
+    expect(await card(both, w, w.nebula)).toMatchObject({ wavedAtYou: false })
+    await wave(w, w.nebula, w.orbit)
+    expect(await card(both, w, w.nebula)).toMatchObject({ wavedAtYou: true })
   })
 
   it("leaves a Mix that is open already open, for everybody in it", async () => {
     const w = await room("rx-open")
     const open = await mix(w, w.nebula, w.orbit)
-    await report(w.nebula.people[1], w.orbit.people[1])
+    const two = [w.nebula.people[1], w.orbit.people[1]]
+    const bells = () => Promise.all(two.map((p) => bell(p, "blend")))
+    expect(await until(async () => (await bells()).every(Boolean))).toBe(true)
+    const before = await bells()
+    for (const row of before) expect(row).toMatchObject({ display: { context: expect.stringContaining(" × ") } })
+    await report(two[0], two[1])
 
+    expect(await bells()).toEqual(before)
     expect((await wave(w, w.nebula, w.orbit)).body.data.blend).toEqual(open)
     for (const p of [...w.nebula.people, ...w.orbit.people]) expect((await api.send(p, open.chatGroupId)).status).toBe(201)
   })
@@ -200,7 +229,10 @@ describe("a crew and one person", () => {
     const pings: string[] = []
     meera.socket.on("room:crew_wave", (p: { fromCrewId: string }) => pings.push(p.fromCrewId))
 
-    for (const crew of [w.nebula, w.orbit]) expect(await api.wave(crew.people[0], w.eventId, w.handle, crew.crewId)).toEqual(STOOD)
+    for (const crew of [w.nebula, w.orbit]) {
+      expect(await api.wave(crew.people[0], w.eventId, w.handle, crew.crewId)).toEqual(STOOD)
+      expect(await db.crew_likes.count({ where: { from_crew_id: crew.crewId, to_user_id: w.meera.id, is_wave: true } })).toBe(1)
+    }
     expect(await until(() => pings.length > 0)).toBe(true)
     expect(pings).toEqual([w.orbit.crewId])
     expect(await wavesSeen(w.meera, w)).toEqual(["Orbit"])
@@ -221,6 +253,19 @@ describe("a crew and one person", () => {
     expect(await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)).toEqual(STOOD)
     await api.wave(w.orbit.people[0], w.eventId, w.handle, w.orbit.crewId)
     expect([await mixesOf(w.nebula), await mixesOf(w.orbit)]).toEqual([0, 1])
+  })
+
+  it.each(EITHER_WAY)("a Mix of the two that is open is handed back to either side's next wave when %s", async (_, file) => {
+    const w = await room("rx-cpm")
+    const hers = () => api.waveCrew(w.meera, w.eventId, w.nebula.crewId)
+    const theirs = () => api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)
+    await hers()
+    await theirs()
+    const before = [await hers(), await theirs()]
+    expect(before[1]).toMatchObject({ status: 200, body: { data: { sent: true, mutual: true, blend: { blendId: expect.any(String) } } } })
+    await file(w.meera, w.nebula.people[1])
+
+    expect([await hers(), await theirs()]).toEqual(before)
   })
 
   it("a wave she was shown before somebody in the crew reported her stays, and hers back makes no Mix", async () => {
@@ -307,8 +352,6 @@ describe("coming into a crew", () => {
   }
   const invitesOf = async (p: Person) =>
     ((await call(routes.crews.GET, "/api/mobile/crews", p)).body.data.invites as { crewId: string }[]).map((i) => i.crewId)
-  const bell = async (p: Person) =>
-    ((await call(feed.GET, "/api/mobile/notifications", p)).body.data.notifications as { kind: string; display?: { title?: string }; open?: boolean }[]).find((n) => n.kind === "crew_invite")
 
   it.each(EITHER_WAY)("an invite is answered as sent when %s, and is not made", async (_, file) => {
     const c = await crewWithFriends("rx-inv")
@@ -323,12 +366,12 @@ describe("coming into a crew", () => {
   it.each(EITHER_WAY)("an invite sent before %s is off the list and the bell, and answers as none", async (_, file) => {
     const c = await crewWithFriends("rx-acc")
     await api.invite(c.owner, c.crewId, [c.cam.id])
-    expect(await until(async () => (await bell(c.cam)) !== undefined)).toBe(true)
-    expect(await bell(c.cam)).toMatchObject({ open: true, display: { title: "Crew invite: Saturday Lot" } })
+    expect(await until(async () => (await bell(c.cam, "crew_invite")) !== undefined)).toBe(true)
+    expect(await bell(c.cam, "crew_invite")).toMatchObject({ open: true, display: { title: "Crew invite: Saturday Lot" } })
     await file(c.cam, c.mate)
 
     expect(await invitesOf(c.cam)).toEqual([])
-    const row = await bell(c.cam)
+    const row = await bell(c.cam, "crew_invite")
     expect(row).toMatchObject({ open: false })
     expect(JSON.stringify(row)).not.toContain("Saturday Lot")
     const refused = await api.join(c.cam, c.crewId)
