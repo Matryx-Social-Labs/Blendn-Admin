@@ -3585,10 +3585,10 @@
       "date": "2026-12-21"
     },
     "seed-qa-exits.test.ts": {
-      "guards": "SCRUM-1587: scripts/seed-qa.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so seed:qa exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
-      "mutation": "the final .finally put back to `.finally(() => db.$disconnect())` (the code before the fix)",
-      "observed": "fails: the closeDb() match on the last .finally line, 1 of 1 failing; reverted, 1 of 1 passing",
-      "date": "2026-12-20"
+      "guards": "SCRUM-1587, SCRUM-1598: scripts/seed-qa.ts's and scripts/seed-blr-scenarios.ts's last .finally ends lib/db's pool (closeDb, imported from ../lib/db) as well as the seed's own client, so each seed exits when it has finished instead of idling 5 minutes on the pool's idle timeout",
+      "mutation": "seed-blr-scenarios.ts's final .finally as it was before the fix, `.finally(() => db.$disconnect())`, with no closeDb import (seed-qa.ts's row: the same, 2026-12-20)",
+      "observed": "fails: the seed-blr-scenarios.ts row, 1 of 2 failing, seed-qa.ts passing; fixed, 2 of 2 passing; `.finally(() => db.$disconnect() || closeDb())` fails too. Read with the test's assertions run in node, not jest (this Mac's load was above 100); jest's run is CI's. seed-qa.ts's row: 1 of 1 failing on its old .finally, 2026-12-20",
+      "date": "2026-12-21"
     },
     "e2e-shared-db.test.ts": {
       "guards": "SCRUM-1594: no file under e2e/ builds a PrismaClient at module scope (Playwright loads every spec in its runner, about 21 MB of heap per client: 917 MB for 35), and e2e/fixtures/db.ts builds none on import, await, inspection or $disconnect, one on first use with one connection and a 20 s acquire timeout, and none without DATABASE_URL; and when the one connection is never free, the 20 s acquire timeout fails with an error naming e2e/fixtures/db, the one-connection pool and the wait, pg's error kept as its cause, on the promise and the callback acquire (pg's own query() uses the callback), every other error and a connection passing through unchanged (pg alone said only \"timeout exceeded when trying to connect\": control run 50679462038, draft #1236); and that timeout, no other error, leaves a file in the run's output folder that the registered global teardown throws, so the run fails though the retry passed in a new worker (green with 1 flaky before: control run 50681007407), and global setup removes a stale one",
