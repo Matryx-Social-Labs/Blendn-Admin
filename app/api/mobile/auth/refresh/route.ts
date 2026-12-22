@@ -22,9 +22,8 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { refreshTokenSchema } from "@/lib/validations/auth"
-import { clientNetworkFrom } from "@/lib/client-ip"
 import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
-import { rateLimit, createAuthRateLimit } from "@/lib/rate-limit"
+import { rateLimit, createAuthRateLimit, networkLimit } from "@/lib/rate-limit"
 import { readJson } from "@/lib/api-input"
 
 /**
@@ -72,11 +71,10 @@ export async function POST(request: NextRequest) {
     const accountId = refreshTokenAccount(oldRefreshToken)
     const accountLimited =
       accountId &&
-      (await rateLimit(request, {
-        windowMs: RATE_LIMIT_WINDOW.REFRESH,
-        maxRequests: RATE_LIMIT_MAX_REQUESTS.REFRESH_ACCOUNT,
-        keyGenerator: (req) => `auth:refresh:account:${accountId}:${clientNetworkFrom(req.headers)}`,
-      }))
+      (await rateLimit(
+        request,
+        networkLimit(`auth:refresh:account:${accountId}`, RATE_LIMIT_WINDOW.REFRESH, RATE_LIMIT_MAX_REQUESTS.REFRESH_ACCOUNT)
+      ))
     if (accountLimited) return accountLimited
 
     // Verify the refresh token
