@@ -12,11 +12,12 @@ async function untilQueuedOnTheLock() {
   throw new Error("nothing ever queued on the pair's lock: the operation does not take it")
 }
 
-/** Resolves once a query in this database waits for a row that another transaction holds. */
-export async function untilQueuedOnARow() {
+/** True once a query in this database waits for a row that another transaction holds; false if `finished()` is true first. */
+export async function untilQueuedOnARow(finished: () => boolean = () => false): Promise<boolean> {
   for (let i = 0; i < 100; i++) {
+    if (finished()) return false
     const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event IN ('transactionid', 'tuple')`
-    if (Number(n) > 0) return
+    if (Number(n) > 0) return true
     await new Promise((r) => setTimeout(r, 50))
   }
   throw new Error("nothing ever waited for the row")

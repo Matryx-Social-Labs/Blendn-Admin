@@ -59,7 +59,8 @@ interface ChatMember {
   role: string
   status: string
   bannedAt: string | null
-  bannedByName: string | null
+  /** The side that made the ban, never a person: "the organizer", "the venue" or "Blend'n staff". */
+  bannedBy: string | null
   mutedAt: string | null
   violationCount: number
   recentViolations: Violation[]
@@ -636,8 +637,8 @@ function RestrictedMemberCard({
                   })}
                 </span>
               )}
-              {member.bannedByName && isBanned && (
-                <span>by {member.bannedByName}</span>
+              {member.bannedBy && isBanned && (
+                <span>by {member.bannedBy}</span>
               )}
               {member.violationCount > 0 && (
                 <span className="text-warning">{member.violationCount} violation{member.violationCount !== 1 ? "s" : ""}</span>
