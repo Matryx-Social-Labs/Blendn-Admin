@@ -5,6 +5,7 @@ process.env.MOBILE_JWT_SECRET =
 
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import { cityCatalogue } from "@/lib/cities"
 import { signAccessToken } from "@/lib/mobile-auth"
 
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
@@ -32,6 +33,8 @@ beforeAll(async () => {
   const { email } = await db.user.findUniqueOrThrow({ where: { id: viewer }, select: { email: true } })
   token = signAccessToken(viewer, email)
   eventId = await makeEvent(organiser)
+  // Warm, as a running server holds it. Not counted below: the first request of each minute in each process waits once more, for this.
+  await cityCatalogue()
   lag.install()
 })
 
@@ -54,6 +57,8 @@ it("reads the event, the headcount and the viewer's own rows side by side", asyn
   expect(lag.overlap("events.findUnique", "event_favorites.findUnique", 1)).toBe(true)
   expect(lag.overlap("events.findUnique", "event_occurrences.findMany", 1)).toBe(true)
   expect(lag.overlap("events.findUnique", "event_check_ins.findFirst", 1)).toBe(true)
-  // Blocklist, access check, the page's reads, and the headcount's own second step: 3-4 waits, not 6.
+  // The city catalogue came from memory: a read of it here would be a fifth wait.
+  expect(lag.spans.map((s) => s.op).filter((op) => /^(markets|cities)\./.test(op))).toEqual([])
+  // Blocklist, access check, the page's reads, and the headcount's own second step: 4 waits in series, not 6.
   expect(lag.waves()).toBeLessThanOrEqual(4)
 })

@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { chainOf } from "./sql-count"
 
 /**
  * Hold every Prisma operation for `lagMs`, and keep when each began and ended.
@@ -28,7 +29,8 @@ export function laggedDb(lagMs: number) {
       globalThis.prisma = base.$extends({
         query: {
           async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: unknown; query: (a: unknown) => Promise<unknown> }) {
-            const span = { op: `${model ?? ""}.${operation}`, start: performance.now(), end: 0 }
+            // Infinity until it settles: an operation still running precedes nothing.
+            const span = { op: `${model ?? ""}.${operation}`, start: performance.now(), end: Infinity }
             spans.push(span)
             await new Promise((r) => setTimeout(r, lagMs))
             try {
@@ -52,15 +54,7 @@ export function laggedDb(lagMs: number) {
       if (!x || !y) throw new Error(`missing ${!x ? a : b} in ${spans.map((s) => s.op).join(", ")}`)
       return x.start < y.end && y.start < x.end
     },
-    /** Sequential waves: an operation that starts after every earlier one has ended opens a new one. */
-    waves(): number {
-      let count = 0
-      let reach = -Infinity
-      for (const s of [...spans].sort((p, q) => p.start - q.start)) {
-        if (s.start >= reach) count += 1
-        reach = Math.max(reach, s.end)
-      }
-      return count
-    },
+    /** How many times the request waited in series: its longest chain of operations, each begun after the one before it ended. */
+    waves: () => chainOf(spans),
   }
 }
