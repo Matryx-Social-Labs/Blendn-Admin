@@ -21,7 +21,9 @@ import { db } from "./fixtures/db"
  * range keeps this file's four sign-ins out of the limits other specs spend. Every row is created here and removed by
  * id; the seed is untouched.
  */
-const IP = `198.51.100.${1 + Math.floor(Math.random() * 254)}`
+// TEST-NET-1, this file's alone: its four sign-ins and admin-role-lock's two (198.51.100.x) from one address are over the limit of five.
+// Random, not fixed: a retry with the first attempt's address would be refused for that alone.
+const IP = `192.0.2.${1 + Math.floor(Math.random() * 254)}`
 test.use({ extraHTTPHeaders: { "x-real-ip": IP } })
 
 const stamp = Date.now()
