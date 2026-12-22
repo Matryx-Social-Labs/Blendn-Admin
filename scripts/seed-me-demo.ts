@@ -6,12 +6,12 @@
  *   railway run --environment staging -- npx tsx scripts/seed-me-demo.ts --apply    # write
  *   railway run --environment staging -- npx tsx scripts/seed-me-demo.ts --undo     # remove the events again
  *
- *   SEED_ME_EMAIL=someone@example.com ... to target another account.
+ * `SEED_ME_EMAIL` is the account to fill (`SEED_ME_EMAIL=you@example.com ...`); without it nothing runs.
  *
  * ## What it writes
  *
- * - **Profile**: bio, occupation and location (from the owner's GitHub
- *   README). Photos, name and everything else are left alone.
+ * - **Profile**: bio, occupation and location. Photos, name and everything else are
+ *   left alone.
  * - **Interests**: replaced with the leaf categories in `INTERESTS` that exist.
  * - **Past events**: twelve ended, *unlisted* events over the last twelve
  *   weeks, each with occurrences (`event_check_ins.occurrence_id` is NOT NULL),
@@ -41,16 +41,17 @@ const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
 })
 
-const EMAIL = (process.env.SEED_ME_EMAIL ?? "hemanth@unbothered.studio").trim().toLowerCase()
+const EMAIL = process.env.SEED_ME_EMAIL?.trim().toLowerCase() ?? ""
+if (!EMAIL) {
+  console.error("REFUSING: set SEED_ME_EMAIL to the account to seed")
+  process.exit(1)
+}
 const APPLY = process.argv.includes("--apply")
 const UNDO = process.argv.includes("--undo")
 
 const PROFILE = {
-  bio:
-    "AI engineer building LLM-powered products, with a frontend craftsman's eye. " +
-    "Co-founder of Unbothered Studio (Awwwards, CSS Design Awards). Shipped Comet Currency " +
-    "and Blend'n. Always up for talking agents, React Native and good design.",
-  occupation: "AI Engineer at Redica Systems",
+  bio: "Here for the talks, staying for the coffee. Ask me about the last gig I went to.",
+  occupation: "Product designer",
   location: "Bengaluru",
 }
 
