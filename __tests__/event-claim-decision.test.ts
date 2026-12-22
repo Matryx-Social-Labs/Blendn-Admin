@@ -16,8 +16,12 @@ const mockDb = {
   user: {
     findUnique: jest.fn().mockResolvedValue({ role: "app_admin", suspended_at: null, deletedAt: null, password_changed_at: null, sessions_revoked_at: null }),
     // The person who filed while signed in, by their account.
-    findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-      where.id.in.includes("host2") ? [{ id: "host2", email: "host@toit.in", name: "Test Host" }] : []
+    // `erased` deleted their account since: the row stays, under an address nobody reads.
+    findMany: jest.fn(async ({ where }: { where: { id: { in: string[] }; deletedAt?: null } }) =>
+      [
+        { id: "host2", email: "host@toit.in", name: "Test Host", deletedAt: null },
+        { id: "erased", email: "deleted-erased@deleted.blendn.invalid", name: null, deletedAt: CONFIRMED },
+      ].filter((u) => where.id.in.includes(u.id) && !(where.deletedAt === null && u.deletedAt))
     ),
   },
   event_claims: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -120,6 +124,7 @@ describe("handing over a claim filed without an account", () => {
       expect.objectContaining({ where: { id: "e1", claimed_at: null }, data: expect.objectContaining({ organizer_org_id: "org9" }) })
     )
     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "event_claim.approved", details: expect.objectContaining({ orgId: "org9" }) }))
+    expect(sent.map((m) => m.to)).toEqual(["events@toit.in"])
   })
 
   it("still refuses while the application is not approved", async () => {
@@ -226,10 +231,23 @@ describe("a decision is mailed only to an address somebody proved (SCRUM-1638)",
     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ details: expect.not.objectContaining({ emailSkipped: expect.anything() }) }))
   })
 
-  it("writes to nobody when a signed-in claim does not say who filed it", async () => {
-    signedInClaim({ filed_by: null })
+  it.each([
+    ["does not say who filed it", null],
+    ["was filed from an account deleted since", "erased"],
+  ])("writes to nobody when a signed-in claim %s", async (_label, filed_by) => {
+    signedInClaim({ filed_by })
     expect(await decideEventClaim("c2", "decline", REASON)).toEqual({ notified: false })
     expectDeclinedInSilence()
+  })
+
+  it("hands the event over all the same when nobody can be told", async () => {
+    signedInClaim({ filed_by: null })
+    expect(await decideEventClaim("c2", "approve")).toEqual({ notified: false })
+    expect(sent).toEqual([])
+    expect(mockDb.events.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ organizer_org_id: "org2" }) }))
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "event_claim.approved", details: expect.objectContaining({ emailSkipped: "address_unconfirmed" }) })
+    )
   })
 })
 

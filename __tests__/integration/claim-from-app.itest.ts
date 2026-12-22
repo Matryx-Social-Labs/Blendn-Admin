@@ -288,8 +288,8 @@ describe("deciding a no-account venue claim", () => {
   const approve = (requestId: string, orgId: string) =>
     db.organiser_onboarding_requests.update({ where: { id: requestId }, data: { status: "approved", org_id: orgId } })
 
-  async function filed() {
-    const venueId = await venue()
+  async function filed(on?: string) {
+    const venueId = on ?? (await venue())
     const app = await application()
     const result = await filePublicVenueClaim({ venueId, contactEmail: app.contact_email, onboardingId: app.id })
     if (!result.ok) throw new Error(result.error)
@@ -374,6 +374,26 @@ describe("deciding a no-account venue claim", () => {
       notified: false,
     })
     expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it("tells the other claimants of an approved venue only where their own address is confirmed", async () => {
+    const winner = await filed()
+    await confirm(winner.app.id)
+    await approve(winner.app.id, await org())
+    const confirmed = await filed(winner.venueId)
+    await confirm(confirmed.app.id)
+    const unconfirmed = await filed(winner.venueId)
+
+    asAdmin()
+    mockNotify.mockClear()
+    await decideVenueClaim(winner.claimId, "approve")
+    expect(mockNotify.mock.calls.map(([mail]) => [mail.to, mail.outcome]).sort()).toEqual(
+      [
+        [winner.app.contact_email, "approved"],
+        [confirmed.app.contact_email, "declined"],
+      ].sort()
+    )
+    expect(await db.venue_claims.findUniqueOrThrow({ where: { id: unconfirmed.claimId } })).toMatchObject({ status: "declined" })
   })
 
   it("refuses to approve over an owner given since the claim was filed", async () => {
