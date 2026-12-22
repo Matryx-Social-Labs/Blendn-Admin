@@ -12,7 +12,7 @@ import { logger } from "./logger"
  * A friend request waiting between the two is held with it, and reads from then on as one taken back (SCRUM-1635).
  * That too is under the lock: an ask already on its way would otherwise be written after it.
  *
- * Neither ever costs a report: not done within 2 s, the report is written alone (an accept reads it and refuses).
+ * Neither ever costs a report: not done within 2 s, the report is written alone.
  *
  * Every report about a person goes through here, except one filed on leaving a conversation, whose transaction holds
  * the lock already (`leaveConversationIn`); a waiting request it leaves alone, as leaving without a report does.

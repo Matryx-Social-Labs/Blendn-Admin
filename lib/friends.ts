@@ -508,21 +508,21 @@ export async function befriendIn(tx: Prisma.TransactionClient, a: string, b: str
 
 /**
  * The recipient says yes. Returns false when the request is not theirs to
- * answer, is gone or withdrawn — the same answer either way.
+ * answer, is gone, held or withdrawn — the same answer every way.
  *
  * Under the pair's lock, so an accept and a block cannot interleave: whichever
  * takes the lock second sees the other's result.
  */
 export async function acceptFriendRequest(requestId: string, recipientId: string): Promise<boolean> {
   const request = await db.friend_requests.findFirst({
-    where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+    where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
     select: { sender_id: true },
   })
   if (!request) return false
   const made = await db.$transaction(async (tx) => {
     await lockPair(tx, recipientId, request.sender_id)
     const still = await tx.friend_requests.findFirst({
-      where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+      where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
       select: { id: true },
     })
     return still ? befriendIn(tx, recipientId, request.sender_id) : false
@@ -629,8 +629,7 @@ export async function releaseHeldRequests(userIds: readonly string[]): Promise<v
 
 /**
  * "Not now." Hidden from the recipient's list and nowhere else — the sender
- * keeps seeing "Requested", because a decline delivered is a rejection. A held
- * request is not theirs to answer, by this or by an accept.
+ * keeps seeing "Requested", because a decline delivered is a rejection.
  */
 export async function dismissFriendRequest(requestId: string, recipientId: string): Promise<boolean> {
   const result = await db.friend_requests.updateMany({
