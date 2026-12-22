@@ -5,8 +5,9 @@ import { lockPair } from "./friends"
 import { logger } from "./logger"
 
 /**
- * File a report about a person, under the pair's lock (SCRUM-1636). A door that opens something between two people
- * reads their reports under that lock (`pairIsLinked`), so a report comes before such a door or after it, never inside.
+ * File a report about a person, under the pair's lock (SCRUM-1636). The doors that ask `pairIsLinked` (a match, a
+ * Lobby ask and its accept) read the pair's reports under that lock, so a report comes before one or after it, never
+ * inside.
  *
  * The lock never costs a report: not had within 2 s, the report is written without it.
  *
@@ -21,7 +22,7 @@ export async function fileUserReport(report: Prisma.user_reportsUncheckedCreateI
       await tx.user_reports.create({ data: report })
     })
   } catch (error) {
-    logger.warn("Report filed without the pair's lock", { error: error instanceof Error ? error.message : String(error) })
+    logger.warn("Filing a report without the pair's lock", { error: error instanceof Error ? error.message : String(error) })
     await db.user_reports.create({ data: report })
   }
 }
