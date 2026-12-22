@@ -34,6 +34,8 @@ export default defineConfig({
    * `e2e/global-setup.ts`.
    */
   globalSetup: "./e2e/global-setup.ts",
+  // Fails the run when a spec could not get the shared database connection, though its retry passed.
+  globalTeardown: "./e2e/global-teardown.ts",
   // One worker: the suite reads a shared seeded world.
   workers: 1,
   fullyParallel: false,
