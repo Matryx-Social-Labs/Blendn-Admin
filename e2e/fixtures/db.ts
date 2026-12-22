@@ -16,6 +16,7 @@ const named = (err: Error): Error => {
     `e2e/fixtures/db: no connection within ${ACQUIRE_TIMEOUT_MS / 1000} s from the specs' one-connection pool; ` +
     "an earlier test in this worker still holds it (a transaction or query it never ended)"
   // Read by e2e/global-teardown.ts, which fails the run: the retry passes in a new worker, where nothing holds it.
+  // Limit: a test that gives up on its query before the 20 s (a 10 s expect.poll, say) leaves no file.
   const marker = process.env.E2E_POOL_TIMEOUT_FILE
   if (marker) {
     mkdirSync(dirname(marker), { recursive: true })
