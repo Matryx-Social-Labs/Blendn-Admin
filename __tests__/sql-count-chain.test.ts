@@ -1,3 +1,4 @@
+import { laggedDb } from "./integration/lagged-db"
 import { chainOf, levelsOf, longestChain } from "./integration/sql-count"
 
 // The wave budgets in the integration suites read chainOf. The third row is the case that motivated it
@@ -17,5 +18,11 @@ describe("chainOf: the longest chain of operations, each starting after the one 
   it("names the chain's operations in order", () => {
     const [a, b, c] = [{ start: 0, end: 10, op: "A" }, { start: 0, end: 50, op: "B" }, { start: 20, end: 60, op: "C" }]
     expect(longestChain([c, b, a]).map((x) => x.op)).toEqual(["A", "C"])
+  })
+
+  it("is what laggedDb calls its waves", () => {
+    const lag = laggedDb(60)
+    lag.spans.push({ op: "A", start: 0, end: 10 }, { op: "B", start: 0, end: 50 }, { op: "C", start: 20, end: 60 })
+    expect(lag.waves()).toBe(2)
   })
 })
