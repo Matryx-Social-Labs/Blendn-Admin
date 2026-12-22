@@ -337,9 +337,9 @@ export const AGE_TOO_OLD = "Enter your real age."
  */
 export function dateOfBirthRefusal(input: unknown, now: Date = new Date()): string | null {
   const date = calendarDate(input)
-  if (!date) return DOB_NOT_A_DATE
+  // The future by the date in UTC: a mistyped tomorrow is no birth date yet, not somebody under 18.
+  if (!date || date.getTime() > now.getTime()) return DOB_NOT_A_DATE
   const years = wholeYearsBetween(date, now)
-  if (years < 0) return DOB_NOT_A_DATE
   if (years < ACCOUNT_MIN_AGE) return ADULTS_ONLY
   return years > ACCOUNT_MAX_AGE ? DOB_TOO_OLD : null
 }
