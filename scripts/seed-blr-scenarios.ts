@@ -3,13 +3,15 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { syncOccurrences } from "../lib/occurrences"
 import { openSession } from "../lib/presence-sessions"
 import { ensureOrgBrand } from "./seed-brand"
-import { describeLive, describeRefresh, holdSeedOccurrences, refreshSeededEvent } from "./seed-occurrences"
+import { describeLive, describeRefresh, holdSeedOccurrences, realGuestHolds, refreshSeededEvent } from "./seed-occurrences"
 import { mirrorToTigris, SEED_BUCKET, stayedHotlinked } from "./seed-media"
 import { environmentRefusal, TEST_ORG_NAMES } from "./test-accounts"
 import { CROWD_CHAT, CROWD_REVIEWS, CROWD_SIZE, ensureCrowd } from "./seed-blr-crowd"
 import PHOTOS from "./seed-blr-photos.json"
 import { realEventsWhere } from "../lib/event-kind"
+import { closeDb } from "../lib/db"
 import { leaveOtherRooms } from "./seed-one-room"
+import { resetSeededSocial } from "./seed-reset"
 import {
   HOME_SLUG,
   clockFor,
@@ -52,7 +54,10 @@ import {
  * Times are offsets from the moment of the run, so the live event is live for
  * a few hours after `--apply`. Re-run `--apply` to put the clock back; it is
  * idempotent, and it resets the seeded RSVPs, check-ins and rooms on these
- * events (and only these events).
+ * events (and only these events): the seed's accounts' rows, and in a room the
+ * QA accounts', never anybody else's. It prints how many of those it left, per
+ * event, and a capped night counts real people going against its scenario
+ * (`resetSeededSocial`, SCRUM-1599).
  *
  * ## What it removes
  *
@@ -1370,7 +1375,7 @@ async function placeDays(spec: EventSpec, eventId: string, start: Date, end: Dat
  * `--refresh-times`: every scenario event back at its offset from now, its days
  * re-synced, and a room the archive sweep closed reopened — nothing else
  * (SCRUM-482). `--apply` resets these events' RSVPs, check-ins and rooms under
- * whoever is testing; this is the only way back to a live event that does not.
+ * the QA accounts testing on them; this is the only way back to a live event that does not.
  * An event a real person is on has its reminder and rating request marked sent
  * (`refreshSeededEvent`, D-077). The seeded check-ins and RSVPs stay where they were, as with
  * `seed-qa.ts --refresh-times`.
@@ -1635,9 +1640,12 @@ async function seedCity(city: SeedCity, clock: Clock, events: EventSpec[], venue
       reminded_at: remindedAt(spec, start),
       pre_suspension_status: null,
     }
+    // Asked before the write, so the row never reads "not reminded" under a real person going (D-077).
+    const existing = await db.events.findUnique({ where: { slug: spec.slug }, select: { id: true } })
+    const holds = existing ? await realGuestHolds(db, existing.id) : {}
     const event = await db.events.upsert({
       where: { slug: spec.slug },
-      update: fields,
+      update: { ...fields, ...holds },
       create: { slug: spec.slug, ...fields, created_at: createdAt },
     })
 
@@ -1791,6 +1799,12 @@ async function seedSocial(
   const s = spec.social ?? {}
   const everyone = [...ctx.ids(Object.keys(PEOPLE) as Person[]), ...ctx.crowdIds]
 
+  const reset = await resetSeededSocial(db, eventId, everyone, ctx.organiserId)
+  const { left } = reset
+  if (left.rsvps + left.checkIns + left.members + left.messages > 0) {
+    console.log(`    kept, of people outside the QA accounts: ${left.rsvps} RSVP(s) (${left.going} going), ${left.checkIns} check-in(s), ${left.members} room member(s), ${left.messages} message(s)`)
+  }
+
   /*
    * This event's slice of the crowd. The start rotates by slug so each event
    * draws a different mix, and neighbouring events overlap — the same faces
@@ -1801,9 +1815,15 @@ async function seedSocial(
   const offset = [...spec.slug].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % Math.max(1, ctx.crowdIds.length)
   const rotated = [...ctx.crowdIds.slice(offset), ...ctx.crowdIds.slice(0, offset)]
   const take = (from: number, count = 0) => rotated.slice(from, from + Math.min(count, CROWD_SIZE))
-  const crowdGoing = take(0, c.going)
-  const crowdWaitlisted = take(crowdGoing.length, c.waitlisted)
-  const crowdInterested = take(crowdGoing.length + crowdWaitlisted.length, c.interested)
+  const scenarioCrowdGoing = take(0, c.going)
+  const crowdWaitlisted = take(scenarioCrowdGoing.length, c.waitlisted)
+  const crowdInterested = take(scenarioCrowdGoing.length + crowdWaitlisted.length, c.interested)
+  // A capped night keeps its scenario's going count ("5 SPOTS LEFT", FULL): real people going take the seed's seats,
+  // the crowd's first, before anything below is drawn from them.
+  const named = ctx.ids(s.going)
+  const seats = spec.capacity == null ? Infinity : Math.max(0, named.length + scenarioCrowdGoing.length - left.going)
+  const namedGoing = named.slice(0, seats)
+  const crowdGoing = scenarioCrowdGoing.slice(0, Math.max(0, seats - named.length))
   /*
    * Inside: this live room's own slice. One person is open in one room at most
    * (SCRUM-705), so the same crowd faces inside two live rooms would be moved
@@ -1816,19 +1836,10 @@ async function seedSocial(
   const crowdAttended = crowdGoing.slice(0, c.attended ?? 0)
   const crowdRated = crowdAttended.slice(0, c.rated ?? 0)
 
-  const going = [...ctx.ids(s.going), ...crowdGoing]
+  const going = [...namedGoing, ...crowdGoing]
   const maybe = ctx.ids(s.maybe)
   const waitlisted = [...ctx.ids(s.waitlisted), ...crowdWaitlisted]
   const favorites = [...ctx.ids(s.favorites), ...crowdInterested]
-
-  await db.event_rsvps.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_favorites.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_ratings.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_match_preferences.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.presence_sessions.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_check_ins.deleteMany({ where: { event_id: eventId, user_id: { in: everyone } } })
-  await db.event_announcements.deleteMany({ where: { event_id: eventId, sent_by: ctx.organiserId } })
-  await db.chat_groups.deleteMany({ where: { event_id: eventId } })
 
   // RSVP'd over the fortnight before, in order — the waitlist promotes by created_at.
   const rsvpAt = (i: number) => new Date(Math.min(start.getTime(), NOW.getTime()) - 14 * 24 * HOUR + i * 5 * HOUR)
@@ -1928,24 +1939,28 @@ async function seedSocial(
       ...talkers.map((id, i) => [id, CROWD_CHAT[(i + offset) % CROWD_CHAT.length]] as [string, string]),
     ]
     const archived = s.room === "archived"
-    const room = await db.chat_groups.create({
-      data: {
-        event_id: eventId,
-        type: "event",
-        name: spec.title,
-        description: `The room for everyone at ${spec.title}.`,
-        rules: "Be kind. No selling, no spam, no sharing other people's details.",
-        status: s.room,
-        member_count: archived ? 0 : members.length,
-        created_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 20 * HOUR),
-      },
-    })
+    const roomData = {
+      type: "event" as const,
+      name: spec.title,
+      description: `The room for everyone at ${spec.title}.`,
+      rules: "Be kind. No selling, no spam, no sharing other people's details.",
+      status: s.room,
+      member_count: archived ? 0 : members.length + left.members,
+    }
+    // A room a real person is in was kept (`resetSeededSocial`): refilled, their rows and handles as they were.
+    const room = reset.roomId
+      ? await db.chat_groups.update({ where: { id: reset.roomId }, data: roomData })
+      : await db.chat_groups.create({ data: { ...roomData, event_id: eventId, created_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 20 * HOUR) } })
+    const taken = new Set(
+      (await db.chat_group_members.findMany({ where: { chat_group_id: room.id }, select: { anonymous_name: true } })).map((m) => m.anonymous_name)
+    )
+    const handles = Array.from({ length: members.length + taken.size }, (_, i) => handle(i)).filter((h) => !taken.has(h))
     for (const [i, user_id] of members.entries()) {
       await db.chat_group_members.create({
         data: {
           chat_group_id: room.id,
           user_id,
-          anonymous_name: handle(i),
+          anonymous_name: handles[i],
           status: archived ? "left" : "active",
           joined_at: new Date(Math.min(start.getTime(), NOW.getTime()) - 60 * MIN + i * 5 * MIN),
         },
@@ -2017,5 +2032,6 @@ if (require.main === module) {
       console.error(e)
       process.exitCode = 1
     })
-    .finally(() => db.$disconnect())
+    // lib/db's pool too (built by syncOccurrences in --refresh-times and --apply): left open, it held the process 5 minutes idle (SCRUM-1598).
+    .finally(() => Promise.all([db.$disconnect(), closeDb()]))
 }
