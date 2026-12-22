@@ -2265,6 +2265,12 @@
       "observed": "Red before the fix: 1 of 3 failing (session still open, insideGuests 1). With the review's future-arrival case added, 4 tests: M404: 2 of 4 failing. M405: 1 of 4 failing. M406: 1 of 4 failing. M407: 1 of 4 failing (CHECK violation). All reverted.",
       "date": "2026-10-01"
     },
+    "dashboard-chat-no-user-ids.itest.ts": {
+      "guards": "GET /api/events/:id/chat/messages: a ban's `bannedBy` is the side that made it (the organizer, the venue, Blend'n staff, or null for somebody on neither side any more), the same for the organizer, the venue and an admin, and no moderator's name is in the response (SCRUM-1632).",
+      "mutation": "The messages route as on dev a7416d4a, before the change.",
+      "observed": "CI run 51072573102 on 7f4417c8, the tests alone: the 5 new cases failing and nothing else in 6,978. Control run 51074829431 (the old name kept beside the new field): the 5 cases failing on the name found in the response, and nothing else in 6,984.",
+      "date": "2026-12-22"
+    },
     "dashboard-chat-ids-boundary.test.ts": {
       "date": "2026-10-01",
       "guards": "SCRUM-517: the host-facing dashboard chat routes set no response field straight from a row's account id (userId: m.user_id, id: m.user.id); messages and moderation shape every id through idFor() (the room handle, or the real id for app_admin), the members route reads a host's ref back only through roomMemberFromRef, and getAuditLog maps a chat member's resource id through hostResourceId for anybody but the admin.",
