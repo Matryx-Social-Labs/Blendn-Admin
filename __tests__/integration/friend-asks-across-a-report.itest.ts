@@ -16,6 +16,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 process.env.NEXTAUTH_SECRET ??= "itest-friend-report-secret-of-32-chars-x"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
+import { CREW } from "@/lib/constants"
 import { conversationPair } from "@/lib/conversations"
 import { friendOfferFor } from "@/lib/friend-offer"
 import { unfriend } from "@/lib/friends"
@@ -59,8 +60,11 @@ const previewCrewLink = (as: Person, token: string) =>
   call(routes.linkPreview.GET, `/api/mobile/crews/links/${token}/preview`, as, { params: { token } })
 const ask = (as: Person, body: { token: string } | { userId: string }) =>
   call(requests.POST, "/api/mobile/friends/requests", as, { method: "POST", body })
-const accept = (as: Person, requestId: string) =>
-  call(requestById.POST, `/api/mobile/friends/requests/${requestId}`, as, { method: "POST", body: { action: "accept" }, params: { requestId } })
+const respond = (as: Person, requestId: string, action: "accept" | "dismiss") =>
+  call(requestById.POST, `/api/mobile/friends/requests/${requestId}`, as, { method: "POST", body: { action }, params: { requestId } })
+const accept = (as: Person, requestId: string) => respond(as, requestId, "accept")
+const takeBack = (as: Person, requestId: string) =>
+  call(requestById.DELETE, `/api/mobile/friends/requests/${requestId}`, as, { method: "DELETE", params: { requestId } })
 
 interface Waiting {
   id: string
@@ -125,6 +129,20 @@ describe("an invite link between two who are not friends", () => {
     }
     expect(await friendships(ana)).toBe(0)
     expect((await api.joinLink(await person("fr-crew-c"), token)).status).toBe(200)
+  })
+
+  it.each(EITHER_WAY)("into a crew is one before anything is said of the crews the holder is in, when %s", async (_, file) => {
+    const [ana, ben, mate] = [await person("fr-ten-a"), await person("fr-ten-b"), await person("fr-ten-m")]
+    const { crewId } = await crewOf(ben, [mate])
+    const token = (await api.makeLink(ben, crewId)).body.data.token as string
+    for (let i = 0; i < CREW.MAX_JOINED; i++) {
+      const crew = await db.crews.create({ data: { name: `Lot ${i}`, emblem_seed: "s", created_by: ana.id } })
+      await db.crew_members.create({ data: { crew_id: crew.id, user_id: ana.id, consented_reveal_at: new Date() } })
+    }
+    expect((await api.joinLink(ana, token)).status).toBe(409)
+    await file(ana, ben)
+
+    expect(await api.joinLink(ana, token)).toEqual(await api.joinLink(ana, UNKNOWN))
   })
 })
 
@@ -198,6 +216,28 @@ describe("a request that was waiting before the report", () => {
     expect(await offer(ana, ben, chat)).toEqual({ state: "requested", canAdd: false })
     expect((await waiting(ana)).outgoing.map((r) => r.id)).toEqual([request.id])
     expect((await waiting(ben)).incoming).toEqual([])
+    expect(await respond(ben, request.id, "dismiss")).toEqual(await respond(ben, crypto.randomUUID(), "dismiss"))
+  })
+
+  it.each([
+    ["the one who asked", (ana: Person, ben: Person) => api.report(ana, ben.id)],
+    ["the one who was asked", (ana: Person, ben: Person) => api.report(ben, ana.id)],
+  ] as const)("reads as one taken back to the one who was asked once %s files a report, and as waiting to its sender", async (_, file) => {
+    const [ana, ben, eve] = [await person("fr-back-a"), await person("fr-back-b"), await person("fr-back-e")]
+    const [withAna, withEve] = [await matched(ana, ben), await matched(eve, ben)]
+    for (const p of [ana, eve]) await ask(p, { userId: ben.id })
+    const [anas, eves] = [(await stored(ana, ben))!.id, (await stored(eve, ben))!.id]
+    expect((await waiting(ben)).incoming.map((r) => r.id).sort()).toEqual([anas, eves].sort())
+    expect((await file(ana, ben)).status).toBe(201)
+    expect((await takeBack(eve, eves)).status).toBe(200)
+
+    expect((await waiting(ben)).incoming).toEqual([])
+    expect(await offer(ben, ana, withAna)).toEqual(await offer(ben, eve, withEve))
+    for (const action of ["dismiss", "accept"] as const) expect(await respond(ben, anas, action)).toEqual(await respond(ben, eves, action))
+    expect(await ask(ben, { userId: ana.id })).toEqual(await ask(ben, { userId: eve.id }))
+    expect(await offer(ana, ben, withAna)).toEqual({ state: "requested", canAdd: false })
+    expect(await askedOf(ana, ben)).toBeDefined()
+    expect(await friendships(ben)).toBe(0)
   })
 
   it("is not accepted when the report lands while the accept waits for the pair's lock", async () => {
