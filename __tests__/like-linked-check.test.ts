@@ -17,7 +17,7 @@ const mockDb: Record<string, unknown> & { $transaction: jest.Mock; event_likes: 
   ended_friendships: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
   private_conversations: { findUnique: record<unknown>("private_conversations.findUnique", null) },
   friend_requests: { findFirst: record<unknown>("friend_requests.findFirst", null) },
-  user_reports: { findFirst: record<unknown>("user_reports.findFirst", null) },
+  user_reports: { findMany: record<unknown>("user_reports.findMany", []) },
   chat_group_members: { findMany: record("chat_group_members.findMany", []) },
   event_match_preferences: { findMany: record("event_match_preferences.findMany", []) },
   $executeRaw: record("lock", 0),
@@ -40,7 +40,7 @@ const sequence = async (setup: () => void) => {
   mockDb.friendships.findUnique.mockImplementation(async () => (log.push("friendships.findUnique"), null))
   mockDb.private_conversations.findUnique.mockImplementation(async () => (log.push("private_conversations.findUnique"), null))
   mockDb.friend_requests.findFirst.mockImplementation(async () => (log.push("friend_requests.findFirst"), null))
-  mockDb.user_reports.findFirst.mockImplementation(async () => (log.push("user_reports.findFirst"), null))
+  mockDb.user_reports.findMany.mockImplementation(async () => (log.push("user_reports.findMany"), []))
   setup()
   await likeAtEvent("e", "ana", "ben")
   return [...log]
@@ -63,7 +63,7 @@ describe("likeAtEvent does the same work whether or not the other person liked b
     const before = upToTheLookup(notReturned)
     expect(before[0]).toBe("event_likes.upsert")
     expect(before.slice(1, 2)).toEqual(["lock"])
-    expect(before.slice(2, 6).sort()).toEqual(["friend_requests.findFirst", "friendships.findUnique", "private_conversations.findUnique", "user_reports.findFirst"])
+    expect(before.slice(2, 6).sort()).toEqual(["friend_requests.findFirst", "friendships.findUnique", "private_conversations.findUnique", "user_reports.findMany"])
     expect(before[before.length - 1]).toBe("event_likes.findUnique")
     // And the whole of it is the same for a like nobody returned and a returned one with a link: nothing more happens.
     expect(notReturned).toEqual(linkedAndReturned)

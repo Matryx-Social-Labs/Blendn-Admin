@@ -3150,8 +3150,8 @@ pseudonym is `403`.
 
 **A Lobby ask between people who already have a link is silent.** The link is
 `pairIsLinked`: a friendship, any conversation (open or closed), any friend
-request (including withdrawn and dismissed), or a report by either of the other
-(SCRUM-1501). The same question decides a mutual like or wave (`mutual: false`,
+request (including withdrawn and dismissed), or a report by either of them about
+the other (SCRUM-1501). The same question decides a mutual like or wave (`mutual: false`,
 no match) and a Lobby ask, so they cannot drift.
 `POST /events/:id/board/:postId/requests` for such a pair answers `201` and
 `status: "pending"` exactly as for a stranger, and records the ask as declined

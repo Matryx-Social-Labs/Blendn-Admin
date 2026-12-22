@@ -125,10 +125,13 @@ export async function connectionCounts(eventId: string): Promise<ConnectionCount
            SELECT 1 FROM private_conversations c
             WHERE ((c.user1_id = g.a AND c.user2_id = g.b) OR (c.user1_id = g.b AND c.user2_id = g.a))
               AND c.closed_at < GREATEST(g.at, r.at))
+         -- One per direction, not an OR: each can then be a hash anti-join over a big room.
          AND NOT EXISTS (
            SELECT 1 FROM user_reports u
-            WHERE ((u.reporter_id = g.a AND u.reported_id = g.b) OR (u.reporter_id = g.b AND u.reported_id = g.a))
-              AND u.created_at < GREATEST(g.at, r.at))
+            WHERE u.reporter_id = g.a AND u.reported_id = g.b AND u.created_at < GREATEST(g.at, r.at))
+         AND NOT EXISTS (
+           SELECT 1 FROM user_reports u
+            WHERE u.reporter_id = g.b AND u.reported_id = g.a AND u.created_at < GREATEST(g.at, r.at))
       UNION ALL
       SELECT LEAST(from_user_id, to_user_id), GREATEST(from_user_id, to_user_id), 'lobby', COALESCE(decided_at, created_at)
         FROM board_requests WHERE event_id = ${eventId}::uuid AND status = 'accepted'
