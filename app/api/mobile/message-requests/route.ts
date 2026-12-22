@@ -270,13 +270,19 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    /*
+     * Across the recipient's own report the request is stored as already declined, which is how the respond route closes
+     * one (SCRUM-1630): it reaches nobody, and to its sender it reads as any request does, now and later.
+     */
+    const reported = await db.user_reports.findFirst({ where: { reporter_id: recipientId, reported_id: authUser.userId }, select: { id: true } })
+
     // Create the message request
     const messageRequest = await db.message_requests.create({
       data: {
         sender_id: authUser.userId,
         recipient_id: recipientId,
         message,
-        status: "pending",
+        status: reported ? "declined" : "pending",
         met_in_event_id: metInEventId,
         // "Met in the Lobby · Your ride": the Lobby room that seats them both, never beside an event room.
         met_in_room_id: lobby?.roomId ?? null,
@@ -287,22 +293,24 @@ export async function POST(request: NextRequest) {
     })
 
     // Notify recipient of new message request (async, don't await)
-    sendPushNotification({
-      userId: recipientId,
-      title: "New message request",
-      // Neither the request's words nor the sender's name: a lock screen is not
-      // an authenticated surface. The request list shows who, behind sign-in
-      // (launch gate 7, SCRUM-1266).
-      body: "Someone wants to connect",
-      data: { type: "message_request", requestId: messageRequest.id },
-    }).catch((err: unknown) =>
-      // Push is best-effort and must not fail the request, but swallowing the
-      // error entirely means a broken push pipeline is invisible.
-      logger.warn("Push notification failed", {
-        context: "message request",
-        error: err instanceof Error ? err.message : String(err),
-      })
-    )
+    if (!reported) {
+      sendPushNotification({
+        userId: recipientId,
+        title: "New message request",
+        // Neither the request's words nor the sender's name: a lock screen is not
+        // an authenticated surface. The request list shows who, behind sign-in
+        // (launch gate 7, SCRUM-1266).
+        body: "Someone wants to connect",
+        data: { type: "message_request", requestId: messageRequest.id },
+      }).catch((err: unknown) =>
+        // Push is best-effort and must not fail the request, but swallowing the
+        // error entirely means a broken push pipeline is invisible.
+        logger.warn("Push notification failed", {
+          context: "message request",
+          error: err instanceof Error ? err.message : String(err),
+        })
+      )
+    }
 
     return successResponse(
       {
@@ -320,7 +328,8 @@ export async function POST(request: NextRequest) {
            */
           recipient: { id: ref },
           message: messageRequest.message,
-          status: messageRequest.status,
+          // As sent, not as stored: see `reported`.
+          status: "pending",
           createdAt: messageRequest.created_at,
         },
       },
