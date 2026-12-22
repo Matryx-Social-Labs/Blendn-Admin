@@ -429,9 +429,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('node_modules/playwright-core/package.json') }}
 
-      # Not `--with-deps`: the runner image has every library Chromium needs, and apt added only fonts, from a mirror that
-      # once took 16 min 50 s (SCRUM-1598, SCRUM-1677). If an image drops a library, Chromium does not start and this job
-      # fails. `--only-shell`: every launch here is headless, so the full Chrome was never used. The limit ends a hung download.
+      # Not `--with-deps`: the runner image has every library Chromium needs, and what apt added (fonts, a minor Pango
+      # upgrade) came from a mirror that once took 16 min 50 s (SCRUM-1598, SCRUM-1677). If an image drops a library, the
+      # first launch fails, and this job with it. `--only-shell`: every launch here is headless. The limit ends a hung download.
       - name: Install Playwright browser
         timeout-minutes: 20
         run: npx playwright install --only-shell chromium
