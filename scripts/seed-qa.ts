@@ -1246,6 +1246,8 @@ async function main() {
               // domain proves nothing on its own.
               tier: "needs_proof",
               status: "pending",
+              // The link was clicked: without this the claim could never be handed over.
+              email_verified_at: hoursFromNow(-50),
             },
             select: { id: true },
           })

@@ -44,6 +44,21 @@ export function reasonFrom(value: unknown, required: boolean, refusal = "Give a 
   return trimmed || null
 }
 
+/**
+ * A claim filed without an account stands on an application whose address may
+ * not be proved yet: the apply route sends a link and does not wait for it, and
+ * an application can be approved before it is clicked. Handing something over to
+ * an address a stranger typed is the false claim these queues exist to stop.
+ */
+export function refuseUnconfirmedAddress(
+  claim: { onboarding_id: string | null },
+  request: { email_verified_at: Date | null } | null
+): void {
+  if (claim.onboarding_id && !request?.email_verified_at) {
+    throw new Refusal("Their email address is not confirmed yet. Approve once they have clicked the link we sent.")
+  }
+}
+
 /** The guard on the write that records a decision: exactly one undecided row changed. */
 export function refuseUnlessDecided(count: number): void {
   if (count !== 1) throw new Refusal(ALREADY_DECIDED)
