@@ -424,11 +424,17 @@ jobs:
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
           npm run build
 
-      # A limit, so a download that hangs ends by itself. Usually about 20 s; a slow Ubuntu mirror once took 16 min 50 s
-      # (run 51016408890, SCRUM-1598).
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('node_modules/playwright-core/package.json') }}
+
+      # Not `--with-deps`: the runner image has every library Chromium needs, and what apt added (fonts, a minor Pango
+      # upgrade) came from a mirror that once took 16 min 50 s (SCRUM-1598, SCRUM-1677). If an image drops a library, the
+      # first launch fails, and this job with it. `--only-shell`: every launch here is headless. The limit ends a hung download.
       - name: Install Playwright browser
         timeout-minutes: 20
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --only-shell chromium
 
       # Detached, with its output on disk rather than in this step's log.
       #
