@@ -1,5 +1,6 @@
 // Relative imports throughout — see lib/conversations.ts.
 import { firstName, UNNAMED } from "../conversation-identity"
+import { firstReportsBetween, isAfterReport } from "../conversations"
 import { db } from "../db"
 import { visibleInRoom } from "../identity"
 import { idForViewer } from "../room-handle"
@@ -33,7 +34,10 @@ import { hereNowAt } from "./presence"
  * block or a closed conversation), and never somebody who turned "show
  * online" off (C4). Each by tonight's pseudonym; named (first name, one photo)
  * only when they revealed in this Blend, or the event's room would name them
- * to the viewer anyway (`visibleInRoom`). Your own side is you and a count:
+ * to the viewer anyway (`visibleInRoom`). A reveal made after the first report
+ * between two people is not shown to either by the other (SCRUM-1631): it reads,
+ * in every field, as somebody who keeps private. One made before stays shown.
+ * Your own side is you and a count:
  * who on it revealed and who kept anonymous is never told to your own crew.
  */
 
@@ -205,7 +209,7 @@ export async function blendsOf(viewerId: string) {
   const people = [...new Set(open.flatMap((r) => r.members.map((m) => m.user_id)))]
   const eventIds = [...new Set(open.map((r) => r.blend!.occurrence.event_id))]
   const crewIds = [...new Set(open.flatMap((r) => [r.blend!.a_crew.id, ...(r.blend!.b_crew ? [r.blend!.b_crew.id] : [])]))]
-  const [pseudonymRows, profiles, memberships, reveals, apart, visible] = await Promise.all([
+  const [pseudonymRows, profiles, memberships, reveals, apart, reports, visible] = await Promise.all([
     db.chat_group_members.findMany({
       where: { chat_group: { event_id: { in: eventIds } }, user_id: { in: people } },
       select: { user_id: true, anonymous_name: true, chat_group: { select: { event_id: true } } },
@@ -218,13 +222,17 @@ export async function blendsOf(viewerId: string) {
       where: { crew_id: { in: crewIds }, user_id: { in: people } },
       select: { crew_id: true, user_id: true, keep_me_anonymous: true },
     }),
-    db.blend_reveals.findMany({ where: { blend_id: { in: open.map((r) => r.blend!.id) } }, select: { blend_id: true, user_id: true } }),
+    db.blend_reveals.findMany({ where: { blend_id: { in: open.map((r) => r.blend!.id) } }, select: { blend_id: true, user_id: true, revealed_at: true } }),
     blocksBetween([viewerId], people),
+    firstReportsBetween([viewerId], people),
     Promise.all(eventIds.map(async (e) => [e, await visibleInRoom(viewerId, e, people)] as const)).then((pairs) => new Map(pairs)),
   ])
   const pseudonym = new Map(pseudonymRows.map((r) => [`${r.chat_group.event_id}|${r.user_id}`, r.anonymous_name]))
   const profileOf = new Map(profiles.map((p) => [p.id, p]))
   const revealed = new Set(reveals.map((r) => `${r.blend_id}|${r.user_id}`))
+  const heldBack = new Set(
+    reveals.filter((r) => isAfterReport(reports, [viewerId], [r.user_id], r.revealed_at)).map((r) => `${r.blend_id}|${r.user_id}`)
+  )
 
   return {
     blends: open.map((room) => {
@@ -241,7 +249,8 @@ export async function blendsOf(viewerId: string) {
             admitted.has(id) &&
             (id === viewerId || (!apart.has(`${viewerId}|${id}`) && profileOf.get(id)?.profile?.show_online !== false))
         )
-      const isRevealed = (id: string) => revealed.has(`${blend.id}|${id}`)
+      const isHeldBack = (id: string) => heldBack.has(`${blend.id}|${id}`)
+      const isRevealed = (id: string) => revealed.has(`${blend.id}|${id}`) && !isHeldBack(id)
       const person = (id: string): BlendPerson => {
         const p = profileOf.get(id)
         const named = id === viewerId || isRevealed(id) || !!visible.get(eventId)?.has(id)
@@ -259,7 +268,7 @@ export async function blendsOf(viewerId: string) {
         const rows = memberships.filter((m) => m.crew_id === crew.id && shown.includes(m.user_id))
         const mine = rows.some((m) => m.user_id === viewerId)
         const revealedCount = mine ? null : rows.filter((m) => isRevealed(m.user_id)).length
-        const privateCount = mine ? null : rows.filter((m) => m.keep_me_anonymous && !isRevealed(m.user_id)).length
+        const privateCount = mine ? null : rows.filter((m) => isHeldBack(m.user_id) || (m.keep_me_anonymous && !isRevealed(m.user_id))).length
         return {
           kind: "crew",
           crewId: crew.id,

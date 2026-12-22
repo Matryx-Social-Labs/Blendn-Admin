@@ -124,9 +124,13 @@ describe("one writer (CR-G03)", () => {
     const like = SOURCES.find((s) => s.file === "lib/crews/like.ts")!.src
     const tx = like.slice(like.indexOf("db.$transaction(async (tx) =>"))
     // Blocks, closed pairs AND friendships (`strangersApartBetween`, lib/room-people.ts).
-    const recheck = tx.indexOf("strangersApartBetween(sides.a, sides.b, tx)")
+    const recheck = tx.indexOf("strangersApartBetween(sides.a, sides.b, tx,")
     expect(recheck).toBeGreaterThan(0)
     expect(recheck).toBeLessThan(tx.indexOf("crew_likes.createMany("))
+    // Reports, asked under the same lock: what they answer is in crews-across-a-report.itest.ts (SCRUM-1631).
+    const reports = tx.indexOf("reportsBetween(sides.a, sides.b, tx)")
+    expect(reports).toBeGreaterThan(recheck)
+    expect(reports).toBeLessThan(tx.indexOf("blends.create("))
     // And both crews still standing and not hidden, under a share lock, so a
     // dissolve or a moderator's hide in flight is seen (step 8 follow-up).
     const standing = tx.indexOf("hidden_at IS NULL FOR SHARE")

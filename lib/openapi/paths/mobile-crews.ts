@@ -107,7 +107,7 @@ const CrewCardSchema = z
     wavedAtYou: z
       .boolean()
       .describe(
-        "Whether this crew waved at your side tonight (crews 5-A). A wave is shown to the crew it is for; a like never is. Cards that waved at you and you have not answered come first (\"Wave back\")"
+        "Whether this crew waved at your side tonight (crews 5-A). A wave may be shown to the crew it is for; a like never is. Cards that waved at you and you have not answered come first (\"Wave back\")"
       ),
     overlaps: z
       .array(OverlapSchema)
@@ -312,7 +312,7 @@ registry.registerPath({
     CREW_404 +
     "Any member, their own friends only (the same 404 for anyone else, and nothing is written). Each friend is then invited, or skipped " +
     "without a word: already in, or invited and the invite still open; declined in the last 30 days; removed by the owner (only an owner's " +
-    "invite brings them back); kept apart from anybody in the crew (a block or a closed conversation). `invited` is how many you asked for " +
+    "invite brings them back); kept apart from anybody in the crew (a block, a closed conversation, or otherwise). `invited` is how many you asked for " +
     "either way, so it says nothing about anybody. An invite lapses after 14 days and can be sent again. One push per inviter and invitee a day. " +
     `409 when members plus open invites would pass ${CREW.MAX_MEMBERS}.`,
   security: bearerAuth,
@@ -328,7 +328,7 @@ registry.registerPath({
   description:
     ADULTS +
     "404 without an open invite — and the same 404 when whoever invited you has left the crew or is no longer your friend, or you are kept " +
-    "apart (a block or a closed conversation, either way) from anybody in it. " +
+    "apart (a block or a closed conversation, either way, or otherwise) from anybody in it. " +
     `409 when the crew already has ${CREW.MAX_MEMBERS} — counted under a lock, so ` +
     "two accepts at once cannot both take the last seat — or when you are already in 10 crews. " +
     "Joining is the reveal consent; `keepMeAnonymous` is the personal override.",
@@ -409,7 +409,7 @@ registry.registerPath({
   description: ROOM_BAN_GATE +
     "For somebody checked in here now (403 `NOT_CHECKED_IN` otherwise). A crew is here when two or more of its active members are checked in " +
     "at this occurrence — derived, never stored. Never your own crews (those are `myCrews`), never a hidden crew, never a crew with any member " +
-    "kept apart (a block or a closed conversation, either way) from you or any member of your crews here. Without a crew of your own here " +
+    "kept apart (a block or a closed conversation, either way) from you or any member of your crews here, never one with somebody you reported in it. Without a crew of your own here " +
     "you see crews only after opting in (\"Open to joining a crew tonight\", for the night you said it), and only crews with room for one more " +
     "no bigger than 6, and not out for dating unless you are too. Cards carry counts, never people. Most here first, a page at a time. `crewsEnabled: false` when the host turned crews off.",
   security: bearerAuth,
@@ -472,7 +472,7 @@ registry.registerPath({
     "403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept apart from anybody on the other (a block or a " +
     "closed conversation — asked again inside the transaction that would write the like, so nothing is stored), two crews sharing a member, " +
     "or a guardrail about the other side is the same 404. If they liked you back, `blend` is the one Mix room it made — two likes at the " +
-    "same instant still make one; a Mix between you that has closed answers `blend: null`. Liking twice is liking once. Nothing anywhere " +
+    "same instant still make one; a Mix between you that has closed answers `blend: null`, and a like may stay without a Mix for good, one liked back included, answered like any other. Liking twice is liking once. Nothing anywhere " +
     "says who liked first. The Mix's room is the people checked in on either side at that moment (and the person): somebody who arrives " +
     "later is not in it. 30 crew likes a day per person, this door and a like of a person with `asCrewId` together: 429 " +
     "`RATE_LIMITED` with `retryAfter`, before anything is looked at.",
@@ -499,8 +499,8 @@ registry.registerPath({
     "to `POST /events/:id/matches/likes` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
     "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave or a like back opens the one Mix, and a wave that makes " +
     "it pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line. Waving twice is waving once; a wave over your side's " +
-    "own earlier like tells them once. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
-    "`answered` (this crew has waved or liked back), and a line from a crew the reader hid is left out of their history, chat list and socket.",
+    "own earlier like tells them once. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
+    "`answered` (this crew has waved or liked back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),
@@ -606,7 +606,7 @@ registry.registerPath({
     "when a side's crew dissolves or is hidden), and its two sides — the people who were here when it matched, by tonight's pseudonym, " +
     "named only when revealed in this Mix (or recognised in the event's room), with \"N revealed · M keep it private\" for THEIR crew. " +
     "My own side is a count and me (`mine: true`, `people` = me alone, `revealed`/`keptPrivate` null): which crewmate revealed and " +
-    "which kept private is never told to the crew. Never " +
+    "which kept private is never told to the crew. A reveal may stay unshown to somebody in the Mix: to them that person reads as one who keeps it private. Never " +
     "somebody kept apart from me (a block or a closed conversation), nor anybody who turned \"show online\" off. A block across the " +
     "sides takes that pair out of the Mix; it goes on for everyone else. Anyone may leave it on their own " +
     "(`POST /chat/groups/{chatGroupId}/leave`).",

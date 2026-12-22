@@ -2,6 +2,7 @@ import { randomBytes } from "crypto"
 import { Prisma } from "@prisma/client"
 import { logger } from "@/lib/logger"
 import { db } from "@/lib/db"
+import { readAll } from "@/lib/db-reads"
 import { publicSiteOrigin } from "@/lib/env"
 import { conversationPair, reportsBetween } from "@/lib/conversations"
 import { sendPushNotification } from "@/lib/push-notifications"
@@ -237,9 +238,9 @@ type PairReader = Pick<Prisma.TransactionClient, "user" | "blocked_users" | "pri
  */
 async function readPair(client: PairReader, askerId: string, otherId: string) {
   const [user1_id, user2_id] = conversationPair(askerId, otherId)
-  const [other, blocked, conversation, friendship, reports] = await Promise.all([
-    client.user.findFirst({ where: { id: otherId, ...REACHABLE }, select: { id: true } }),
-    client.blocked_users.findFirst({
+  const [other, blocked, conversation, friendship, reports] = await readAll(client, [
+    () => client.user.findFirst({ where: { id: otherId, ...REACHABLE }, select: { id: true } }),
+    () => client.blocked_users.findFirst({
       where: {
         OR: [
           { blocker_id: askerId, blocked_id: otherId },
@@ -248,12 +249,12 @@ async function readPair(client: PairReader, askerId: string, otherId: string) {
       },
       select: { id: true },
     }),
-    client.private_conversations.findUnique({
+    () => client.private_conversations.findUnique({
       where: { user1_id_user2_id: { user1_id, user2_id } },
       select: matchSelect,
     }),
-    client.friendships.findUnique({ where: pairWhere(askerId, otherId), select: { id: true } }),
-    reportsBetween([askerId], [otherId], client),
+    () => client.friendships.findUnique({ where: pairWhere(askerId, otherId), select: { id: true } }),
+    () => reportsBetween([askerId], [otherId], client),
   ])
   const connectable = askerId !== otherId && other !== null && blocked === null && conversation?.closed_at == null
   const friends = friendship !== null
@@ -287,17 +288,17 @@ export async function mayConnect(askerId: string, otherId: string, client: PairR
 export async function connectablePairs(client: PairReader, pairs: readonly (readonly [string, string])[]): Promise<Set<string>> {
   if (pairs.length === 0) return new Set()
   const people = [...new Set(pairs.flat())]
-  const [dead, blocks, conversations, reported] = await Promise.all([
-    client.user.findMany({ where: { id: { in: people }, NOT: REACHABLE }, select: { id: true } }),
-    client.blocked_users.findMany({
+  const [dead, blocks, conversations, reported] = await readAll(client, [
+    () => client.user.findMany({ where: { id: { in: people }, NOT: REACHABLE }, select: { id: true } }),
+    () => client.blocked_users.findMany({
       where: { OR: pairs.map(([a, b]) => ({ OR: [{ blocker_id: a, blocked_id: b }, { blocker_id: b, blocked_id: a }] })) },
       select: { blocker_id: true, blocked_id: true },
     }),
-    client.private_conversations.findMany({
+    () => client.private_conversations.findMany({
       where: { closed_at: { not: null }, OR: pairs.map(([user1_id, user2_id]) => ({ user1_id, user2_id })) },
       select: { user1_id: true, user2_id: true },
     }),
-    reportsBetween(pairs.map(([a]) => a), pairs.map(([, b]) => b), client),
+    () => reportsBetween(pairs.map(([a]) => a), pairs.map(([, b]) => b), client),
   ])
   const gone = new Set(dead.map((u) => u.id))
   const blocked = new Set(blocks.map((b) => conversationPair(b.blocker_id, b.blocked_id).join("|")))
@@ -412,12 +413,12 @@ export async function requestFriend(
     // request is recorded and held, and delivered once both have revealed.
     const holding = reported || holdingPair(conversation)
 
-    const [theirs, mine] = await Promise.all([
-      tx.friend_requests.findUnique({
+    const [theirs, mine] = await readAll(tx, [
+      () => tx.friend_requests.findUnique({
         where: { sender_id_recipient_id: { sender_id: recipientId, recipient_id: senderId } },
         select: { withdrawn_at: true },
       }),
-      tx.friend_requests.findUnique({
+      () => tx.friend_requests.findUnique({
         where: { sender_id_recipient_id: { sender_id: senderId, recipient_id: recipientId } },
         select: { id: true, withdrawn_at: true, held_at: true },
       }),

@@ -4,7 +4,6 @@ import type { Prisma, board_post_kind, board_post_sub_kind } from "@prisma/clien
 import { lobbyHidesTickets, OFFER_ANSWERS } from "./board"
 import { boardPseudonyms, visibleBoardRequests } from "./board-access"
 import { broadcastAuthorName, broadcastAuthorSelect } from "./broadcast-author"
-import { keptApartFrom } from "./conversations"
 import { db } from "./db"
 import { ticketingOn } from "./env"
 import { photoFor } from "./lobby-photo"
@@ -230,10 +229,8 @@ export async function joinedThrough(event: LobbyEvent, viewerId: string, hidden:
 /**
  * Who hears "Someone offers what you're looking for" for this new offer: the
  * authors of this event's live posts looking for what it offers, with the
- * switch on, and never anybody kept apart from the offerer (a block either
- * way, a closed conversation, a friendship, or a report of the offerer: the
- * Lobby hides those posts from them, so a push about one would be the same
- * disclosure).
+ * switch on, and never anybody kept apart from the offerer (a block, a closed
+ * conversation or a report, either way, or a friendship: `strangersApartBetween`).
  */
 export const MATCH_PUSH_MAX = 200
 
@@ -258,8 +255,8 @@ export async function matchRecipients(offer: {
     take: MATCH_PUSH_MAX,
   })
   const ids = seekers.map((s) => s.author_id)
-  const [apart, reporters] = await Promise.all([strangersApartBetween([offer.author_id], ids), keptApartFrom(offer.author_id)])
-  return ids.filter((id) => !apart.has(`${offer.author_id}|${id}`) && !reporters.includes(id))
+  const apart = await strangersApartBetween([offer.author_id], ids)
+  return ids.filter((id) => !apart.has(`${offer.author_id}|${id}`))
 }
 
 /** The three switches, as the API names them. No row is all off. */

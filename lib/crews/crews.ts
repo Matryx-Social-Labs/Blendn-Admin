@@ -10,6 +10,7 @@ import { ErrorCode, errorResponse } from "../api-response"
 import { CREW } from "../constants"
 import { conversationPair } from "../conversations"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 import { friendIdsOf } from "../friends"
 import { REACHABLE } from "../room-people"
 import { logger } from "../logger"
@@ -22,7 +23,7 @@ import { recordScreenedText, TEXT_NOT_ALLOWED } from "../moderation/user-text"
 import { characters } from "../utils"
 import { recordBellRow, sendPushNotification } from "../push-notifications"
 import { closeRoomSockets, leaveRoomSockets } from "../room-close"
-import { blocksBetween } from "./blocks"
+import { blocksBetween, crewApartBetween } from "./blocks"
 import { activeMemberWhere, dissolveLocked, lockCrew, settleLocked } from "./sweep"
 
 /**
@@ -46,10 +47,10 @@ import { activeMemberWhere, dissolveLocked, lockCrew, settleLocked } from "./swe
  *   strict contact-detail reading (`findProfileContactInfo`), and are refused
  *   on write, never stored. A card can be reported (`reportCrew`); a moderator
  *   can hide or dissolve the crew (app/dashboard/moderation/reports).
- * - **Nobody kept apart shares a crew** (C5/C6): a block or a closed
- *   conversation between an invitee and anybody in the crew means no invite
- *   and no accept, and a block or an unfriend withdraws the invites between
- *   the pair (`dropCrewInvitesBetween`, lib/crews/blocks.ts).
+ * - **Nobody kept apart comes into a crew** (C5/C6): an invitee kept apart
+ *   from anybody in it (`crewApartBetween`) means no invite and no accept, and
+ *   a block or an unfriend withdraws the invites between the pair
+ *   (`dropCrewInvitesBetween`, lib/crews/blocks.ts).
  * - **Caps** (C10, `CREW`): crews owned, joined and made per day; one invite
  *   push per inviter and invitee a day; invites lapse after 14 days; a no is
  *   not re-asked for 30; an owner's removal sticks.
@@ -511,8 +512,7 @@ export async function createCrew(
  *   not re-asked, nor re-pushed, for a month; after that it is a new ask;
  * - removed by the crew's owner (`removed_at`), unless the owner is the one
  *   asking — their invite clears the marker;
- * - kept apart (a block or a closed conversation, C5/C6) from anybody in the
- *   crew.
+ * - kept apart (`crewApartBetween`, C5/C6) from anybody in the crew.
  *
  * A lapsed invite (`CREW.INVITE_TTL_MS`) is asked again as new.
  */
@@ -539,12 +539,12 @@ export async function inviteToCrew(
     if (crew.hidden) return HIDDEN
     const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
 
-    const [invites, apart] = await Promise.all([
-      tx.crew_invites.findMany({
+    const [invites, apart] = await readAll(tx, [
+      () => tx.crew_invites.findMany({
         where: { crew_id: crewId },
         select: { invited_user_id: true, declined_at: true, removed_at: true, created_at: true },
       }),
-      blocksBetween(wanted, active, tx),
+      () => crewApartBetween(wanted, active, tx),
     ])
     const rowOf = new Map(invites.map((i) => [i.invited_user_id, i]))
     const inCrew = new Set(members.map((m) => m.user_id))
@@ -592,8 +592,8 @@ export async function inviteToCrew(
  *
  * Asked again here, under the lock, because the invite is only as good as
  * what made it (C5): the invite open; whoever sent it still in the crew and
- * still this person's friend; nobody in the crew kept apart from them (a block
- * or a closed conversation either way). Any of those failing is the same 404
+ * still this person's friend; nobody in the crew kept apart from them
+ * (`crewApartBetween`). Any of those failing is the same 404
  * as no invite — the invitee learns nothing about who.
  */
 export async function acceptCrewInvite(
@@ -620,9 +620,9 @@ export async function acceptCrewInvite(
     // Still here as the invite door reads it (`REACHABLE`): not deleted, suspended or locked.
     const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt && !m.user.profile?.under_18_since).map((m) => m.user_id)
     const [user1_id, user2_id] = conversationPair(userId, invite.invited_by)
-    const [friends, apart] = await Promise.all([
-      tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
-      blocksBetween([userId], active, tx),
+    const [friends, apart] = await readAll(tx, [
+      () => tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
+      () => crewApartBetween([userId], active, tx),
     ])
     if (!active.includes(invite.invited_by) || !friends || apart.size > 0) return NO_CREW
     return admitLocked(tx, crewId, userId, members.length, opts, now)

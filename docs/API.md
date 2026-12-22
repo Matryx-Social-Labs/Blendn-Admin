@@ -2432,8 +2432,8 @@ accept that brings its second asker in (`PATCH /board/requests/:id`
 accepted asker, under the event room's pseudonyms, in the accept's own
 transaction; each later accept adds its asker, and a row somebody left or was
 banned from is never put back. **Nobody is seated beside somebody they are kept
-apart from** — a block either way or a closed conversation, between any two
-people in it: in accept order, such an asker is accepted 1:1 as usual and
+apart from** — a block either way, a closed conversation, or otherwise, between
+any two people in it: in accept order, such an asker is accepted 1:1 as usual and
 silently not seated. A suspended or erased asker is not seated. In a Lobby
 post's room, as in every room, the history, live delivery, typing and roster
 leave out anybody you closed a conversation with or reported, as they do
@@ -3538,7 +3538,8 @@ skipped without a word: already in the crew, or invited and the invite still
 open; **declined in the last 30 days** (a no is not re-asked or re-pushed for a
 month; after that, asking is a new ask); **removed by the owner** (only an
 owner's invite brings them back, and clears the removal); **kept apart from
-anybody in the crew** — a block or a closed conversation, either way. An
+anybody in the crew** — a block or a closed conversation, either way, or
+otherwise. An
 invite **lapses after 14 days**: it stops showing, holds no seat, and can be
 sent again. One invite push per inviter and invitee a day, whatever the crew
 (read from the invites, so it holds across restarts).
@@ -3756,7 +3757,7 @@ plus shared intent, damped by half when one crew is more than twice the
 other's size here (crew ↔ crew only); then most here, then by id; `limit` 30
 by default, at most 50, `offset`, with `total` and `hasMore`. Hidden from you: a hidden crew, and any crew with a member kept
 apart — a block or a closed conversation, either way — from you or from any
-member of your crews here. Here without a crew of your own, you see crews only
+member of your crews here, or with somebody you reported in it. Here without a crew of your own, you see crews only
 after opting in ("Open to joining a crew tonight", `open_to_crews_until`: it
 lasts until the end of the occurrence you said it at), and only crews with
 "room for one more" (`openToSolo`) of 6 or fewer active members. When the host
@@ -3814,8 +3815,9 @@ outside the room are `403` *"Check in before you wave here."*, as is
 `POST /events/:id/matches/likes`.
 
 **A `crew_waved` line, per reader** (SCRUM-1110). In `GET
-/chat/groups/:id/messages` it carries `answered: boolean`: this crew has waved
-or liked back (the pair's Mix that night, open or over); no other line has the
+/chat/groups/:id/messages` it carries `answered: boolean`. For a crew's wave:
+this crew has waved or liked back that night, whether or not a Mix came of it.
+For one person's wave: this crew has a Mix with them. No other line has the
 field. A wave from a crew **you** hid is not in your history, your chat list's
 `lastMessage` or `unreadCount`, or your `chat:message`, and a reply quoting it
 has the quote taken down; your crewmates read it, and showing the crew again
@@ -3886,6 +3888,11 @@ sharing a member — is the same 404 as a crew that does not exist. The block
 check is asked again inside the transaction that would write the like and the
 Mix: a block landing in between aborts both.
 
+**A like or a wave may stay without a Mix for good** (SCRUM-1631), one liked or
+waved back included, and a wave might not be shown to the side it was for. To the
+side that made it it is a like or a wave like any other, in the answer, on the
+card and in their own crew's chat. A Mix that is open stays open.
+
 **A Mix.** Crew A liked crew B and B liked A (any members), or a crew and a
 person liked each other: `blends` gets one row — two likes at the same instant
 still make one, under a lock on the pair and a unique per pair per occurrence —
@@ -3939,7 +3946,9 @@ themselves. `GET /blends` says *"N revealed · M keep it private"* for the
 answers `{ revealed: true }` with no count: your crewmates' faces beside one
 pseudonym, or "1 keeps it private", would tell your crew which of you said no.
 Switching "keep me anonymous" on afterwards applies from then on (D-10): a
-reveal already made is not undone. Deleting your account deletes your reveals.
+reveal already made is not undone. A reveal may stay unshown to somebody in the
+Mix (SCRUM-1631): to them that person reads, in every field, as one who keeps it
+private. Deleting your account deletes your reveals.
 
 ---
 
@@ -5026,7 +5035,7 @@ never the bell:
 
 | Switch | Push `type` | Sent when |
 |---|---|---|
-| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never across a block, a closed conversation or a friendship, nor to somebody who reported the offerer |
+| `offersMatch` | `board_match` (push only) | an offer with a sub-kind is posted and you have a live search for what it answers (ride↔ride, spots↔buddy, ticket↔ticket); never to somebody kept apart from the offerer (a block, a closed conversation, a friendship, or otherwise) |
 | `replies` | — | gates nothing since 2026-11-06; stored and returned so an installed build's PUT still works |
 | `hostPosts` | `board_host_post` (push only) | the host's pinned post goes up or its words change |
 
