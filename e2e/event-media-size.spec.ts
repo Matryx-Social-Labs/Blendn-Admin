@@ -66,9 +66,9 @@ test("a picked clip and photo keep their measured size; a clip over 15 s is refu
 
   await page.goto("/dashboard/events/new")
   await page.locator(`input[name="title"]:visible`).fill("e2e media size (SCRUM-1066)")
-  await page.getByLabel("Description").fill("Saved by e2e/event-media-size.spec.ts.")
-  await page.getByLabel("Starts").fill("2030-11-10T19:00")
-  await page.getByLabel("Ends").fill("2030-11-10T22:00")
+  await page.getByLabel("Description").filter({ visible: true }).fill("Saved by e2e/event-media-size.spec.ts.")
+  await page.getByLabel("Starts").filter({ visible: true }).fill("2030-11-10T19:00")
+  await page.getByLabel("Ends").filter({ visible: true }).fill("2030-11-10T22:00")
   await page.getByRole("button", { name: "Save draft" }).first().click()
   await expect(page).toHaveURL(/\/dashboard\/events\/[0-9a-f-]{36}$/, { timeout: 30_000 })
   eventId = new URL(page.url()).pathname.split("/").pop()!

@@ -295,7 +295,8 @@ test("where onboarding stopped: accounts stopped through the API sit at their st
     expect(shown).toEqual(expected)
     // The total is named only when no row is "a few" (it would give that row away).
     const named = expected.every(([, count]) => count !== "a few")
-    await expect(page.getByText(`Together the rows are the${named ? ` ${formatNumber(cohort.length)}` : ""} sign-ups above.`)).toBeVisible()
+    // While the page streams, React keeps a hidden copy beside the live one (SCRUM-1598).
+    await expect(page.getByText(`Together the rows are the${named ? ` ${formatNumber(cohort.length)}` : ""} sign-ups above.`).filter({ visible: true })).toBeVisible()
     expect(await overflow(page), `overflow at ${width}`).toBeLessThanOrEqual(0)
     await table.scrollIntoViewIfNeeded()
     await test.info().attach(`onboarding-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" })
