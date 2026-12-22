@@ -499,7 +499,7 @@ registry.registerPath({
     "to `POST /events/:id/matches/likes` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
     "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave or a like back opens the one Mix, and a wave that makes " +
     "it pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line. Waving twice is waving once; a wave over your side's " +
-    "own earlier like tells them once. A wave may not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
+    "own earlier like tells them once. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
     "`answered` (this crew has waved or liked back), and a line from a crew the reader hid is left out of their history, chat list and socket.",
   security: bearerAuth,
   request: {

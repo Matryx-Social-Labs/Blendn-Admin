@@ -3888,7 +3888,7 @@ check is asked again inside the transaction that would write the like and the
 Mix: a block landing in between aborts both.
 
 **A like or a wave may stay without a Mix for good** (SCRUM-1631), one liked or
-waved back included, and a wave may not be shown to the side it was for. To the
+waved back included, and a wave might not be shown to the side it was for. To the
 side that made it it is a like or a wave like any other, in the answer, on the
 card and in their own crew's chat. A Mix that is open stays open.
 

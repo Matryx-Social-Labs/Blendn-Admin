@@ -423,13 +423,15 @@ describe("coming into a crew", () => {
     expect((await api.join(c.cam, c.crewId)).status).toBe(200)
   })
 
-  it("two who are in it already stay in it: its page and its chat are as they were", async () => {
+  it("two who are in it already stay in it: its page, the list and its chat are as they were", async () => {
     const [owner, mate, other] = [await person("rx-in-o"), await person("rx-in-m"), await person("rx-in-x")]
     const { crewId, roomId } = await crewOf(owner, [mate, other], "Saturday Lot")
-    const before = await api.detail(other, crewId)
+    const pages = () => Promise.all([api.detail(other, crewId), call(routes.crews.GET, "/api/mobile/crews", other)])
+    const before = await pages()
+    expect(before.map((page) => page.status)).toEqual([200, 200])
     await report(mate, other)
 
-    expect(await api.detail(other, crewId)).toEqual(before)
+    expect(await pages()).toEqual(before)
     for (const p of [mate, other]) expect((await api.send(p, roomId)).status).toBe(201)
   })
 })
