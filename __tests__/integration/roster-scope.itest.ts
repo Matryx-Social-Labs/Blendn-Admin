@@ -1,6 +1,7 @@
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import { randomUUID } from "crypto"
 import { api, arrive, befriend, cleanupCrewWorld, liveEvent, person } from "./crew-world"
 import { db } from "./helpers"
 import { sqlCounter, waveCounter } from "./sql-count"
@@ -29,7 +30,7 @@ async function world(coordinates: string[], revealedLocation = "Bengaluru") {
   await arrive(eventId, occurrenceId, viewer, "Otter Viewer")
   await db.user.update({ where: { id: viewer.id }, data: { name: "Name viewer" } }) // listed to themselves, by name
   const now = Date.now()
-  const cast = ["friend", "blocked", "offline", "revealed", "plain-1", "plain-2", "plain-3", "plain-4", "plain-5", "plain-6"]
+  const cast = ["friend", "blocked", "offline", "revealed", "plain-1", "plain-2", "plain-3", "plain-4", "plain-5", "plain-6", "banned"]
   const label = new Map<string, string>()
   for (const [i, l] of cast.entries()) {
     const p = await person(`rs-${l}`, `Name ${l}`)
@@ -48,8 +49,9 @@ async function world(coordinates: string[], revealedLocation = "Bengaluru") {
     if (l === "revealed") await db.event_match_preferences.create({ data: { event_id: eventId, user_id: p.id, revealed: true } })
     if (l === "friend") await befriend(viewer, p)
     if (l === "blocked") await db.blocked_users.create({ data: { blocker_id: viewer.id, blocked_id: p.id } })
+    if (l === "banned") await db.chat_group_members.updateMany({ where: { user_id: p.id }, data: { status: "banned", banned_by: host.id } })
   }
-  return { viewer, eventId, label }
+  return { viewer, host, eventId, label }
 }
 
 describe("the room roster", () => {
@@ -67,8 +69,8 @@ describe("the room roster", () => {
         return rest
       })
       expect(rows).toMatchSnapshot()
-      expect(res.body.data.pagination.totalCount).toBe(8) // not the viewer's friend or blocked, not "offline"
-      expect(label.size).toBe(10)
+      expect(res.body.data.pagination.totalCount).toBe(8) // not the viewer's friend or blocked, not "offline" or banned
+      expect(label.size).toBe(11)
 
       // No read geocodes (SCRUM-1229), and beside a pseudonym no city is sent at all (D-030).
       expect(fetchSpy).not.toHaveBeenCalled()
@@ -102,36 +104,36 @@ describe("the room roster", () => {
     }
   })
 
-  // Measured once, read by the budget and by its SCRUM-1597 twin, in whichever order they run.
-  let measured: Promise<{ status: number; waves: number }> | undefined
-  const measure = () =>
-    (measured ??= (async () => {
-      const { viewer, eventId } = await world(coordinatesFor(0, 0))
-      const lagged = waveCounter(40)
-      try {
-        const { result, waves } = await lagged.during(() => api.checkins(viewer, eventId))
-        return { status: result.status, waves }
-      } finally {
-        await lagged.stop()
-      }
-    })())
+  it("refuses in one order, however many reasons hold: no event, then the host's ban, then no check-in", async () => {
+    const { host, eventId } = await world([])
+    const outsider = await person("rs-outsider")
+    const answer = (id = eventId) => api.checkins(outsider, id)
+    const noEvent = { status: 404, body: { success: false, error: "Event not found", errorCode: "NOT_FOUND" } }
 
-  it("waits on the database in few waves", async () => {
-    const { status, waves } = await measure()
-    expect(status).toBe(200)
-    // 8 before: event, ban, attended, blocks, friends, count, page, names. 5 is the MEASURED chain (sql-count.ts
-    // `chainOf`), not the design: events.findUnique (route.ts) → chat_group_members.findFirst (the ban, room-ban.ts
-    // `roomBanRefusal`) → event_check_ins.count (needs `hidden`) → organisation_members.findMany (identity.ts
-    // `roomIdentity`, the page's ids) → organisation_members.findMany (org-membership.ts `actorFor`, via
-    // room-person-facts.ts `operatesEvent`). Two of those reads wait for nothing: the ban on the event, and `actorFor`
-    // on `roomIdentity`. What the code should do is 3: the failing twin below (SCRUM-1597).
-    expect(waves).toBeLessThanOrEqual(5)
+    // Each reason is added to the ones before it, so each answer is the first of the reasons that hold.
+    expect(await answer()).toEqual({ status: 403, body: { success: false, error: "Check in to see who else is here", errorCode: "FORBIDDEN" } })
+    const room = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+    await db.chat_group_members.create({ data: { chat_group_id: room.id, user_id: outsider.id, status: "banned", banned_by: host.id } })
+    expect(await answer()).toEqual({ status: 403, body: { success: false, error: "The host has removed you from this room.", errorCode: "USER_BANNED" } })
+    await db.events.update({ where: { id: eventId }, data: { status: "draft" } })
+    expect(await answer()).toEqual(noEvent)
+    await db.events.update({ where: { id: eventId }, data: { status: "published", deleted_at: new Date() } })
+    expect(await answer()).toEqual(noEvent)
+    expect(await answer(randomUUID())).toEqual(noEvent)
   })
 
-  // The twin is green while the chain is longer than 3, and red the day SCRUM-1597 lands: then lower the budget
-  // above to 3 and delete the twin. Any throw also turns a failing test green, so the budget test beside it is the
-  // one that says the measurement ran.
-  it.failing("waits in 3 waves once the ban and actorFor stop waiting (SCRUM-1597)", async () => {
-    expect((await measure()).waves).toBeLessThanOrEqual(3)
+  it("waits on the database in few waves", async () => {
+    const { viewer, eventId } = await world(coordinatesFor(0, 0))
+    const lagged = waveCounter(40)
+    try {
+      const { result, waves } = await lagged.during(() => api.checkins(viewer, eventId))
+      expect(result.status).toBe(200)
+      // Waves of Prisma operations (sql-count.ts `chainOf`): 8 once, 5 until SCRUM-1597, 3 needed: the event, the ban, the viewer's
+      // check-in and `hiddenInRooms` → the count and the page, which leave the hidden out → what the page's ids are
+      // asked for (pseudonyms, `visibleInRoom`, `roomPersonFacts`).
+      expect(waves).toBeLessThanOrEqual(3)
+    } finally {
+      await lagged.stop()
+    }
   })
 })
