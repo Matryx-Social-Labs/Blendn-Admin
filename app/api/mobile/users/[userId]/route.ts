@@ -169,9 +169,13 @@ async function mutualWaveIn(eventId: string, viewerId: string, otherId: string):
 }
 
 /**
- * The viewer's open conversation with `otherId`, and any pending message
- * request between them, from the viewer's side. A closed conversation is not
- * one you can open, so it reads as none.
+ * The viewer's open conversation with `otherId`, and the message request
+ * between them, from the viewer's side. A closed conversation is not one you
+ * can open, so it reads as none.
+ *
+ * Their own request reads "sent" until it is accepted: a no is not told
+ * (SCRUM-621), and asking again is refused either way. The other's reads
+ * "received" only while it waits for an answer, and then comes first.
  *
  * `youRevealed` / `theyRevealed` are that open conversation's, exactly as
  * `GET /conversations/:id` sends them (`theyRevealed` is `mayShowRealName`,
@@ -186,7 +190,7 @@ async function connectionBetween(
 ): Promise<{ conversationId: string | null; request: "sent" | "received" | null; youRevealed: boolean; theyRevealed: boolean }> {
   if (viewerId === otherId) return { conversationId: null, request: null, youRevealed: false, theyRevealed: false }
   const [user1_id, user2_id] = conversationPair(viewerId, otherId)
-  const [conversation, pending] = await Promise.all([
+  const [conversation, requests] = await Promise.all([
     db.private_conversations.findUnique({
       where: { user1_id_user2_id: { user1_id, user2_id } },
       select: {
@@ -200,12 +204,11 @@ async function connectionBetween(
         user2_revealed: true,
       },
     }),
-    db.message_requests.findFirst({
+    db.message_requests.findMany({
       where: {
-        status: "pending",
         OR: [
-          { sender_id: viewerId, recipient_id: otherId },
-          { sender_id: otherId, recipient_id: viewerId },
+          { sender_id: viewerId, recipient_id: otherId, status: { not: "accepted" } },
+          { sender_id: otherId, recipient_id: viewerId, status: "pending" },
         ],
       },
       select: { sender_id: true },
@@ -214,7 +217,7 @@ async function connectionBetween(
   const open = conversation && !conversation.closed_at ? conversation : null
   return {
     conversationId: open?.id ?? null,
-    request: pending ? (pending.sender_id === viewerId ? "sent" : "received") : null,
+    request: requests.some((r) => r.sender_id === otherId) ? "received" : requests.length ? "sent" : null,
     youRevealed: open ? (open.user1_id === viewerId ? open.user1_revealed : open.user2_revealed) : false,
     theyRevealed: open ? mayShowRealName(open, otherId) : false,
   }

@@ -97,7 +97,6 @@ const BASELINE: Record<string, string[]> = {
   // `rating` is required by the schema and `issue` is defaulted in the
   // destructure; `note`, the optional one, is a conditional spread.
   "app/api/mobile/events/[eventId]/peer-ratings/route.ts": ["issue", "rating"],
-  "app/api/mobile/message-requests/route.ts": ["message"],
   "app/api/mobile/messages/[messageId]/report/route.ts": ["reason"],
   "app/api/onboarding/apply/route.ts": ["kind", "tier"],
   "app/dashboard/events/[id]/feedback/actions.ts": ["category", "sentiment"],

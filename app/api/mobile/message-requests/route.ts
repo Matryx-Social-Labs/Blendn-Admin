@@ -208,11 +208,7 @@ export async function POST(request: NextRequest) {
     const friends = await knownToEachOther(authUser.userId, recipientId)
     const refusal = conflict ?? (existingConversation || friends ? "You already have a conversation with this user" : null)
 
-    // Somebody the recipient reported is answered as a stranger is, whoever they can see this is, and it reaches nobody (SCRUM-1630).
-    const reported =
-      !refusal && (await db.user_reports.findFirst({ where: { reporter_id: recipientId, reported_id: authUser.userId }, select: { id: true } }))
-
-    if (refusal || reported) {
+    if (refusal) {
       /*
        * Say so only to somebody who may already see who this is (SCRUM-371).
        *
@@ -246,7 +242,7 @@ export async function POST(request: NextRequest) {
       // too — never the 409. The 409 would say "a request or a DM already
       // exists" about an id the match's pseudonym is hiding. They are already in
       // your inbox, where the conversation is.
-      if (refusal && (await identityForRef(authUser.userId, ref)).identified) {
+      if ((await identityForRef(authUser.userId, ref)).identified) {
         /*
          * Leaving is permanent. A closed pair is told "not found", never the
          * 409, which described the old accepted request ("this user has already
@@ -274,13 +270,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    /*
+     * Across the recipient's own report the request is stored as already declined, which is how the respond route closes
+     * one (SCRUM-1630): it reaches nobody, and to its sender it reads as any request does, now and later. Without its
+     * words, which nobody will read.
+     */
+    const reported = await db.user_reports.findFirst({ where: { reporter_id: recipientId, reported_id: authUser.userId }, select: { id: true } })
+
     // Create the message request
     const messageRequest = await db.message_requests.create({
       data: {
         sender_id: authUser.userId,
         recipient_id: recipientId,
-        message,
-        status: "pending",
+        message: reported ? null : message,
+        status: reported ? "declined" : "pending",
         met_in_event_id: metInEventId,
         // "Met in the Lobby · Your ride": the Lobby room that seats them both, never beside an event room.
         met_in_room_id: lobby?.roomId ?? null,
@@ -291,22 +294,24 @@ export async function POST(request: NextRequest) {
     })
 
     // Notify recipient of new message request (async, don't await)
-    sendPushNotification({
-      userId: recipientId,
-      title: "New message request",
-      // Neither the request's words nor the sender's name: a lock screen is not
-      // an authenticated surface. The request list shows who, behind sign-in
-      // (launch gate 7, SCRUM-1266).
-      body: "Someone wants to connect",
-      data: { type: "message_request", requestId: messageRequest.id },
-    }).catch((err: unknown) =>
-      // Push is best-effort and must not fail the request, but swallowing the
-      // error entirely means a broken push pipeline is invisible.
-      logger.warn("Push notification failed", {
-        context: "message request",
-        error: err instanceof Error ? err.message : String(err),
-      })
-    )
+    if (!reported) {
+      sendPushNotification({
+        userId: recipientId,
+        title: "New message request",
+        // Neither the request's words nor the sender's name: a lock screen is not
+        // an authenticated surface. The request list shows who, behind sign-in
+        // (launch gate 7, SCRUM-1266).
+        body: "Someone wants to connect",
+        data: { type: "message_request", requestId: messageRequest.id },
+      }).catch((err: unknown) =>
+        // Push is best-effort and must not fail the request, but swallowing the
+        // error entirely means a broken push pipeline is invisible.
+        logger.warn("Push notification failed", {
+          context: "message request",
+          error: err instanceof Error ? err.message : String(err),
+        })
+      )
+    }
 
     return successResponse(
       {
@@ -323,8 +328,9 @@ export async function POST(request: NextRequest) {
            * grid should not learn who she is from the act of asking (SCRUM-182).
            */
           recipient: { id: ref },
-          message: messageRequest.message,
-          status: messageRequest.status,
+          // As sent, not as stored: see `reported`.
+          message,
+          status: "pending",
           createdAt: messageRequest.created_at,
         },
       },
