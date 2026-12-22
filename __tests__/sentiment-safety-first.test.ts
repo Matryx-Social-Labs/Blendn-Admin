@@ -5,7 +5,7 @@
  */
 import { logger } from "@/lib/logger"
 import { classifyMessages, type MessageToClassify } from "@/lib/sentiment/classify"
-import { classifyWithLexicon, hasSafetyCue } from "@/lib/sentiment/lexicon"
+import { classifyWithLexicon, hasSafetyCue, lexiconFallback } from "@/lib/sentiment/lexicon"
 
 const SAFETY = "he grabbed my arm"
 // A category cue with no opinion: the lexicon declines it under the old rule and the new, so it goes to the model.
@@ -235,4 +235,89 @@ describe("the lexicon settles neutral only for English it can read (SCRUM-1069)"
     // Negative control: "grabbed" matched nothing, so the report was settled neutral 0.8.
     expect(classifyWithLexicon("the guy in the red jacket grabbed my friend's arm")).toBeNull()
   })
+})
+
+describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () => {
+  // Negative control (origin/dev 9ed36c3e): none was a cue.
+  it.each([
+    "don't let him touch my friend",
+    "he touches people in the crowd",
+    "the guy touched her",
+    "some man is touching girls near the stage",
+    "he touched my waist",
+    "don't touch my waist",
+    "he touches my leg",
+    "those guys push people to get past",
+    "he pushes my friend every time we dance",
+    "someone pushed me",
+    "they are pushing into people at the front",
+    "my friend got pushed by some guy",
+    "a man hit her outside",
+    "he hits his girlfriend when she talks",
+    "he keeps hitting on me",
+    // "up" is the everyday use of hit only.
+    "he pushed me up against the wall",
+    "some guy touched me up",
+    "he touched her up on the dance floor",
+    "a guy hit me upstairs",
+    "he hit me up against the wall",
+    "he pushed up against me",
+    "he hit me with a bottle",
+    // "in" is part of "in touch" only.
+    "he came in pushing people",
+    "he walked in touching my waist",
+    // One line for each person and each word before one.
+    "he pushed against me",
+    "he pushed us",
+    "she hit him",
+    "he touched them",
+    "he hit someone",
+    "they pushed somebody",
+    "he is touching everyone",
+    "they pushed the boys",
+    "he hit a woman",
+    "she pushed that man",
+    "he pushed this lady",
+    "he hit another girl",
+    "he hit his wife",
+    "she pushed my husband",
+    "someone touched your sister",
+    "he pushed our brother",
+    "they hit their friends",
+  ])("%s", (text) => {
+    expect(hasSafetyCue(text)).toBe(true)
+    expect(classifyWithLexicon(text)).toBeNull()
+    expect(lexiconFallback(text)).toMatchObject({ category: "safety_conduct", sentiment: "negative" })
+  })
+
+  // A cue costs a call of its own and, with no model, is a safety flag: the everyday uses are not cues.
+  it.each([
+    "keep in touch with me after this",
+    "lets touch base with her tomorrow",
+    "final touches on the stage",
+    "did you get the push notification",
+    "push the door, it opens inwards",
+    "they pushed the set to 9",
+    "anyone want to hit the bar",
+    "hit me up when you get here",
+    "hit my friend up, he has the tickets",
+    "hit her friend up, she has the tickets",
+    "keep in touch guys",
+    "stay in touch everyone",
+    "keep in touch my friend",
+    "can we push the meeting to 5",
+    "this is shit guys",
+    "this song hits different",
+    "it was a hit",
+  ])("is not a cue in: %s", (text) => {
+    expect(hasSafetyCue(text)).toBe(false)
+    expect(lexiconFallback(text).category).not.toBe("safety_conduct")
+  })
+
+  it.each(["that guy, he keeps touching", "someone just got pushed near the stage", "she was hit", "a girl got pushed, it was awful"])(
+    "with nobody named after it, is left for the model and never settled: %s",
+    (text) => {
+      expect(classifyWithLexicon(text)).toBeNull()
+    }
+  )
 })
