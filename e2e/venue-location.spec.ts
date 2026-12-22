@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * The venue pages find the place the way the event form does (SCRUM-354), and
@@ -13,7 +12,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
  */
 test.skip(!process.env.GEOCODE_UPSTREAM, "needs the OSM stub (GEOCODE_UPSTREAM) — never the real Nominatim")
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const made: string[] = []
 
 test.afterAll(async () => {

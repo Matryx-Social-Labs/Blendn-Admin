@@ -66,6 +66,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # the tree this run tested; the merge gate compares the tree squashed onto dev with it
+      - name: Print the tested tree
+        # Assigned first so a failed rev-parse fails the step (bash -e) instead of printing an empty tree.
+        run: |
+          tree=$(git rev-parse --verify 'HEAD^{tree}')
+          echo "tested-tree $tree" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -211,11 +217,40 @@ jobs:
           echo "::warning::Skipping the audit — npm's advisory endpoint was unreachable twice."
           exit 0
 
+  # The unit suite, on a runner of its own beside the integration suites: in one
+  # job they ran one after the other, 1.9 min then 4.8-6.4 (run 50657213393,
+  # SCRUM-1591), and the unit suite needs no database (it mocks @/lib/db).
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+      - uses: actions/cache@v6
+        id: modules
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Test
+        run: |
+          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
+          npm test -- --ci
+
   test:
     runs-on: ubuntu-latest
 
     # Postgres lives only in this lane. It cost 24s of startup on every run,
-    # including the two lanes that never touch a database.
+    # including the lanes that never touch a database.
     services:
       postgres:
         image: postgres:16
@@ -266,11 +301,6 @@ jobs:
       # deployed environment ever has.
       - name: Apply migrations from empty
         run: npm run db:migrate
-
-      - name: Test
-        run: |
-          bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
-          npm test -- --ci
 
       # The unit suite mocks @/lib/db everywhere, so without this a Prisma
       # upgrade could break every query in the app and CI would stay green.
@@ -385,7 +415,11 @@ jobs:
         timeout-minutes: 3
         run: npm run seed:qa -- --apply
 
+      # Next's own type check skipped HERE only: it took 67 s and 3.6 GB, and lint-and-types and the build job's
+      # next build each run it (SCRUM-1594). Restoring .next/cache was tried and saved nothing (run 50654713439).
       - name: Build
+        env:
+          E2E_SKIP_NEXT_TYPECHECK: "1"
         run: |
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
           npm run build

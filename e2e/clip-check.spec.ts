@@ -1,6 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * A clip added by link is checked in the editor (SCRUM-1106): the size, poster
@@ -11,7 +10,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
 test.use({ storageState: "e2e/.auth/admin.json" })
 test.skip(!process.env.MEDIA_WORKER_URL, "needs the clip check on (MEDIA_WORKER_URL, any address: the route is stubbed)")
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 let eventId: string | undefined
 
 test.afterAll(async () => {

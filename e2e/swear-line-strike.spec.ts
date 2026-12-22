@@ -1,9 +1,8 @@
 import { test, expect, request as playwrightRequest, type APIRequestContext } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 
 import { signAccessToken } from "../lib/mobile-auth"
+import { db } from "./fixtures/db"
 
 /**
  * Which hidden lines are strikes toward the automatic mute, through the real
@@ -20,7 +19,6 @@ import { signAccessToken } from "../lib/mobile-auth"
  *
  * Each guest's flags and member row are read back and printed (`[readback]`).
  */
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const tag = `e2e-t06e-${randomUUID().slice(0, 8)}`
 const HOUR = 60 * 60 * 1000
 const users: string[] = []
@@ -124,7 +122,8 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
   expect(sw.member).toEqual({ status: "active", muted_at: null })
   const kinds = sw.flags.map((f) => `${Object.keys(JSON.parse(f.categories)).join()} ${f.auto_action}`).sort()
   expect(kinds).toEqual([...Array(3).fill("harassment hidden"), ...Array(3).fill("profanity hidden")])
-  expect((await send(swearing, `${tag} ok see you at the bar`)).status).toBe(201)
+  // No random text in a line the filters read: a tag of eight digits is a phone number to them (1 run in 45, SCRUM-1598).
+  expect((await send(swearing, "ok see you at the bar")).status).toBe(201)
 
   for (const [i, line] of INSULTS.entries()) {
     const { status } = await send(insults, line)
@@ -132,7 +131,7 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
     await expect.poll(() => hiddenFlags(insults.id), { timeout: 15_000 }).toBe(2 * (i + 1))
   }
   await expect.poll(async () => (await readBack(insults.id, "insults (polling)")).member.status, { timeout: 15_000 }).toBe("muted")
-  const refused = await send(insults, `${tag} hello again`)
+  const refused = await send(insults, "hello again")
   expect(refused.status).toBe(403)
   expect(refused.body.errorCode).toBe("USER_MUTED")
   await readBack(insults.id, "insults")
