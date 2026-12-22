@@ -214,13 +214,13 @@ export function verifyAccessToken(token: string): DecodedToken | null {
 }
 
 /**
- * The id of a refresh token we signed that has not expired, or `null`. The
+ * The account of a refresh token we signed that has not expired, or `null`. The
  * signature only: whether its session still stands is `verifyRefreshToken`'s.
  */
-export function refreshTokenId(token: string): string | null {
+export function refreshTokenAccount(token: string): string | null {
   try {
     const decoded = jwt.verify(token, getJwtSecret()) as DecodedToken
-    return decoded.type === "refresh" ? (decoded.jti ?? null) : null
+    return decoded.type === "refresh" ? decoded.userId : null
   } catch {
     return null
   }

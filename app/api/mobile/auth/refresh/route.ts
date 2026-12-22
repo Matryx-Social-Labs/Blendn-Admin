@@ -7,7 +7,7 @@ import {
   accountBlockReason,
   type AccountBlock,
   hashRefreshToken,
-  refreshTokenId,
+  refreshTokenAccount,
   refusedRefreshReason,
   signAccessToken,
   signRefreshToken,
@@ -22,6 +22,7 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { refreshTokenSchema } from "@/lib/validations/auth"
+import { clientNetworkFrom } from "@/lib/client-ip"
 import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
 import { rateLimit, createAuthRateLimit } from "@/lib/rate-limit"
 import { readJson } from "@/lib/api-input"
@@ -45,7 +46,7 @@ function accountBlockedResponse(reason: AccountBlock, owner?: { suspension_reaso
 }
 
 export async function POST(request: NextRequest) {
-  // The address first, before the body is read: a ceiling for scripts. A phone meets the limit on its token, below.
+  // The address first, before the body is read: a ceiling for scripts. A phone meets its account's limit, below.
   const rateLimitResult = await rateLimit(request, createAuthRateLimit("refresh"))
   if (rateLimitResult) {
     return rateLimitResult
@@ -63,20 +64,20 @@ export async function POST(request: NextRequest) {
     const { refreshToken: oldRefreshToken, installationId } = parsed.data
 
     /*
-     * Counted per token, before anything acts on it. Not per account: whoever
-     * holds a copied token could spend an account's allowance, and the owner's
-     * phone would meet a 429 instead of the reuse check that ends the family.
-     * Only a token we signed is counted, so a made-up one opens no counter.
+     * One account's allowance on one network, whether it repeats a token or
+     * follows its own rotation. On its network: what is spent on another never
+     * stands between the owner's phone and the reuse check below.
+     * Only a token we signed names an account, so a made-up one opens no counter.
      */
-    const tokenId = refreshTokenId(oldRefreshToken)
-    const tokenLimited =
-      tokenId &&
+    const accountId = refreshTokenAccount(oldRefreshToken)
+    const accountLimited =
+      accountId &&
       (await rateLimit(request, {
         windowMs: RATE_LIMIT_WINDOW.REFRESH,
-        maxRequests: RATE_LIMIT_MAX_REQUESTS.REFRESH_TOKEN,
-        keyGenerator: () => `auth:refresh:token:${tokenId}`,
+        maxRequests: RATE_LIMIT_MAX_REQUESTS.REFRESH_ACCOUNT,
+        keyGenerator: (req) => `auth:refresh:account:${accountId}:${clientNetworkFrom(req.headers)}`,
       }))
-    if (tokenLimited) return tokenLimited
+    if (accountLimited) return accountLimited
 
     // Verify the refresh token
     const decoded = await verifyRefreshToken(oldRefreshToken, installationId)

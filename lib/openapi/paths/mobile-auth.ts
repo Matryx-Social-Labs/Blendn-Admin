@@ -115,8 +115,8 @@ registry.registerPath({
   tags: ["Mobile Auth"],
   summary: "Refresh access token",
   description:
-    "Exchange a refresh token for a new access/refresh token pair. Rate limited per 15 minutes: 20 requests per refresh token, 10,000 per network " +
-    "address. A 429 (`RATE_LIMITED`) does not end the session: keep both tokens and try again after `retryAfter` seconds. " +
+    "Exchange a refresh token for a new access/refresh token pair. Rate limited per 15 minutes: 20 requests per account on one network address, " +
+    "10,000 per network address. A 429 (`RATE_LIMITED`) does not end the session: keep both tokens and try again after `retryAfter` seconds. " +
     "403 `FORBIDDEN` with a sentence to show when the account is suspended (`reasonCode` `ACCOUNT_SUSPENDED`) or is a staff account " +
     "(`ACCOUNT_STAFF`) or stamped as known to be under 18 (`AGE_RESTRICTED`) — for a suspension, also for the token the suspension revoked (signed by us, unexpired). " +
     "Any other refused token is a 401 whose `errorCode` and `reasonCode` are the reason when we know it, always with the sentence " +

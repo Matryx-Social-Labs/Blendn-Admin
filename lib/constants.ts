@@ -21,8 +21,8 @@ export const RATE_LIMIT_MAX_REQUESTS = {
   // Per client network, a ceiling for scripts: every signed-in phone refreshes about once a window, and a venue's
   // Wi-Fi or a mobile carrier puts thousands of them behind one address (SCRUM-1672).
   REFRESH: 10_000,
-  // Per refresh token: a phone presents one again only when the answer was lost.
-  REFRESH_TOKEN: 20,
+  // Per account on one network.
+  REFRESH_ACCOUNT: 20,
   BATCH: 30,
   DASHBOARD_SIGNIN: 5,
   // Wrong passwords per EMAIL, from any network (audit 2026-10-24, WEB M5): the ceiling on spraying
