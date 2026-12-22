@@ -115,9 +115,10 @@ export interface ChatRowsInput {
 
 export async function buildChatRows({ userId, memberships, others, notUnread, blockedIds, hiddenLineIds, now }: ChatRowsInput) {
   /*
-   * One wave, not seven in series: nothing here waits on anything else but the
-   * unread count, which waits (inside `unreadAfterMarkers`) on the read markers
-   * it counts from.
+   * One wave, not seven in series: nothing in it waits on anything else in it.
+   * It runs after the callers' doors (`eventRoomWhere` for event rooms,
+   * `ownedRooms` for the rest), so only an admitted room's messages are read
+   * (SCRUM-1597).
    */
   const allRooms = [...memberships, ...others]
   const chatGroupIds = allRooms.map((m) => m.chat_group_id)

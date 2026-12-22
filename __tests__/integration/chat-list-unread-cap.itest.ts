@@ -124,11 +124,25 @@ describe("the chat list's unread count is capped per room", () => {
       data: { last_read_message_id: "55555555-5555-4555-8555-555555555555" },
     })
 
-    const res = await api.chatGroups(live.viewer)
+    const unread = async () => {
+      const res = await api.chatGroups(live.viewer)
+      return new Map((res.body.data.groups as { id: string; unreadCount: number }[]).map((g) => [g.id, g.unreadCount]))
+    }
+    expect(await unread()).toEqual(new Map([[live.roomId, 3], [gone.id, 10]]))
+    // Two live markers in one request: each room is counted from its own.
+    await readUpTo(gone.id, live.viewer.id, 13)
+    expect(await unread()).toEqual(new Map([[live.roomId, 3], [gone.id, 2]]))
+  })
 
-    const unread = new Map((res.body.data.groups as { id: string; unreadCount: number }[]).map((g) => [g.id, g.unreadCount]))
-    expect(unread.get(live.roomId)).toBe(3)
-    expect(unread.get(gone.id)).toBe(10)
+  it("still counts from a read marker whose line was deleted since, not from the room's start", async () => {
+    const { viewer, a, roomId } = await roomWith("uc-mdel")
+    await say(roomId, a.id, 8)
+    await readUpTo(roomId, viewer.id, 5)
+    await db.chat_messages.updateMany({ where: { chat_group_id: roomId, created_at: at(5) }, data: { deleted_at: at(9) } })
+
+    const res = await api.chatGroups(viewer)
+
+    expect(res.body.data.groups[0].unreadCount).toBe(3)
   })
 
   it("says 0 once the room is read through the API, and the marker is the newest line", async () => {
