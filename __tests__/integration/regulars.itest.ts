@@ -268,12 +268,13 @@ describe("who an offer reaches on a birthday (SCRUM-1648)", () => {
     const V = await venue(orgA)
     const p = await person("rg_birthday")
     await regular(V, p.id)
-    // 06:00Z of the venue's day; the birthday is the date after it, which begins at UTC+14 at 10:00Z.
-    const day = today()
-    await db.profiles.update({
-      where: { id: p.id },
-      data: { date_of_birth: new Date(Date.UTC(day.getUTCFullYear() - 18, day.getUTCMonth(), day.getUTCDate() + 1)) },
-    })
+    // The birthday is tomorrow, which begins at UTC+14 at 10:00Z of the day before it. That day is worked out
+    // back from the birth date: on 28 February of a leap year, tomorrow's date did not exist 18 years ago.
+    const born = new Date(today())
+    born.setUTCFullYear(born.getUTCFullYear() - 18, born.getUTCMonth(), born.getUTCDate() + 1)
+    const day = new Date(born)
+    day.setUTCFullYear(born.getUTCFullYear() + 18, born.getUTCMonth(), born.getUTCDate() - 1)
+    await db.profiles.update({ where: { id: p.id }, data: { date_of_birth: born } })
     const place = { id: V, timezone: "UTC", day_reset_hour: 6, claimed_at: new Date(day.getTime() - 60 * DAY), owner_org_id: orgA }
     const audienceAt = async (hour: number, minute: number) => {
       const now = new Date(day)

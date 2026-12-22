@@ -192,6 +192,13 @@ describe("a birthday counts from its first hour anywhere (SCRUM-1648)", () => {
     expect(entersUnder18({ dateOfBirth: BORN }, now)).toBe(refusal !== null)
   })
 
+  it("does not make tomorrow's date a birth date, or its writer under 18", () => {
+    const now = new Date("2026-06-15T10:00:00Z")
+    expect(dateOfBirthRefusal("2026-06-16", now)).toBe(DOB_NOT_A_DATE)
+    expect(entersUnder18({ dateOfBirth: "2026-06-16" }, now)).toBe(false)
+    expect(dateOfBirthRefusal("2026-06-15", now)).toBe(ADULTS_ONLY)
+  })
+
   it("is the same day for an event's own minimum age", () => {
     const at = (time: string) => minAgeRefusal(ageFrom({ date_of_birth: "2005-06-16" }, new Date(`2026-06-15T${time}Z`)), 21)
     expect(at("09:59:59")).not.toBeNull()
