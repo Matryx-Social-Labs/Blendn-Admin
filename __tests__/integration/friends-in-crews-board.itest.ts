@@ -9,7 +9,8 @@ import { api, arrive, befriend, cleanupCrewWorld, crewOf, liveEvent, person, soc
  * block does: the crew is hidden, a like answers as one across a block, and a
  * Blend is never made (again under the Blend's lock). A friend's board post is
  * not on your board and an ask to it is the taken-down answer; two askers who are
- * friends are not seated together; friends are not rated as strangers.
+ * friends are not seated together (nor two of whom one reported the other,
+ * SCRUM-1631); friends are not rated as strangers.
  */
 
 const sockets = socketHarness()
@@ -37,6 +38,8 @@ async function twoCrews(label: string) {
   for (const p of [a1, a2, b1, b2]) await arrive(eventId, occurrenceId, p)
   return { eventId, occurrenceId, A, B, a: [a1, a2, a3], b: [b1, b2, b3] }
 }
+
+const report = (by: Person, about: Person) => db.user_reports.create({ data: { reporter_id: by.id, reported_id: about.id, reason: "harassment" } })
 
 const crewIds = async (as: Person, eventId: string) =>
   ((await api.atEvent(as, eventId)).body.data.crews as { crewId: string }[]).map((c) => c.crewId)
@@ -171,7 +174,11 @@ describe("the board and ratings (D19, D20)", () => {
 })
 
 describe("seating and ratings", () => {
-  it("two accepted askers who are friends are not seated together in the post's room; a stranger is", async () => {
+  it.each([
+    ["who are friends", (one: Person, two: Person) => befriend(one, two)],
+    ["the first of whom reported the second", (one: Person, two: Person) => report(one, two)],
+    ["the second of whom reported the first", (one: Person, two: Person) => report(two, one)],
+  ] as const)("two accepted askers %s are not seated together in the post's room; a stranger is", async (_, setApart) => {
     const host = await person("fs-host")
     const { eventId } = await liveEvent(host.id)
     await db.events.update({ where: { id: eventId }, data: { start_time: new Date(Date.now() + 24 * 3600_000), end_time: new Date(Date.now() + 27 * 3600_000) } })
@@ -193,8 +200,8 @@ describe("seating and ratings", () => {
       return res.body.data.id as string
     }
     const ids = [await requestOf(one), await requestOf(two), await requestOf(three)]
-    // `one` and `two` became friends after asking.
-    await befriend(one, two)
+    // `one` and `two` were set apart after asking.
+    await setApart(one, two)
     for (const id of ids) {
       const res = await api_call(decide.PATCH, `/api/mobile/board/requests/${id}`, author, { method: "PATCH", body: { action: "accept" }, params: { requestId: id } })
       expect(res.status).toBe(200)
@@ -203,7 +210,7 @@ describe("seating and ratings", () => {
     const seated = room.members.map((m) => m.user_id)
     expect(seated).toContain(author.id)
     expect(seated).toContain(three.id)
-    // Friends across the seats are kept apart: not both.
+    // Across the seats they are kept apart: not both.
     expect(seated.includes(one.id) && seated.includes(two.id)).toBe(false)
   })
 
