@@ -424,7 +424,10 @@ jobs:
           bash scripts/ci-mem.sh & S=$!; trap 'kill $S 2>/dev/null || true; wait $S 2>/dev/null || true' EXIT
           npm run build
 
+      # A limit, because a step's log is not served while it runs: a slow Ubuntu mirror (16 min 50 s, run 51016408890)
+      # and a hang look the same from outside. Usually about 20 s (SCRUM-1598).
       - name: Install Playwright browser
+        timeout-minutes: 20
         run: npx playwright install --with-deps chromium
 
       # Detached, with its output on disk rather than in this step's log.
