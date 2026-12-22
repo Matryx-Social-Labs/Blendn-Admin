@@ -9,7 +9,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 const log: string[] = []
 const record = <T,>(name: string, result: T): jest.Mock => jest.fn(async () => (log.push(name), result))
 
-const mockDb: Record<string, unknown> & { $transaction: jest.Mock; event_likes: Record<string, jest.Mock>; event_waves: Record<string, jest.Mock>; friendships: Record<string, jest.Mock>; private_conversations: Record<string, jest.Mock>; friend_requests: Record<string, jest.Mock> } = {
+const mockDb: Record<string, unknown> & { $transaction: jest.Mock; event_likes: Record<string, jest.Mock>; event_waves: Record<string, jest.Mock>; friendships: Record<string, jest.Mock>; private_conversations: Record<string, jest.Mock>; friend_requests: Record<string, jest.Mock>; user_reports: Record<string, jest.Mock> } = {
   event_likes: { upsert: record("event_likes.upsert", {}), findUnique: record<unknown>("event_likes.findUnique", null) },
   // A wave back answers a like as a like does (SCRUM-1042): looked up beside it, always.
   event_waves: { findUnique: record<unknown>("event_waves.findUnique", null) },
@@ -17,6 +17,7 @@ const mockDb: Record<string, unknown> & { $transaction: jest.Mock; event_likes: 
   ended_friendships: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
   private_conversations: { findUnique: record<unknown>("private_conversations.findUnique", null) },
   friend_requests: { findFirst: record<unknown>("friend_requests.findFirst", null) },
+  user_reports: { findMany: record<unknown>("user_reports.findMany", []) },
   chat_group_members: { findMany: record("chat_group_members.findMany", []) },
   event_match_preferences: { findMany: record("event_match_preferences.findMany", []) },
   $executeRaw: record("lock", 0),
@@ -39,6 +40,7 @@ const sequence = async (setup: () => void) => {
   mockDb.friendships.findUnique.mockImplementation(async () => (log.push("friendships.findUnique"), null))
   mockDb.private_conversations.findUnique.mockImplementation(async () => (log.push("private_conversations.findUnique"), null))
   mockDb.friend_requests.findFirst.mockImplementation(async () => (log.push("friend_requests.findFirst"), null))
+  mockDb.user_reports.findMany.mockImplementation(async () => (log.push("user_reports.findMany"), []))
   setup()
   await likeAtEvent("e", "ana", "ben")
   return [...log]
@@ -49,7 +51,7 @@ const WAVED_BACK = () => mockDb.event_waves.findUnique.mockImplementation(async 
 const LINKED = () => mockDb.friendships.findUnique.mockImplementation(async () => (log.push("friendships.findUnique"), { id: "f" }))
 
 describe("likeAtEvent does the same work whether or not the other person liked back", () => {
-  it("takes the lock and asks the three linked questions, then looks for the like back", async () => {
+  it("takes the lock and asks the four linked questions, then looks for the like back", async () => {
     const notReturned = await sequence(() => undefined)
     const linkedAndReturned = await sequence(() => {
       BACK()
@@ -61,7 +63,7 @@ describe("likeAtEvent does the same work whether or not the other person liked b
     const before = upToTheLookup(notReturned)
     expect(before[0]).toBe("event_likes.upsert")
     expect(before.slice(1, 2)).toEqual(["lock"])
-    expect(before.slice(2, 5).sort()).toEqual(["friend_requests.findFirst", "friendships.findUnique", "private_conversations.findUnique"])
+    expect(before.slice(2, 6).sort()).toEqual(["friend_requests.findFirst", "friendships.findUnique", "private_conversations.findUnique", "user_reports.findMany"])
     expect(before[before.length - 1]).toBe("event_likes.findUnique")
     // And the whole of it is the same for a like nobody returned and a returned one with a link: nothing more happens.
     expect(notReturned).toEqual(linkedAndReturned)

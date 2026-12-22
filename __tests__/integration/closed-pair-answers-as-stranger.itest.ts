@@ -22,11 +22,11 @@ import * as socketServer from "@/lib/socket-server"
 import * as push from "@/lib/push-notifications"
 import * as roomMatch from "@/lib/room-match"
 import { connectionCounts } from "@/lib/connection-metrics"
-import { conversationPair } from "@/lib/conversations"
+import { conversationPair, reportsBetween } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { peek, resetMemoryStore } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
-import { waveCapFor } from "@/lib/waves"
+import { receivedWaves, waveCapFor } from "@/lib/waves"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -210,6 +210,91 @@ describe("likes: a closed pair's handle answers as a stranger's", () => {
     expect(matched).not.toHaveBeenCalled()
     expect(await pairRows(v, x)).toEqual([{ closed_at: expect.any(Date) }])
     expect(matches).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * A report between two people is a link (`pairIsLinked`, SCRUM-1501): a gesture returned across one is answered as a
+ * gesture nobody returned, whichever of the two filed it.
+ */
+describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => {
+  const GESTURES = { wave, like }
+  /** What reaches a person: their bell rows, written before any push. Settled first, as pushes are not awaited. */
+  const bell = async (p: Person) => {
+    await new Promise((r) => setTimeout(r, 300))
+    return (await db.notifications.findMany({ where: { user_id: p.id }, select: { kind: true } })).map((n) => n.kind)
+  }
+  const matchSignals = () => [jest.spyOn(socketServer, "emitRoomMatch"), jest.spyOn(push, "notifyMatch")]
+
+  it.each([
+    ["wave", "first"],
+    ["wave", "second"],
+    ["like", "first"],
+    ["like", "second"],
+  ] as const)("a %s back, the report filed by the %s to act", async (kind, reporter) => {
+    const gesture = GESTURES[kind]
+    const [first, second, s] = [await person("cpq-1"), await person("cpq-2"), await person("cpq-s")]
+    const metBefore = (await connectionCounts(roomB)).connections
+    await gesture(first, second)
+    const [by, about] = reporter === "first" ? [first, second] : [second, first]
+    // Whatever became of it: a resolved report counts as a pending one does.
+    const status = reporter === "first" ? "pending" : "resolved"
+    await db.user_reports.create({ data: { reporter_id: by.id, reported_id: about.id, reason: "harassment", status } })
+    const signals = matchSignals()
+    const pings = jest.spyOn(socketServer, "emitRoomWave")
+
+    // Status, headers and body: the answer of a gesture nobody returned.
+    const back = await gesture(second, first)
+    expect(back).toEqual(await gesture(second, s))
+    expect(back.body.data.mutual).toBe(false)
+    expect(await pairRows(first, second)).toEqual([])
+    // No `room:match`, no match push, no bell row but the one an unreturned gesture leaves.
+    for (const signal of signals) expect(signal).not.toHaveBeenCalled()
+    expect(await bell(first)).toEqual(reporter === "first" ? [] : await bell(s))
+    // Whoever filed the report is not pinged about the person in it.
+    if (reporter === "first") expect(pings.mock.calls.map(([to]) => to)).not.toContain(first.id)
+    // No match opened, so the host's counts do not say they met.
+    expect((await connectionCounts(roomB)).connections).toBe(metBefore)
+  })
+
+  it("a wave already on the list stays there when its sender reports the person it was for", async () => {
+    // A wave that vanished while its sender stayed on the roster would be a sign only a report makes.
+    const [sender, reported] = [await person("cpw-1"), await person("cpw-2")]
+    await wave(sender, reported)
+    const before = await receivedWaves(reported.id, roomB)
+    expect(before).toMatchObject({ total: 1, waves: [{ userId: roomHandle(roomB, sender.id), wavedBack: false }] })
+    await db.user_reports.create({ data: { reporter_id: sender.id, reported_id: reported.id, reason: "harassment" } })
+    expect(await receivedWaves(reported.id, roomB)).toEqual(before)
+  })
+
+  it("reportsBetween keys a pair both ways, for lists, whichever side reported", async () => {
+    const [a1, a2, b1, b2] = [await person("cpk-a1"), await person("cpk-a2"), await person("cpk-b1"), await person("cpk-b2")]
+    await db.user_reports.createMany({
+      data: [[a1, b1], [b2, a2], [a1, a2]].map(([by, about]) => ({ reporter_id: by.id, reported_id: about.id, reason: "spam" })),
+    })
+    // Not the report inside side A: the question is about the pairs across.
+    expect([...(await reportsBetween([a1.id, a2.id], [b1.id, b2.id]))].sort()).toEqual(
+      [`${a1.id}|${b1.id}`, `${b1.id}|${a1.id}`, `${a2.id}|${b2.id}`, `${b2.id}|${a2.id}`].sort()
+    )
+    expect(await reportsBetween([a1.id], [b2.id])).toEqual(new Set())
+  })
+
+  it.each(["wave", "like"] as const)("control: with no report between them a %s back opens the match, and a later report leaves it counted", async (kind) => {
+    const gesture = GESTURES[kind]
+    const [a, b, c] = [await person("cpo-a"), await person("cpo-b"), await person("cpo-c")]
+    // Both have reported and been reported by somebody else: that keeps neither from the other.
+    await db.user_reports.createMany({
+      data: [[a, c], [b, c], [c, a], [c, b]].map(([by, about]) => ({ reporter_id: by.id, reported_id: about.id, reason: "spam" })),
+    })
+    const before = (await connectionCounts(roomB)).connections
+    const signals = matchSignals()
+    await gesture(a, b)
+    expect((await gesture(b, a)).body.data.mutual).toBe(true)
+    for (const signal of signals) expect(signal).toHaveBeenCalledTimes(1)
+    expect(await bell(a)).toContain("match")
+    expect(await pairRows(a, b)).toEqual([{ closed_at: null }])
+    await db.user_reports.create({ data: { reporter_id: a.id, reported_id: b.id, reason: "harassment" } })
+    expect((await connectionCounts(roomB)).connections).toBe(before + 1)
   })
 })
 

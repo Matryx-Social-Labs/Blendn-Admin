@@ -836,7 +836,7 @@ export async function openIfMutual(eventId: string, actorId: string, otherId: st
   /*
    * Not a match when the pair already have anything between them
    * (`pairIsLinked`: a friendship, any conversation open or closed, any friend
-   * request). Opening one would hand back the existing DM — its id on the
+   * request, a report). Opening one would hand back the existing DM — its id on the
    * like's response and on `room:match` says which card is the friend, or which
    * real-name thread this is — and a second pseudonymous DM would link this
    * event's pseudonyms to the first's. They already have somewhere to talk. The

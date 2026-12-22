@@ -116,7 +116,8 @@ export async function connectionCounts(eventId: string): Promise<ConnectionCount
     ),
     -- Each way a pair met, and when: mutual from the later of the two gestures. Not a pair whose
     -- conversation had already closed by then: an unmatch is permanent, and its gestures are only
-    -- stored so the routes answer it as a stranger (SCRUM-1476).
+    -- stored so the routes answer it as a stranger (SCRUM-1476). Nor a pair with a report between
+    -- them by then: no match opened (pairIsLinked, SCRUM-1501).
     ways AS (
       SELECT g.a AS lo, g.b AS hi, 'wave' AS way, GREATEST(g.at, r.at) AS at
         FROM gestures g JOIN gestures r ON r.a = g.b AND r.b = g.a WHERE g.a < g.b
@@ -124,6 +125,13 @@ export async function connectionCounts(eventId: string): Promise<ConnectionCount
            SELECT 1 FROM private_conversations c
             WHERE ((c.user1_id = g.a AND c.user2_id = g.b) OR (c.user1_id = g.b AND c.user2_id = g.a))
               AND c.closed_at < GREATEST(g.at, r.at))
+         -- One per direction, not an OR: each can then be a hash anti-join over a big room.
+         AND NOT EXISTS (
+           SELECT 1 FROM user_reports u
+            WHERE u.reporter_id = g.a AND u.reported_id = g.b AND u.created_at < GREATEST(g.at, r.at))
+         AND NOT EXISTS (
+           SELECT 1 FROM user_reports u
+            WHERE u.reporter_id = g.b AND u.reported_id = g.a AND u.created_at < GREATEST(g.at, r.at))
       UNION ALL
       SELECT LEAST(from_user_id, to_user_id), GREATEST(from_user_id, to_user_id), 'lobby', COALESCE(decided_at, created_at)
         FROM board_requests WHERE event_id = ${eventId}::uuid AND status = 'accepted'

@@ -49,6 +49,7 @@ import * as boardAccess from "@/lib/board-access"
 import { boardWriteDenial, isLiveToTheAsker, outstandingAsk } from "@/lib/board-access"
 import { BOARD } from "@/lib/constants"
 import * as conversations from "@/lib/conversations"
+import * as push from "@/lib/push-notifications"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -965,7 +966,7 @@ describe("the requests page cannot be filled by history (review #6)", () => {
  * the author sees nothing at all, and nothing is pushed.
  */
 describe("an ask between people who already have a link is silent (H1/H4)", () => {
-  type Link = "friends" | "conversation" | "closed conversation" | "withdrawn request" | "dismissed request"
+  type Link = "friends" | "conversation" | "closed conversation" | "withdrawn request" | "dismissed request" | "the author's report" | "the asker's report"
 
   async function linkThem(kind: Link, a: Person, b: Person) {
     const [user1_id, user2_id] = conversations.conversationPair(a.id, b.id)
@@ -974,30 +975,43 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
     if (kind === "closed conversation") await db.private_conversations.create({ data: { user1_id, user2_id, closed_at: new Date(), closed_reason: "unmatch" } })
     if (kind === "withdrawn request") await db.friend_requests.create({ data: { sender_id: a.id, recipient_id: b.id, withdrawn_at: new Date() } })
     if (kind === "dismissed request") await db.friend_requests.create({ data: { sender_id: a.id, recipient_id: b.id, dismissed_at: new Date() } })
+    // `a` is the author, `b` the asker: a report either way is a link (SCRUM-1501).
+    if (kind === "the author's report") await db.user_reports.create({ data: { reporter_id: a.id, reported_id: b.id, reason: "harassment" } })
+    if (kind === "the asker's report") await db.user_reports.create({ data: { reporter_id: b.id, reported_id: a.id, reason: "harassment" } })
   }
 
   // Friends are not in this list: a friend's post is not on the board at all and an ask to it is the
-  // taken-down 404 (`friends-in-crews-board.itest.ts`), decided earlier than the silent decline.
-  it.each(["conversation", "closed conversation", "withdrawn request", "dismissed request"] as Link[])(
+  // taken-down 404 (`friends-in-crews-board.itest.ts`), decided earlier than the silent decline. So is the post of
+  // somebody the asker reported.
+  it.each(["conversation", "closed conversation", "withdrawn request", "dismissed request", "the author's report"] as Link[])(
     "records an ask between people with %s as silently declined: pending to the asker, nothing to the author",
     async (kind) => {
       const author = await person(`lk-author-${kind.replace(/ /g, "")}`)
       const asker = await person(`lk-asker-${kind.replace(/ /g, "")}`)
       await linkThem(kind, author, asker)
       const postId = await offer(author, 2)
+      const pushed = jest.spyOn(push, "notifyBoardRequest")
 
       const res = await ask(asker, postId)
       expect(res.status).toBe(201)
-      const body = (await res.json()) as { data: { id: string; status: string } }
-      // The asker is told exactly what a stranger's ask is told.
+      const body = (await res.json()) as { data: { id: string; status: string; createdAt: string } }
+      expect(pushed).not.toHaveBeenCalled()
+      // The asker is told exactly what a stranger's ask is told: a stranger's body, but for its own id and time.
       expect(body.data.status).toBe("pending")
+      const strangers = await ask(await person(`lk-other-${kind.replace(/ /g, "")}`), postId)
+      expect(strangers.status).toBe(201)
+      expect(pushed).toHaveBeenCalledTimes(1)
+      pushed.mockRestore()
+      const { data } = (await strangers.json()) as typeof body
+      expect(body).toEqual({ success: true, data: { ...data, id: expect.any(String), createdAt: expect.any(String) } })
       const row = await db.board_requests.findUniqueOrThrow({ where: { id: body.data.id } })
       expect([row.status, row.silenced_at !== null, row.decided_at !== null]).toEqual(["declined", true, true])
 
       // The author: nothing listed, nothing pushed, nothing to answer.
       expect((await list(author)).incoming.map((r) => r.id)).not.toContain(body.data.id)
       await new Promise((r) => setTimeout(r, 300))
-      expect(await db.notifications.count({ where: { user_id: author.id, kind: "board_request" } })).toBe(0)
+      // One bell row: the stranger's.
+      expect(await db.notifications.count({ where: { user_id: author.id, kind: "board_request" } })).toBe(1)
       for (const action of ["accept", "decline"] as const) {
         const answered = await answer(author, body.data.id, action)
         expect(answered.status).toBe(404)
@@ -1021,15 +1035,18 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
     expect((await db.board_requests.findUniqueOrThrow({ where: { id: requestId } })).silenced_at).toBeNull()
     expect((await list(author)).incoming.map((r) => r.id)).toContain(requestId)
 
+    const told = jest.spyOn(push, "notifyBoardRequestAccepted")
     const accepted = await answer(author, requestId, "accept")
     expect(accepted.status).toBe(200)
+    expect(told).toHaveBeenCalledTimes(1)
+    told.mockRestore()
     const { data } = (await accepted.json()) as { data: { conversationId: string } }
     expect(data.conversationId).toEqual(expect.any(String))
     const conversation = await db.private_conversations.findUniqueOrThrow({ where: { id: data.conversationId } })
     expect(conversation.origin_board_request_id).toBe(requestId)
   })
 
-  it.each(["friends", "closed conversation"] as Link[])(
+  it.each(["friends", "closed conversation", "the author's report", "the asker's report"] as Link[])(
     "answers an accept as for an ask never shown when the pair became linked (%s) between ask and accept",
     async (kind) => {
       const author = await person(`lk-b-author-${kind.replace(/ /g, "")}`)
@@ -1039,8 +1056,15 @@ describe("an ask between people who already have a link is silent (H1/H4)", () =
       expect((await list(author)).incoming.map((r) => r.id)).toContain(requestId)
 
       await linkThem(kind, author, asker)
+      const told = jest.spyOn(push, "notifyBoardRequestAccepted")
       const unknown = await answer(author, "00000000-0000-4000-8000-000000000000", "accept")
       const accepted = await answer(author, requestId, "accept")
+      // Nothing opened and nobody told: no conversation from this ask, no push, no bell row for the asker.
+      expect(told).not.toHaveBeenCalled()
+      told.mockRestore()
+      expect(await db.private_conversations.count({ where: { origin_board_request_id: requestId } })).toBe(0)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(await db.notifications.count({ where: { user_id: asker.id } })).toBe(0)
       // Not a 409 "can no longer be accepted": the same 404 an ask that was never theirs gets.
       expect([accepted.status, await accepted.json()]).toEqual([unknown.status, await unknown.json()])
       const row = await db.board_requests.findUniqueOrThrow({ where: { id: requestId } })
