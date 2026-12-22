@@ -161,7 +161,10 @@ describe("loading the inbox", () => {
       db.private_messages.findMany({ where: { conversation_id: conversationId, delivered_at: null }, select: { id: true } })
     const told: string[][] = []
     const sockets = globalThis as { __blendnSocketIo?: unknown }
-    sockets.__blendnSocketIo = { to: () => ({ emit: (_: string, said: { messageIds: string[] }) => told.push(said.messageIds) }) }
+    sockets.__blendnSocketIo = {
+      to: (room: string) => ({ emit: (event: string, said: { messageIds: string[] }) => told.push([room, event, ...said.messageIds]) }),
+    }
+    const delivery = (id: string) => [`conversation:${conversationId}`, "private:delivered", id]
     try {
       let finished = false
       let marking!: Promise<void>
@@ -179,11 +182,11 @@ describe("loading the inbox", () => {
       )
       await marking
       expect(await undelivered()).toEqual([{ id: held }])
-      expect(told).toEqual([[free]])
+      expect(told).toEqual([delivery(free)])
 
       await markInboxDelivered(b.id)
       expect(await undelivered()).toEqual([])
-      expect(told).toEqual([[free], [held]])
+      expect(told).toEqual([delivery(free), delivery(held)])
     } finally {
       sockets.__blendnSocketIo = null
     }
