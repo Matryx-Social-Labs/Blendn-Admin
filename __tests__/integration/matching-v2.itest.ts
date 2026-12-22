@@ -420,10 +420,10 @@ describe("the Tier B cooldown cannot be sidestepped (H1, the rate-limit scan)", 
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM profiles WHERE id = ${me.id} FOR UPDATE`
         asked = put(me, { home_state: "goa" })
-        // Until Postgres says the write is waiting for this row.
+        // Until Postgres says the write is waiting for this row. Asked outside `tx`: inside one, the first answer is repeated.
         for (let i = 0; ; i++) {
           await new Promise((resolve) => setTimeout(resolve, 20))
-          const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
+          const [{ n }] = await db.$queryRaw<{ n: number }[]>`
             SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
           if (n > 0) return Date.now()
           if (i === 250) throw new Error("the write never waited for the row")
