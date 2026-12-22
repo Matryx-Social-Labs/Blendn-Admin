@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto"
+
 import { NextRequest } from "next/server"
 
 process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
@@ -9,10 +11,12 @@ jest.mock("@/lib/push-notifications", () => {
   return { ...actual, sendPushNotification: jest.fn(actual.sendPushNotification) }
 })
 
+import { conversationPair, mayConverse } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 
 import { cleanup, closeDb, db, makeUser } from "./helpers"
+import { raceTheLock, untilQueuedOnARow } from "./pair-lock"
 
 /**
  * SCRUM-621: a decline tells the sender nothing. The owner's ruling of 2026-10-09
@@ -90,5 +94,114 @@ describe("POST /message-requests/:id/respond", () => {
     const rows = await bellFor(sender)
     expect(rows).toHaveLength(1)
     expect(rows[0].title).toMatch(/accepted/i)
+  })
+})
+
+describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
+  type Pair = Awaited<ReturnType<typeof pending>>
+  const report = (by: string, about: string) => db.user_reports.create({ data: { reporter_id: by, reported_id: about, reason: "harassment" } })
+  const read = async (res: Response) => ({ status: res.status, body: await res.json() })
+  const accept = (w: Pair) => answer(w.requestId, w.token, "accept")
+  /** The accept, held at the pair's lock while `meanwhile` happens. */
+  const acceptDuring = (w: Pair, meanwhile?: () => Promise<unknown>) => raceTheLock({ id: w.sender }, { id: w.recipient }, () => accept(w), meanwhile)
+  const statusOf = async (w: Pair) => (await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).status
+  const conversations = (w: Pair) =>
+    db.private_conversations.findMany({ where: { OR: [{ user1_id: w.sender, user2_id: w.recipient }, { user1_id: w.recipient, user2_id: w.sender }] } })
+
+  beforeEach(() => {
+    ;(sendPushNotification as jest.Mock).mockClear()
+  })
+
+  async function expectNothingOpened(w: Pair) {
+    await settle()
+    expect(await conversations(w)).toEqual([])
+    expect(await mayConverse(w.sender, w.recipient)).toBe(false)
+    expect(sendPushNotification).not.toHaveBeenCalled()
+    expect(await bellFor(w.sender)).toEqual([])
+  }
+
+  it.each([
+    ["the recipient reported the sender", (w: Pair) => report(w.recipient, w.sender)],
+    ["the sender reported the recipient", (w: Pair) => report(w.sender, w.recipient)],
+  ])("%s: it answers as a request nobody has, then and on every later try", async (_, file) => {
+    const w = await pending()
+    await file(w)
+    const nobodys = await read(await answer(randomUUID(), w.token, "accept"))
+    expect(nobodys.status).toBe(404)
+    for (const action of ["accept", "accept", "decline", "block"] as const) {
+      expect(await read(await answer(w.requestId, w.token, action))).toEqual(nobodys)
+    }
+    await expectNothingOpened(w)
+  })
+
+  it("a report filed while the accept waits counts", async () => {
+    const w = await pending()
+    expect((await acceptDuring(w, () => report(w.recipient, w.sender))).status).toBe(404)
+    await expectNothingOpened(w)
+  })
+
+  it("a request blocked while the accept waits stays blocked", async () => {
+    const w = await pending()
+    const res = await acceptDuring(w, async () => {
+      await db.blocked_users.create({ data: { blocker_id: w.sender, blocked_id: w.recipient } })
+      await db.message_requests.update({ where: { id: w.requestId }, data: { status: "blocked" } })
+    })
+    expect(res.status).toBe(400)
+    expect(await statusOf(w)).toBe("blocked")
+    await expectNothingOpened(w)
+  })
+
+  it("a request declined while the accept waits answers as a request nobody has", async () => {
+    const w = await pending()
+    const res = await acceptDuring(w, () => db.message_requests.update({ where: { id: w.requestId }, data: { status: "declined" } }))
+    expect(res.status).toBe(404)
+    expect(await statusOf(w)).toBe("declined")
+    await expectNothingOpened(w)
+  })
+
+  it("a request blocked while its conversation opens stays blocked, and the conversation is rolled back", async () => {
+    const w = await pending()
+    let accepting!: Promise<Response>
+    await db.$transaction(
+      async (tx) => {
+        // The sender's row, as an account deletion holds it: the new conversation waits for it.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
+        accepting = accept(w)
+        await untilQueuedOnARow()
+        await db.message_requests.update({ where: { id: w.requestId }, data: { status: "blocked" } })
+      },
+      { timeout: 20_000 }
+    )
+    expect((await accepting).status).toBe(500)
+    expect(await statusOf(w)).toBe("blocked")
+    await expectNothingOpened(w)
+  })
+
+  it("with a block between the two and the request still pending, it is refused and stays pending", async () => {
+    const w = await pending()
+    await db.blocked_users.create({ data: { blocker_id: w.sender, blocked_id: w.recipient } })
+    expect((await accept(w)).status).toBe(403)
+    expect(await statusOf(w)).toBe("pending")
+    await expectNothingOpened(w)
+  })
+
+  it("a report about somebody else changes nothing: one conversation, and the sender is told", async () => {
+    const [w, other] = [await pending(), await pending()]
+    await report(w.recipient, other.sender)
+    const res = await read(await acceptDuring(w))
+    const rows = await conversations(w)
+    expect(rows).toHaveLength(1)
+    expect(res).toMatchObject({ status: 200, body: { data: { status: "accepted", conversationId: rows[0].id } } })
+    expect(await statusOf(w)).toBe("accepted")
+    expect(sendPushNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("two who left each other before: 409, and the closed conversation stays closed", async () => {
+    const w = await pending()
+    const [user1_id, user2_id] = conversationPair(w.sender, w.recipient)
+    await db.private_conversations.create({ data: { user1_id, user2_id, closed_at: new Date(), closed_reason: "unmatch" } })
+    expect((await accept(w)).status).toBe(409)
+    expect(await statusOf(w)).toBe("accepted")
+    expect((await conversations(w)).map((c) => c.closed_at !== null)).toEqual([true])
   })
 })

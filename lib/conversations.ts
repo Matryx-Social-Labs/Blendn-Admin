@@ -245,8 +245,12 @@ export async function closedPairKeys(userId: string): Promise<Set<string>> {
  * existing DM send path only looked one way, so someone you had blocked could
  * still be messaged by you, which is not what "block" means to either party.
  */
-export async function blockedEitherWay(a: string, b: string): Promise<boolean> {
-  const row = await db.blocked_users.findFirst({
+export async function blockedEitherWay(
+  a: string,
+  b: string,
+  client: Pick<Prisma.TransactionClient, "blocked_users"> = db
+): Promise<boolean> {
+  const row = await client.blocked_users.findFirst({
     where: {
       OR: [
         { blocker_id: a, blocked_id: b },
