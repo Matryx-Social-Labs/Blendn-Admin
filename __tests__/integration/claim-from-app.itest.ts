@@ -256,6 +256,22 @@ describe("filing a venue claim with no account", () => {
   })
 })
 
+/** The link an application's address gets, and the click on it. */
+async function linkFor(requestId: string) {
+  const token = randomUUID()
+  await db.onboarding_email_tokens.create({
+    data: { token_hash: createHash("sha256").update(token).digest("hex"), request_id: requestId, expires_at: new Date(Date.now() + 3_600_000) },
+  })
+  return () =>
+    verifyRoute(
+      new NextRequest("http://localhost/api/onboarding/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": mockIp },
+        body: JSON.stringify({ token }),
+      })
+    )
+}
+
 describe("deciding a no-account venue claim", () => {
   // A real admin row: requireAdmin reads the caller's role from the database (step 18).
   let adminId = ""
@@ -296,6 +312,19 @@ describe("deciding a no-account venue claim", () => {
     expect(await rowNow()).toMatchObject({ waitingOn: "email" })
     await expect(decideVenueClaim(claimId, "approve")).rejects.toThrow(/not confirmed yet/)
     expect(await ownerOf(venueId)).toBeNull()
+  })
+
+  it("goes on once the link is clicked, also when the application was approved first (SCRUM-1375)", async () => {
+    const { venueId, app, claimId } = await filed()
+    const click = await linkFor(app.id)
+    const orgId = await org()
+    await approve(app.id, orgId)
+    asAdmin()
+    await expect(decideVenueClaim(claimId, "approve")).rejects.toThrow(/not confirmed yet/)
+
+    expect((await click()).status).toBe(200)
+    await decideVenueClaim(claimId, "approve")
+    expect(await ownerOf(venueId)).toBe(orgId)
   })
 
   it("refuses to approve a confirmed claim whose application is not approved", async () => {
@@ -469,10 +498,7 @@ describe("deciding a no-account event claim (SCRUM-1375)", () => {
     })
     const app = await application("organizer")
     const orgId = await org()
-    const token = randomUUID()
-    await db.onboarding_email_tokens.create({
-      data: { token_hash: createHash("sha256").update(token).digest("hex"), request_id: app.id, expires_at: new Date(Date.now() + 3_600_000) },
-    })
+    const click = await linkFor(app.id)
     const claim = await db.event_claims.create({
       data: { event_id: eventId, onboarding_id: app.id, contact_email: app.contact_email, status: "pending" },
     })
@@ -486,14 +512,7 @@ describe("deciding a no-account event claim (SCRUM-1375)", () => {
     expect(await hostOf()).toBeNull()
     expect(await db.event_claims.findUniqueOrThrow({ where: { id: claim.id } })).toMatchObject({ status: "pending", org_id: null })
 
-    const clicked = await verifyRoute(
-      new NextRequest("http://localhost/api/onboarding/verify", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": mockIp },
-        body: JSON.stringify({ token }),
-      })
-    )
-    expect(clicked.status).toBe(200)
+    expect((await click()).status).toBe(200)
 
     await decideEventClaim(claim.id, "approve")
     expect(await hostOf()).toBe(orgId)
