@@ -22,11 +22,11 @@ import * as socketServer from "@/lib/socket-server"
 import * as push from "@/lib/push-notifications"
 import * as roomMatch from "@/lib/room-match"
 import { connectionCounts } from "@/lib/connection-metrics"
-import { conversationPair } from "@/lib/conversations"
+import { conversationPair, reportsBetween } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { peek, resetMemoryStore } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
-import { waveCapFor } from "@/lib/waves"
+import { receivedWaves, waveCapFor } from "@/lib/waves"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -255,6 +255,28 @@ describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => 
     if (reporter === "first") expect(pings.mock.calls.map(([to]) => to)).not.toContain(first.id)
     // No match opened, so the host's counts do not say they met.
     expect((await connectionCounts(roomB)).connections).toBe(metBefore)
+  })
+
+  it("a wave already on the list stays there when its sender reports the person it was for", async () => {
+    // A wave that vanished while its sender stayed on the roster would be a sign only a report makes.
+    const [sender, reported] = [await person("cpw-1"), await person("cpw-2")]
+    await wave(sender, reported)
+    const before = await receivedWaves(reported.id, roomB)
+    expect(before).toMatchObject({ total: 1, waves: [{ userId: roomHandle(roomB, sender.id), wavedBack: false }] })
+    await db.user_reports.create({ data: { reporter_id: sender.id, reported_id: reported.id, reason: "harassment" } })
+    expect(await receivedWaves(reported.id, roomB)).toEqual(before)
+  })
+
+  it("reportsBetween keys a pair both ways, for lists, whichever side reported", async () => {
+    const [a1, a2, b1, b2] = [await person("cpk-a1"), await person("cpk-a2"), await person("cpk-b1"), await person("cpk-b2")]
+    await db.user_reports.createMany({
+      data: [[a1, b1], [b2, a2], [a1, a2]].map(([by, about]) => ({ reporter_id: by.id, reported_id: about.id, reason: "spam" })),
+    })
+    // Not the report inside side A: the question is about the pairs across.
+    expect([...(await reportsBetween([a1.id, a2.id], [b1.id, b2.id]))].sort()).toEqual(
+      [`${a1.id}|${b1.id}`, `${b1.id}|${a1.id}`, `${a2.id}|${b2.id}`, `${b2.id}|${a2.id}`].sort()
+    )
+    expect(await reportsBetween([a1.id], [b2.id])).toEqual(new Set())
   })
 
   it.each(["wave", "like"] as const)("control: with no report between them a %s back opens the match, and a later report leaves it counted", async (kind) => {

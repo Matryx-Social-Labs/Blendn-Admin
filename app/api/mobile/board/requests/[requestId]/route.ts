@@ -272,7 +272,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
          */
         await tx.$executeRaw`SELECT 1 FROM board_posts WHERE id = ${boardRequest.post_id}::uuid FOR UPDATE`
         /*
-         * Linked since the ask (a friendship, a conversation, a friend request):
+         * Linked since the ask (a friendship, a conversation, a friend request, a report):
          * answered as for an ask the author was never shown — a 404 — and the
          * ask is silenced below. Under the pair's lock, so a request or an accept
          * landing now either comes first (and this sees it) or waits. Because
