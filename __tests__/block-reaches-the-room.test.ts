@@ -144,7 +144,7 @@ describe("blocking closes the conversation and cancels both request directions",
     // A request can sit pending for days; either party may have blocked the
     // other in between.
     const respond = read("app/api/mobile/message-requests/[requestId]/respond/route.ts")
-    expect(respond).toMatch(/blockedEitherWay\(messageRequest\.sender_id, authUser\.userId\)/)
+    expect(respond).toMatch(/blockedEitherWay\(messageRequest\.sender_id, authUser\.userId, tx\)/)
   })
 })
 

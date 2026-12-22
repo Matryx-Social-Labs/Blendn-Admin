@@ -1,0 +1,49 @@
+import { lockPair } from "@/lib/friends"
+
+import { db } from "./helpers"
+
+/** Resolves once a query is queued behind an advisory lock that somebody else holds. */
+async function untilQueuedOnTheLock() {
+  for (let i = 0; i < 100; i++) {
+    const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+    if (Number(n) > 0) return
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error("nothing ever queued on the pair's lock: the operation does not take it")
+}
+
+/**
+ * Hold the pair's lock — the one an unmatch, a block, a request and an accept
+ * all take — start `operation`, wait until it is really queued behind it (read
+ * from `pg_locks`, not a guess at a delay, so the work after the lock is what
+ * runs), do `whileHeld` (what the other person did in that moment), release.
+ */
+export async function raceTheLock<T>(
+  a: { id: string },
+  b: { id: string },
+  operation: () => Promise<T>,
+  whileHeld: () => Promise<unknown> = async () => {}
+): Promise<T> {
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  let locked!: () => void
+  const lockTaken = new Promise<void>((r) => (locked = r))
+  const holder = db.$transaction(
+    async (tx) => {
+      await lockPair(tx, a.id, b.id)
+      locked()
+      await held
+    },
+    { timeout: 20_000 }
+  )
+  await lockTaken
+  const pending = operation()
+  try {
+    await untilQueuedOnTheLock()
+    await whileHeld()
+  } finally {
+    release()
+    await holder
+  }
+  return pending
+}
