@@ -235,8 +235,8 @@ run again with the variables. Nothing is printed: `RV` holds the Railway JSON
 for that one command and is unset after it.
 
 Every seeded person shares `SEED_PASSWORD`: the deploy step re-asserts it on
-the role accounts **and** on `SEED_PERSONAS` (the attendees, named admins, the
-no-org control), so a rotation on Railway reaches all of them on the next deploy.
+the role accounts **and** on `SEED_PERSONAS` (the attendees, the shell's
+personas, the no-org control), so a rotation on Railway reaches all of them on the next deploy.
 
 ---
 

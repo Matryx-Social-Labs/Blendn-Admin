@@ -133,8 +133,8 @@ export const RETIRED_TEST_ACCOUNTS: readonly string[] = [
 ]
 
 /**
- * `seed-qa`'s other people, who share the role accounts' password: the named
- * admins, the no-org organiser (the negative control) and the attendees.
+ * `seed-qa`'s other people, who share the role accounts' password: the no-org
+ * organiser (the negative control), the shell's personas and the attendees.
  *
  * #402 re-asserted only the four role accounts on deploy, so once
  * SEED_PASSWORD moved to Railway these kept whatever the last `seed:qa` run
@@ -144,9 +144,6 @@ export const RETIRED_TEST_ACCOUNTS: readonly string[] = [
  * purpose: the App Store reviewer's password is its own.
  */
 export const SEED_PERSONAS: readonly string[] = [
-  "sagar.kishore@blendn.app",
-  "hemanth.ramesh@blendn.app",
-  "likhith.gowda@blendn.app",
   "daniel.weber@blendn.app",
   "ananya.b@blendn.app",
   "rohan.d@blendn.app",
@@ -165,6 +162,20 @@ export const SEED_PERSONAS: readonly string[] = [
 ]
 
 /**
+ * Staff members' own accounts, which `seed-qa` made until SCRUM-1415. No seed
+ * writes them now: the deploy step takes the shared password off them, and they
+ * set their own through "Forgot password". Still in the QA set below, so a night
+ * the seeds once put them on does not read as a real guest's.
+ *
+ * Disposable, like `RETIRED_TEST_ACCOUNTS`.
+ */
+export const STAFF_ACCOUNTS: readonly string[] = [
+  "sagar.kishore@blendn.app",
+  "hemanth.ramesh@blendn.app",
+  "likhith.gowda@blendn.app",
+]
+
+/**
  * The standing QA attendees: `seed-audit-fixtures.ts` writes `qa.auditfx.N@blendn.app` once, with the seed
  * password of that day, and the device lanes sign in as them. Re-asserted here like the personas, by prefix so a
  * fixture added later is covered too, or the first rotation locks it out (SCRUM-1547: .11 and .12 answered 401 on
@@ -175,7 +186,7 @@ export const STANDING_QA_ATTENDEES = { startsWith: "qa.auditfx.", endsWith: "@bl
 /** The QA set: the accounts above and the seeds' crowd (`*crowd.blendn.invalid`, every city's). The only rows a seed resets. */
 export const qaAccountWhere = {
   OR: [
-    { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...RETIRED_TEST_ACCOUNTS] } },
+    { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...STAFF_ACCOUNTS, ...RETIRED_TEST_ACCOUNTS] } },
     { email: { endsWith: CROWD_DOMAIN } },
     { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
   ],
@@ -193,14 +204,16 @@ export interface TestAccountsWorld {
   retired: readonly string[]
   personas: readonly string[]
   standingAttendees: { startsWith: string; endsWith: string }
+  staff: readonly string[]
 }
 
-const WORLD: TestAccountsWorld = {
+export const WORLD: TestAccountsWorld = {
   accounts: TEST_ACCOUNTS,
   orgNames: TEST_ORG_NAMES,
   retired: RETIRED_TEST_ACCOUNTS,
   personas: SEED_PERSONAS,
   standingAttendees: STANDING_QA_ATTENDEES,
+  staff: STAFF_ACCOUNTS,
 }
 
 /** Same cost as `create-dashboard-user.ts` and `seed-qa.ts`. */
@@ -289,6 +302,7 @@ export async function ensureTestAccounts(
 
   await retire(db, world.retired, users.organiser, orgs.events.id)
   await reassertPersonaPasswords(db, world, password)
+  await clearSharedStaffPasswords(db, world, password)
 
   return { users, orgs }
 }
@@ -321,6 +335,38 @@ async function reassertPersonaPasswords(db: PrismaClient, world: TestAccountsWor
     data: { password: await bcrypt.hash(password, HASH_COST) },
   })
   console.log(`  password re-asserted on ${stale.length} seed persona(s) and standing QA attendee(s)`)
+}
+
+/**
+ * The shared password, taken off a staff account that still has it, and the
+ * sessions it opened ended (a live socket goes with the server this deploy
+ * replaces). Matched on the stored hash alone, so one they set themselves stays,
+ * and a second run finds nothing. It must have run on one deploy before
+ * SEED_PASSWORD next changes, or it matches nothing.
+ */
+async function clearSharedStaffPasswords(db: PrismaClient, world: TestAccountsWorld, password: string) {
+  const staff = await db.user.findMany({
+    where: { email: { in: [...world.staff] }, password: { not: null } },
+    select: { id: true, password: true },
+  })
+  let cleared = 0
+  for (const { id, password: hash } of staff) {
+    if (!hash || !(await bcrypt.compare(password, hash))) continue
+    // Loaded only when there is one to clear: it brings the socket server's modules with it.
+    const { endPhoneSessions } = await import("../lib/session-end")
+    const claimed = await db.$transaction(async (tx) => {
+      // By the hash again, and first: a password they set since the read above stays, and so do its sessions.
+      const { count } = await tx.user.updateMany({ where: { id, password: hash }, data: { password: null } })
+      if (count === 0) return false
+      const { at } = await endPhoneSessions(tx, id, "password_reset")
+      // What ends the dashboard sessions.
+      await tx.user.update({ where: { id }, data: { password_changed_at: at } })
+      return true
+    })
+    if (claimed) cleared++
+  }
+  if (staff.length === 0) return
+  console.log(`  shared password cleared on ${cleared} staff account(s); ${staff.length - cleared} keep a password that does not match it`)
 }
 
 async function renameFormer(db: PrismaClient, account: TestAccount) {

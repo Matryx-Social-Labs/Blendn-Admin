@@ -85,7 +85,7 @@ describe("who may be comped Blendn+", () => {
     expect(plusCompRefusal(email)).toBeNull()
   })
 
-  it.each(["admin@blendn.app", "sagar.kishore@blendn.app", "qa.someone@gmail.com", "x.qa.rc.a@blendn.app", ""])("refuses %s", (email) => {
+  it.each(["admin@blendn.app", "venue.owner@blendn.app", "qa.someone@gmail.com", "x.qa.rc.a@blendn.app", ""])("refuses %s", (email) => {
     expect(plusCompRefusal(email)).toMatch(/only throwaway qa\.\*@blendn\.app/)
   })
 })

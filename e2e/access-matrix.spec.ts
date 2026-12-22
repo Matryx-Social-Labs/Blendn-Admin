@@ -74,7 +74,7 @@ const DASHBOARD_ROLES = ["admin", ...HOSTS] as const
  * silently.
  */
 const ROW_MARKER: Record<string, { markers: string[]; path?: string }> = {
-  "/dashboard/users": { markers: ["hemanth.ramesh@blendn.app"] },
+  "/dashboard/users": { markers: ["ananya.b@blendn.app"] },
   "/dashboard/organisers": { markers: ["daniel.weber@blendn.app", "organizer@blendn.app"] },
   // Two owners since step 14's seed, so venue.owner@ is checked against one
   // that is not itself.

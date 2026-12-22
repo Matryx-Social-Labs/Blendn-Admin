@@ -320,7 +320,7 @@ every table header — under AA on nearly every screen.
 
 | Seeded | Why it is there |
 |---|---|
-| The four dashboard role accounts (admin, organizer, venue owner, sponsor: `TEST_ACCOUNTS` in `scripts/test-accounts.ts`), 3 named admins, the no-org organizer, attendees | the 5 × 38 route matrix |
+| The four dashboard role accounts (admin, organizer, venue owner, sponsor: `TEST_ACCOUNTS` in `scripts/test-accounts.ts`), the no-org organizer, attendees | the 5 × 38 route matrix |
 | The under-18 test account (`scripts/seed-qa.ts`) | the age gate has something to refuse |
 | A second sponsor, org with no brand (`scripts/seed-qa.ts`) | a brand claim the admin can approve: the pending Third Wave claim is hers (the sponsor test account's org owns Blue Tokai and may not file one) |
 | 3 curated events — open / dead / claimed, **5 refusals on the dead one** | curation health, and the only refusal data in the product |
