@@ -672,8 +672,9 @@ jobs:
   # A red nightly comments on the open issue "Nightly CI is red", or opens it
   # (SCRUM-1598): GitHub's own mail goes only to whoever last edited the cron
   # line, and 24 of 30 nights were red. A person closes the issue. NOT reported:
-  # a cancelled night, and one whose jobs GitHub never starts (this job is not
-  # expected to start then either; not seen).
+  # a cancelled night, which is also what a job over its time limit counts as,
+  # and one whose jobs GitHub never starts (this job is not expected to start
+  # then either; not seen).
   nightly-red:
     needs: [lint-and-types, unit, test, e2e, build]
     if: failure() && github.event_name == 'schedule'
@@ -693,7 +694,8 @@ jobs:
           body="https://github.com/$GH_REPO/actions/runs/$RUN_ID
 
           Failed jobs: $failed"
-          issue=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+          # Only the job's own issue: anybody can open one with this title.
+          issue=$(gh issue list --state open --app github-actions --search "\"$TITLE\" in:title" --json number,title \
             --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "$body"
