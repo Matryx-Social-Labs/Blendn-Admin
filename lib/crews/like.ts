@@ -414,8 +414,8 @@ async function like(
   if (!result) return null
 
   const { likerCrewRoom, likedLabel, target } = telling
-  // Each in its own chat, and together: the answer takes as long with one line as with two. ponytail: a line that fails to
-  // write is not retried (the wave is stored, so a second tap is not new); the pinned card still says it.
+  // Each in its own chat, together. ponytail: a line that fails to write is not retried (the wave is stored, so a
+  // second tap is not new); the pinned card still says it.
   await Promise.all([
     result.isNew && likerCrewRoom && likedLabel ? sayInCrew(likerCrewRoom, likerId, likedLabel, telling.wave) : null,
     result.tellThem && target?.room ? tellCrewWaved(target.room, target.content, target.metadata, "crewId" in from ? from.crewId : null) : null,

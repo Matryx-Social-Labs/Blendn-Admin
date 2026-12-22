@@ -3816,8 +3816,8 @@ outside the room are `403` *"Check in before you wave here."*, as is
 
 **A `crew_waved` line, per reader** (SCRUM-1110). In `GET
 /chat/groups/:id/messages` it carries `answered: boolean`: this crew has waved
-or liked back that night, whether or not a Mix came of it; no other line has
-the field. A wave from a crew **you** hid is not in your history, your chat list's
+or liked back that night, whether or not a Mix came of it, or, on one person's
+wave, has a Mix with them; no other line has the field. A wave from a crew **you** hid is not in your history, your chat list's
 `lastMessage` or `unreadCount`, or your `chat:message`, and a reply quoting it
 has the quote taken down; your crewmates read it, and showing the crew again
 (`DELETE …/hide`) brings it back. `chat:message` carries a system line's

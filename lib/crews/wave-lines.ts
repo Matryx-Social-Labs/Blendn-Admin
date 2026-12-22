@@ -58,11 +58,13 @@ export async function hidersInRoom(crewId: string, chatGroupId: string): Promise
 
 /**
  * Which of these lines are `crew_waved` and whether `crewId`, whose chat they
- * are in, has answered: message id → answered; any other line is absent. The
- * answer is the crew's own wave or like at the waver that night, whether or
- * not a Mix came of it; one that made a Mix is kept as long as the Mix is
- * (`purgeLapsedCrewLikes`). A line from before `occurrenceId` is matched by
- * its event.
+ * are in, has answered: message id → answered; any other line is absent. A
+ * crew's wave is answered by this crew's own wave or like at it that night,
+ * whether or not a Mix came of it; one that made a Mix is kept as long as the
+ * Mix is (`purgeLapsedCrewLikes`). One person's wave is answered by the Mix
+ * with them: a like of one person says nothing of whether it stood (C7,
+ * lib/crews/like.ts), and nor does this. A line from before `occurrenceId` is
+ * matched by its event.
  */
 export async function answeredWaves(
   crewId: string | null,
@@ -74,18 +76,20 @@ export async function answeredWaves(
     return wave ? [{ id: l.id, wave }] : []
   })
   if (!crewId || waved.length === 0) return new Map()
-  const ours = await db.crew_likes.findMany({
-    where: { from_crew_id: crewId, occurrence: { event_id: { in: [...new Set(waved.map((w) => w.wave.eventId))] } } },
-    select: { occurrence_id: true, to_crew_id: true, to_user_id: true, occurrence: { select: { event_id: true } } },
-  })
+  const occurrence = { event_id: { in: [...new Set(waved.map((w) => w.wave.eventId))] } }
+  const night = { occurrence_id: true, occurrence: { select: { event_id: true } } } as const
+  const [likes, mixes] = await Promise.all([
+    db.crew_likes.findMany({ where: { from_crew_id: crewId, to_crew_id: { not: null }, occurrence }, select: { ...night, to_crew_id: true } }),
+    db.blends.findMany({ where: { a_crew_id: crewId, b_user_id: { not: null }, occurrence }, select: { ...night, b_user_id: true } }),
+  ])
   return new Map(
     waved.map(({ id, wave }) => {
       const waverId = wave.fromUserId ? roomMemberFromRef(wave.eventId, wave.fromUserId, viewerId) : null
-      const answered = ours.some(
-        (like) =>
-          (wave.occurrenceId ? like.occurrence_id === wave.occurrenceId : like.occurrence.event_id === wave.eventId) &&
-          (wave.fromCrewId ? like.to_crew_id === wave.fromCrewId : waverId !== null && like.to_user_id === waverId)
-      )
+      const thatNight = (a: (typeof likes | typeof mixes)[number]) =>
+        wave.occurrenceId ? a.occurrence_id === wave.occurrenceId : a.occurrence.event_id === wave.eventId
+      const answered = wave.fromCrewId
+        ? likes.some((like) => thatNight(like) && like.to_crew_id === wave.fromCrewId)
+        : waverId !== null && mixes.some((mix) => thatNight(mix) && mix.b_user_id === waverId)
       return [id, answered]
     })
   )

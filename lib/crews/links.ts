@@ -167,8 +167,7 @@ async function keptApart(viewerId: string, { link, members }: NonNullable<Awaite
 /**
  * For somebody not signed in yet (the link may have been forwarded): the
  * crew's name, emblem and size and who shared it. No members, bio or tags. A
- * signed-in caller gets the join's rule too, so the public door shows nothing
- * the signed-in one hides.
+ * signed-in caller gets the join's rule too.
  */
 export async function crewLinkPreview(token: string, viewerId: string | null): Promise<CrewLinkPreview | null> {
   const found = await openLink(token)
