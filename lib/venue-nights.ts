@@ -13,6 +13,7 @@ import {
   type FewCount,
   type StarSpread,
 } from "@/lib/disclosure"
+import { eventHostSelect, hostPayload } from "@/lib/event-host"
 import { claimedWindow, hostsEvent } from "@/lib/event-visibility"
 import { redeemedByNight } from "@/lib/offers/venue"
 import type { InsightCounts } from "@/lib/insight-tallies"
@@ -108,7 +109,7 @@ export interface VenueNightRow {
   night: string
   /** The venue's own live room that day, rather than a host's night. */
   venueDay: boolean
-  /** "Your room" on a venue day, else the host's name. */
+  /** "Your room" on a venue day, else the organisation's name; never a person's (`hostPayload`). */
   host: string
   status: string
   came: string
@@ -156,12 +157,9 @@ export async function venueNights(venue: NightsVenue, range: { from: Date; to: D
     take: NIGHTS_SHOWN,
     select: {
       id: true,
-      kind: true,
       start_time: true,
       status: true,
-      organizer_org_id: true,
-      organizer_org: { select: { display_name: true } },
-      organizer: { select: { name: true } },
+      ...eventHostSelect,
     },
   })
   if (events.length === 0) return []
@@ -205,7 +203,7 @@ export async function venueNights(venue: NightsVenue, range: { from: Date; to: D
       startAt: e.start_time.toISOString(),
       night: night.format(e.start_time),
       venueDay,
-      host: venueDay ? "Your room" : (e.organizer_org?.display_name ?? e.organizer?.name ?? "—"),
+      host: venueDay ? "Your room" : (hostPayload(e).name ?? "Another host"),
       status: e.status,
       came: cameBand(came.get(e.id) ?? 0),
       met: !own.has(e.id) ? "hosts" : metRange(pairs?.connected ?? 0, pairs?.attendees ?? 0),

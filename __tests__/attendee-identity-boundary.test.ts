@@ -194,7 +194,11 @@ describe("the Events list names a host only where a host is the point (step 15)"
   })
 
   it("sends no host for an unclaimed listing, and the owning organisation's name for the rest", () => {
-    expect(page).toMatch(/host: !names \|\| curationState\(event\) === "curated_open" \? null : eventHost\(event\)\.name/)
+    expect(page).toMatch(/if \(!names \|\| curationState\(event\) === "curated_open"\) return null/)
+    // `eventHost` falls back to the creating user's name, so only an admin's row reads it (SCRUM-1381).
+    expect(page.match(/eventHost\(event\)/g)).toHaveLength(1)
+    expect(page).toMatch(/if \(session\.user\.role === "app_admin"\) return eventHost\(event\)\.name/)
+    expect(page).toMatch(/return hostPayload\(event\)\.name \?\? "Another host"/)
     // The organisation is selected on the same terms as the creator, and the creator is never the label.
     expect(page).toMatch(/organizer_org: names \? \{ select: \{ display_name: true \} \} : false,/)
     expect(page).not.toMatch(/host:[^\n]*event\.organizer\?\.name/)

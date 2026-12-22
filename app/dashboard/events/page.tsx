@@ -9,7 +9,7 @@ import { distinctAttendeeCounts } from "@/lib/attendee-counts"
 import { rsvpCounts } from "@/lib/event-tallies"
 import { db } from "@/lib/db"
 import { discloseVenueCounts } from "@/lib/disclosure"
-import { eventHost } from "@/lib/event-host"
+import { eventHost, hostPayload } from "@/lib/event-host"
 import { stillArriving } from "@/lib/occurrences"
 import { reachedThroughBuilding, visibleEventsScope } from "@/lib/event-visibility"
 import { canAccessDashboard } from "@/lib/rbac"
@@ -69,6 +69,7 @@ export default async function EventsPage() {
       curated_at: true,
       claimed_at: true,
       organizer_org_id: true,
+      kind: true,
       /*
        * Whose night it is: for an admin and for a venue, never for an
        * organiser, whose list is their own organisation's — so it is not even
@@ -119,6 +120,12 @@ export default async function EventsPage() {
     return { going: shown.going, arrivals: shown.attended }
   }
 
+  const hostFor = (event: (typeof events)[number]) => {
+    if (!names || curationState(event) === "curated_open") return null
+    if (session.user.role === "app_admin") return eventHost(event).name
+    return hostPayload(event).name ?? "Another host"
+  }
+
   const rows: EventRow[] = events.map((event) => ({
     ...eventRowFields(event, now),
     startTime: event.start_time.toISOString(),
@@ -131,8 +138,11 @@ export default async function EventsPage() {
      * (`eventHost`): `organizer_id` still names the founder, and this list read
      * it, so a claimed listing said "Priya Menon" (SCRUM-612). Null for an
      * organiser, who is not selected `names` and whose list is their own.
+     *
+     * An event with no organisation has only the user who made it, and a venue
+     * is not told who that is (SCRUM-1381).
      */
-    host: !names || curationState(event) === "curated_open" ? null : eventHost(event).name,
+    host: hostFor(event),
     ...counts(event),
     curation: curationState(event),
   }))

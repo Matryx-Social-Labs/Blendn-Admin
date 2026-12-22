@@ -182,6 +182,51 @@ describe("Nights here, as the venue's owner reads it", () => {
   })
 })
 
+/*
+ * Whose night it was (SCRUM-1381): an organisation by its name, and nobody else by theirs. An event with no
+ * organisation has only the user who made the row; for a curated listing that is whoever listed it.
+ */
+describe("the host a venue is told of", () => {
+  const CREATOR = "Creating User"
+  let place = { ...venue }
+  let person = ""
+  let curated = ""
+
+  beforeAll(async () => {
+    const creator = await w.user("vn-creator", "organizer")
+    await db.user.update({ where: { id: creator }, data: { name: CREATOR } })
+    const v = await db.venues.create({
+      data: { name: testId("vn-venue3"), latitude: 12.9, longitude: 77.5, owner_org_id: w.venueOrg, claimed_at: claim, timezone: "Asia/Kolkata", day_reset_hour: 6 },
+      select: { id: true },
+    })
+    w.venues.push(v.id)
+    place = { ...venue, id: v.id }
+    // Both live now, the person's first: `venueTonight` reads the earliest.
+    person = await makeEvent(creator)
+    curated = await makeEvent(creator)
+    w.events.push(person, curated)
+    await db.events.update({ where: { id: person }, data: { venue_id: v.id, start_time: new Date(Date.now() - 2 * 3_600_000) } })
+    await db.events.update({ where: { id: curated }, data: { venue_id: v.id, curated_at: new Date() } })
+  })
+
+  // An admin reads the same page: one label for everybody.
+  it.each([["its owner", () => ownerActor()], ["an admin", () => null]])("never carries the creating user's name, for %s", async (_who, actor) => {
+    const rows = await venueNights(place, wide(), actor())
+    expect(rows.find((r) => r.id === person)?.host).toBe("Another host")
+    expect(rows.find((r) => r.id === curated)?.host).toBe("Blendn")
+    const tonight = await venueTonight(place, actor())
+    expect(tonight).toMatchObject({ eventId: person, label: "another host" })
+    expect(JSON.stringify([rows, tonight])).not.toContain(CREATOR)
+  })
+
+  it("still names the organisation (control)", async () => {
+    const { display_name } = await db.organisations.findUniqueOrThrow({ where: { id: w.hostOrg }, select: { display_name: true } })
+    await db.events.update({ where: { id: person }, data: { organizer_org_id: w.hostOrg } })
+    expect((await venueNights(place, wide(), ownerActor())).find((r) => r.id === person)?.host).toBe(display_name)
+    expect((await venueTonight(place, ownerActor()))?.label).toBe(display_name)
+  })
+})
+
 describe("Tonight at the venue", () => {
   it("shows the venue's own day live, every count a range", async () => {
     const t = await venueTonight(venue, ownerActor())
