@@ -367,9 +367,23 @@ describe("a ban says which side made it, never who (SCRUM-1632)", () => {
   })
 
   it("a ban by somebody on neither side any more names no side", async () => {
+    // In an organisation, but in neither of this event's two.
+    await org("dcni-other-org", stranger)
     as("organizer", host)
     expect((await patch(eventA, roomHandle(eventA, ben), "ban")).status).toBe(200)
     await db.chat_group_members.updateMany({ where: { chat_group_id: groupA, user_id: ben }, data: { banned_by: stranger } })
     await expectBannedBy(null)
+  })
+
+  it("somebody on both sides is the organizer, and Blend'n's own staff stay Blend'n's", async () => {
+    const [hostOrg, venueOrg] = orgs
+    await db.organisation_members.create({ data: { org_id: venueOrg, user_id: host, role: "staff" } })
+    await db.organisation_members.create({ data: { org_id: hostOrg, user_id: admin, role: "staff" } })
+    for (const [role, who, side] of [["organizer", host, "the organizer"], ["app_admin", admin, "Blend'n staff"]] as const) {
+      as(role, who)
+      expect((await patch(eventA, roomHandle(eventA, ben), "ban")).status).toBe(200)
+      await expectBannedBy(side)
+      expect((await patch(eventA, roomHandle(eventA, ben), "unban")).status).toBe(200)
+    }
   })
 })

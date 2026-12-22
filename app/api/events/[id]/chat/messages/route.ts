@@ -177,6 +177,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     }
 
     // The side a ban came from, never the person: a host does not name the venue's people, nor a venue the host's (SCRUM-1632).
+    // A suspended organisation counts too: this labels a past ban and grants nothing.
     const sideOf = (u: (typeof bannedByUsers)[number]): string | null => {
       const isIn = (orgId: string | null | undefined) => u.org_memberships.some((m) => m.org_id === orgId)
       if (u.role === "app_admin") return "Blend'n staff"
