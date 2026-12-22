@@ -3603,10 +3603,10 @@
       "date": "2026-12-20"
     },
     "roster-scope.itest.ts": {
-      "guards": "the roster's query-wave budget (SCRUM-1591): the longest chain of reads in series, each Prisma op held 40 ms (sql-count.ts waveCounter, chainOf), is at most 5, the chain the test's comment names; measured 5 (levels 4) on CI run 50669668285",
-      "mutation": "one more read in series, `await db.markets.findFirst({ select: { code: true } })` in app/api/mobile/events/[eventId]/checkins/route.ts right after the events.findUnique",
-      "observed": "fails: chain 6, `Expected: <= 5, Received: 6`; reverted, 3 of 3 passing",
-      "date": "2026-12-20"
+      "guards": "two things on the roster (SCRUM-1597): the longest chain of reads in series, each Prisma op held 40 ms (sql-count.ts waveCounter, chainOf), is at most 3, the chain the test's comment names (measured 3, levels 3); and the refusals go in one order now that their reads share a wave: no event, the host's ban, no check-in",
+      "mutation": "in app/api/mobile/events/[eventId]/checkins/route.ts, two runs: one more read in series, `await db.markets.findFirst({ select: { code: true } })` right after the first `Promise.all`; then `if (banned) return banned` moved above the draft check",
+      "observed": "fails: chain 4, `Expected: <= 3, Received: 4`; then the order test, 403 USER_BANNED where 404 NOT_FOUND is expected; reverted, 4 of 4 passing",
+      "date": "2026-12-22"
     },
     "chat-list-shape.itest.ts": {
       "guards": "the chat list's query-wave budgets (SCRUM-1591): chain at most 5 with crews and 1 for a person in no room, each the chain the test's comment names; measured 5 (levels 3) and 1 on CI run 50669668285",

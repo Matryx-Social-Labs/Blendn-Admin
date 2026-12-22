@@ -117,36 +117,18 @@ describe("the room roster", () => {
     expect(await answer()).toEqual({ status: 404, body: { success: false, error: "Event not found", errorCode: "NOT_FOUND" } })
   })
 
-  // Measured once, read by the budget and by its SCRUM-1597 twin, in whichever order they run.
-  let measured: Promise<{ status: number; waves: number }> | undefined
-  const measure = () =>
-    (measured ??= (async () => {
-      const { viewer, eventId } = await world(coordinatesFor(0, 0))
-      const lagged = waveCounter(40)
-      try {
-        const { result, waves } = await lagged.during(() => api.checkins(viewer, eventId))
-        return { status: result.status, waves }
-      } finally {
-        await lagged.stop()
-      }
-    })())
-
   it("waits on the database in few waves", async () => {
-    const { status, waves } = await measure()
-    expect(status).toBe(200)
-    // 8 before: event, ban, attended, blocks, friends, count, page, names. 5 is the MEASURED chain (sql-count.ts
-    // `chainOf`), not the design: events.findUnique (route.ts) → chat_group_members.findFirst (the ban, room-ban.ts
-    // `roomBanRefusal`) → event_check_ins.count (needs `hidden`) → organisation_members.findMany (identity.ts
-    // `roomIdentity`, the page's ids) → organisation_members.findMany (org-membership.ts `actorFor`, via
-    // room-person-facts.ts `operatesEvent`). Two of those reads wait for nothing: the ban on the event, and `actorFor`
-    // on `roomIdentity`. What the code should do is 3: the failing twin below (SCRUM-1597).
-    expect(waves).toBeLessThanOrEqual(5)
-  })
-
-  // The twin is green while the chain is longer than 3, and red the day SCRUM-1597 lands: then lower the budget
-  // above to 3 and delete the twin. Any throw also turns a failing test green, so the budget test beside it is the
-  // one that says the measurement ran.
-  it.failing("waits in 3 waves once the ban and actorFor stop waiting (SCRUM-1597)", async () => {
-    expect((await measure()).waves).toBeLessThanOrEqual(3)
+    const { viewer, eventId } = await world(coordinatesFor(0, 0))
+    const lagged = waveCounter(40)
+    try {
+      const { result, waves } = await lagged.during(() => api.checkins(viewer, eventId))
+      expect(result.status).toBe(200)
+      // 8 once, 5 until SCRUM-1597. 3 is what the code needs (sql-count.ts `chainOf`): the event, the ban, the viewer's
+      // check-in and `hiddenInRooms` → the count and the page, which leave the hidden out → what the page's ids are
+      // asked for (pseudonyms, `visibleInRoom`, `roomPersonFacts`).
+      expect(waves).toBeLessThanOrEqual(3)
+    } finally {
+      await lagged.stop()
+    }
   })
 })
