@@ -59,6 +59,8 @@ function selecting(row: Record<string, unknown>) {
 }
 
 const DAY = 24 * 60 * 60 * 1000
+/** When the applicant clicked the link we sent. */
+const CONFIRMED = new Date("2026-09-02")
 const claimable = {
   id: "e1",
   title: "Indie Sundowner",
@@ -90,7 +92,7 @@ describe("handing over a claim filed without an account", () => {
   it("takes the organisation from the approved application and records it on the claim", async () => {
     noAccountClaim()
     mockDb.organiser_onboarding_requests.findUnique.mockImplementation(
-      selecting({ id: "req1", org_id: "org9", contact_email: "events@toit.in", status: "approved" })
+      selecting({ id: "req1", org_id: "org9", contact_email: "events@toit.in", status: "approved", email_verified_at: CONFIRMED })
     )
 
     await decideEventClaim("c1", "approve")
@@ -108,7 +110,7 @@ describe("handing over a claim filed without an account", () => {
 
   it("still refuses while the application is not approved", async () => {
     noAccountClaim()
-    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in" })
+    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in", email_verified_at: CONFIRMED })
     await expect(decideEventClaim("c1", "approve")).rejects.toThrow("Approve their application first")
     expect(mockDb.$transaction).not.toHaveBeenCalled()
   })
@@ -121,9 +123,20 @@ describe("handing over a claim filed without an account", () => {
     expect(mockDb.events.updateMany).not.toHaveBeenCalled()
   })
 
+  it("refuses while the application's address is not confirmed, approved or not", async () => {
+    // SCRUM-1375. As the venue queue does: an application can be approved before its link is clicked.
+    noAccountClaim()
+    mockDb.organiser_onboarding_requests.findUnique.mockImplementation(
+      selecting({ id: "req1", org_id: "org9", contact_email: "events@toit.in", status: "approved", email_verified_at: null })
+    )
+    await expect(decideEventClaim("c1", "approve")).rejects.toThrow("not confirmed yet")
+    expect(mockDb.$transaction).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
+  })
+
   it("matches the email case-insensitively", async () => {
     noAccountClaim({ contact_email: "Events@Toit.in" })
-    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: "org9", contact_email: "events@toit.in" })
+    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: "org9", contact_email: "events@toit.in", email_verified_at: CONFIRMED })
     await decideEventClaim("c1", "approve")
     expect(mockDb.events.updateMany).toHaveBeenCalled()
   })
@@ -148,6 +161,8 @@ describe("a claim that already has an organisation", () => {
 describe("the claimant hears the decision (SCRUM-117)", () => {
   it("a decline reaches the address on the claim with the reason, even with no account", async () => {
     noAccountClaim()
+    // Declining waits for nothing: the address is not confirmed here.
+    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in", email_verified_at: null })
     const { notified } = await decideEventClaim("c1", "decline", "The listing is not yours to run.")
     expect(notified).toBe(true)
     expect(sent).toEqual([

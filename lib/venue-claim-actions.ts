@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
 import { getAuth } from "@/lib/auth"
 import { requireAdmin } from "@/lib/current-user"
-import { ALREADY_DECIDED, decisionFrom, reasonFrom } from "@/lib/decision"
+import { ALREADY_DECIDED, decisionFrom, reasonFrom, refuseUnconfirmedAddress } from "@/lib/decision"
 import { auditInTx, auditLog } from "@/lib/audit-log"
 import { validateGstin, gstinMessage } from "@/lib/gstin"
 import { venueTypeLabel } from "@/lib/venue-types"
@@ -644,15 +644,7 @@ function refuseUnsafeApproval(
   request: { email_verified_at: Date | null } | null,
   orgId: string | null
 ): void {
-  /*
-   * A no-account claim stands on an application whose address nobody has
-   * proved yet: the apply route sends a link and does not wait for it, and an
-   * application can be approved before it is clicked. Handing a venue to an
-   * address a stranger typed is the false claim this queue exists to stop.
-   */
-  if (claim.onboarding_id && !request?.email_verified_at) {
-    throw new Refusal("Their email address is not confirmed yet. Approve once they have clicked the link we sent.")
-  }
+  refuseUnconfirmedAddress(claim, request)
   if (!orgId) {
     throw new Refusal("Approve their application first — there is no organisation to hand this venue to yet.")
   }
