@@ -120,8 +120,10 @@ describe("an event claim", () => {
   it.each([1, 2, 3, 4])("approve ∥ decline: one decision, the event agrees with it (run %i)", async () => {
     const eventId = await curatedEvent()
     const orgId = await org()
+    const filer = await makeUser("race_claimant", "organizer")
+    users.push(filer)
     const claim = await db.event_claims.create({
-      data: { event_id: eventId, org_id: orgId, contact_email: `race-${testId("c")}@toit.in`, status: "pending" },
+      data: { event_id: eventId, org_id: orgId, filed_by: filer, contact_email: `race-${testId("c")}@toit.in`, status: "pending" },
     })
 
     const { firstWon } = await race(
