@@ -7,6 +7,7 @@ import {
   accountBlockReason,
   type AccountBlock,
   hashRefreshToken,
+  refreshTokenAccount,
   refusedRefreshReason,
   signAccessToken,
   signRefreshToken,
@@ -21,7 +22,8 @@ import {
   serverErrorResponse,
 } from "@/lib/api-response"
 import { refreshTokenSchema } from "@/lib/validations/auth"
-import { rateLimit, createAuthRateLimit } from "@/lib/rate-limit"
+import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
+import { rateLimit, createAuthRateLimit, networkLimit } from "@/lib/rate-limit"
 import { readJson } from "@/lib/api-input"
 
 /**
@@ -43,7 +45,7 @@ function accountBlockedResponse(reason: AccountBlock, owner?: { suspension_reaso
 }
 
 export async function POST(request: NextRequest) {
-  // Apply rate limiting
+  // The address first, before the body is read: a ceiling for scripts. A phone meets its account's limit, below.
   const rateLimitResult = await rateLimit(request, createAuthRateLimit("refresh"))
   if (rateLimitResult) {
     return rateLimitResult
@@ -59,6 +61,21 @@ export async function POST(request: NextRequest) {
     }
 
     const { refreshToken: oldRefreshToken, installationId } = parsed.data
+
+    /*
+     * One account's allowance on one network, whether it repeats a token or
+     * follows its own rotation. On its network: what is spent on another never
+     * stands between the owner's phone and the reuse check below.
+     * Only a token we signed names an account, so a made-up one opens no counter.
+     */
+    const accountId = refreshTokenAccount(oldRefreshToken)
+    const accountLimited =
+      accountId &&
+      (await rateLimit(
+        request,
+        networkLimit(`auth:refresh:account:${accountId}`, RATE_LIMIT_WINDOW.REFRESH, RATE_LIMIT_MAX_REQUESTS.REFRESH_ACCOUNT)
+      ))
+    if (accountLimited) return accountLimited
 
     // Verify the refresh token
     const decoded = await verifyRefreshToken(oldRefreshToken, installationId)
