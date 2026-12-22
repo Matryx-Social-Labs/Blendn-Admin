@@ -230,8 +230,7 @@ export default async function VenueDetailPage({
         status: true,
         max_capacity: true,
         organizer_org_id: true,
-        organizer_org: { select: { display_name: true } },
-        organizer: { select: { name: true } },
+        organizer_id: true,
       },
     }),
     // Per event, so the total pools only events that could show their own.
@@ -264,9 +263,8 @@ export default async function VenueDetailPage({
       title: e.title,
       startAt: e.start_time.toISOString(),
       status: e.status,
-      // The organising company, falling back to whoever created it — an event
-      // predating organisations has no org.
-      organiser: e.organizer_org?.display_name ?? e.organizer?.name ?? "—",
+      // Who came back is counted on ids, never shown: an event predating organisations has only whoever created it.
+      organiser: e.organizer_org_id ?? e.organizer_id,
       // Another host's night, seen as the venue: counts held back under the
       // floor, by the rule the Events list and the exports use (SCRUM-501).
       ...(actor && !hostsEvent(actor, e)

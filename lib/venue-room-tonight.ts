@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import { liveCountBucket, liveCountLabel, midpoint } from "@/lib/disclosure"
+import { eventHostSelect, hostPayload } from "@/lib/event-host"
 import { claimedWindow, hostsEvent } from "@/lib/event-visibility"
 import { readLiveSnapshot, type Held } from "@/lib/live-snapshot"
 import { redeemedByNight } from "@/lib/offers/venue"
@@ -15,7 +16,7 @@ import { crewsCell, metRange, offersBand, venueMood, type MetRange, type MoodWor
 export interface VenueTonight {
   eventId: string
   venueDay: boolean
-  /** "venue day", or the host's name. */
+  /** "venue day", or the host: an organisation's name, never a person's (`hostPayload`). */
   label: string
   inRoom: string
   arriving: string
@@ -72,13 +73,7 @@ export async function venueTonight(
       end_time: { gte: now },
     },
     orderBy: { start_time: "asc" },
-    select: {
-      id: true,
-      kind: true,
-      organizer_org_id: true,
-      organizer_org: { select: { display_name: true } },
-      organizer: { select: { name: true } },
-    },
+    select: { id: true, ...eventHostSelect },
   })
   const ownOf = (e: (typeof live)[number]) => e.kind === "venue_day" || !actor || hostsEvent(actor, e)
   const room = live.find((e) => e.kind === "venue_day") ?? live.find(ownOf) ?? live[0]
@@ -95,7 +90,7 @@ export async function venueTonight(
   return {
     eventId: room.id,
     venueDay: room.kind === "venue_day",
-    label: room.kind === "venue_day" ? "venue day" : (room.organizer_org?.display_name ?? room.organizer?.name ?? "another host"),
+    label: room.kind === "venue_day" ? "venue day" : (hostPayload(room).name ?? "another host"),
     inRoom: liveCountLabel(liveCountBucket(snapshot.guestsInside)),
     arriving: liveCountLabel(liveCountBucket(snapshot.checkInRate10m)),
     // Another host's night: the exact negatives, as the venue reads the night (`forVenue`); a word read off the band
