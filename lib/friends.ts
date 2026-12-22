@@ -267,10 +267,11 @@ async function readPair(client: PairReader, askerId: string, otherId: string) {
  * that does not exist: a deleted account, a block in either direction, a
  * pair who left each other (unmatch is permanent, as it is for message
  * requests), or a report either way between two who are not friends. Callers
- * answer all of them with the same 404.
+ * answer all of them with the same 404. Pass the transaction to ask it under
+ * the pair's lock.
  */
-export async function mayConnect(askerId: string, otherId: string): Promise<boolean> {
-  const { connectable, reported } = await readPair(db, askerId, otherId)
+export async function mayConnect(askerId: string, otherId: string, client: PairReader = db): Promise<boolean> {
+  const { connectable, reported } = await readPair(client, askerId, otherId)
   return connectable && !reported
 }
 
@@ -460,7 +461,7 @@ export async function requestFriend(
 }
 
 /** Take back from both lists whatever is waiting between the two: each still reads their own ask as "requested". */
-const holdRequestsBetween = (tx: Prisma.TransactionClient, a: string, b: string) =>
+export const holdRequestsBetween = (tx: Prisma.TransactionClient, a: string, b: string) =>
   tx.friend_requests.updateMany({ where: { ...eitherWay(a, b), held_at: null }, data: { held_at: new Date() } })
 
 /**
@@ -628,11 +629,12 @@ export async function releaseHeldRequests(userIds: readonly string[]): Promise<v
 
 /**
  * "Not now." Hidden from the recipient's list and nowhere else — the sender
- * keeps seeing "Requested", because a decline delivered is a rejection.
+ * keeps seeing "Requested", because a decline delivered is a rejection. A held
+ * request is not theirs to answer, by this or by an accept.
  */
 export async function dismissFriendRequest(requestId: string, recipientId: string): Promise<boolean> {
   const result = await db.friend_requests.updateMany({
-    where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+    where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
     data: { dismissed_at: new Date() },
   })
   return result.count > 0

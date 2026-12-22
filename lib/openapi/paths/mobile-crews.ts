@@ -659,7 +659,7 @@ const LinkPreview = z.object({
 })
 const LINK_404 =
   "Every way a link cannot be used — malformed, unknown, used, revoked, past its 7 days, its sharer no longer in the crew, the crew ended or hidden, " +
-  "or you kept apart (a block or a closed conversation) from anybody in it, or from its sharer in any way — is the one 404 (`errorCode: NOT_FOUND`, `reasonCode: INVITE_UNAVAILABLE`, " +
+  "or you are kept apart from somebody in it — is the one 404 (`errorCode: NOT_FOUND`, `reasonCode: INVITE_UNAVAILABLE`, " +
   "\"This invite link doesn’t work any more\"), the friend link's word for word."
 
 registry.registerPath({

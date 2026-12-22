@@ -236,9 +236,11 @@ export async function joinByLink(
       if (removed && !removed.liftable) return NO_LINK
 
       await lockPair(tx, userId, sharerId)
+      // Before the seats and the holder's own crews: their 409 is only for a link that would let this person in.
+      if (!(await mayConnect(userId, sharerId, tx))) return NO_LINK
       const admitted = await admitLocked(tx, crewId, userId, members.length, opts, now)
       if (isRefusal(admitted)) return admitted
-      // Not connectable (blocked, reported, a closed match) or still pseudonymous to each other: nothing is written.
+      // Not connectable (blocked, a closed match) or still pseudonymous to each other: nothing is written.
       if (!(await befriendIn(tx, userId, sharerId))) throw new LinkRefused()
       // The owner's own link is the owner asking them back, as the owner's invite clears the marker — once they are in.
       if (removed) await tx.crew_invites.delete({ where: { id: removed.markerId } })
