@@ -29,3 +29,15 @@ describe("report routes", () => {
     expect(readFileSync(join(MOBILE, route), "utf8")).toContain('userLimit("reportDay", "report-day"')
   })
 })
+
+/*
+ * SCRUM-1636: a report about a person is written under the pair's lock. `fileUserReport` takes it; leaving a
+ * conversation holds it already. The pattern crosses lines, as one writer does.
+ */
+it("a report about a person has one writer, besides leaving a conversation", () => {
+  const root = join(__dirname, "..")
+  const writers = ["app", "lib"]
+    .flatMap((dir) => readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)))
+    .filter((f) => /\.tsx?$/.test(f) && /user_reports\s*\.\s*(create|upsert)/.test(readFileSync(join(root, f), "utf8")))
+  expect(writers.sort()).toEqual(["app/api/mobile/conversations/[conversationId]/leave/route.ts", "lib/user-report.ts"])
+})

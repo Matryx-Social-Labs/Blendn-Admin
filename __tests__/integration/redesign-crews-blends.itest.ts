@@ -9,6 +9,8 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 process.env.NEXTAUTH_SECRET ??= "itest-redesign-secret-of-32-characters-x"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
+import { lockPair } from "@/lib/friends"
+import { logger } from "@/lib/logger"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { db } from "./helpers"
 import { api, arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, person, routes, socketHarness, type Person } from "./crew-world"
@@ -218,6 +220,64 @@ describe("reporting a person in a crew’s or Blend’s room by handle", () => {
     const eventRoom = await db.chat_groups.findUniqueOrThrow({ where: { event_id: w.eventId }, select: { id: true } })
     expect((await report(a1, eventRoom.id, crewHandle)).status).toBe(404)
     expect(await db.user_reports.count({ where: { reporter_id: { in: [a1.id, b1.id] } } })).toBe(0)
+  })
+
+  describe.each(["person", "room"] as const)("the pair's lock, through the %s route (SCRUM-1636)", (route) => {
+    /** Two crewmates, the report one files about the other, and the lock a match door holds until `release`. */
+    async function reporting(label: string) {
+      const [a, b] = [await person(`${label}-a`), await person(`${label}-b`)]
+      const C = await crewOf(a, [b])
+      const mate = (await api.detail(a, C.crewId)).body.data.members.find((m: { userId: string }) => m.userId !== a.id)
+      let release!: () => void
+      const held = new Promise<void>((r) => (release = r))
+      let locked!: () => void
+      const taken = new Promise<void>((r) => (locked = r))
+      const door = db.$transaction(
+        async (tx) => {
+          await lockPair(tx, a.id, b.id)
+          locked()
+          await held
+        },
+        { timeout: 20_000 }
+      )
+      await taken
+      return {
+        file: () => (route === "person" ? api.report(a, b.id) : report(a, C.roomId, mate.userId)),
+        filed: () => db.user_reports.count({ where: { reporter_id: a.id, reported_id: b.id } }),
+        close: () => (release(), door),
+      }
+    }
+
+    it("a report waits for a door already open between the two, and is filed when it closes", async () => {
+      const w = await reporting(`rl1-${route}`)
+      const answer = w.file()
+      let whileOpen = 0
+      // Until it is in the lock's queue, or written past it.
+      for (let i = 0; i < 100; i++) {
+        whileOpen = await w.filed()
+        const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+        if (whileOpen > 0 || Number(n) > 0) break
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      await w.close()
+      expect(whileOpen).toBe(0)
+      expect((await answer).status).toBe(201)
+      expect(await w.filed()).toBe(1)
+    })
+
+    it("a door that stays open does not keep the report from being filed", async () => {
+      const w = await reporting(`rl2-${route}`)
+      const warn = jest.spyOn(logger, "warn")
+      const answer = await w.file()
+      const whileOpen = await w.filed()
+      await w.close()
+      expect(answer.status).toBe(201)
+      expect(whileOpen).toBe(1)
+      expect(await w.filed()).toBe(1)
+      // The lock's own bound ended the wait, not the transaction's or the pool's.
+      expect(warn).toHaveBeenCalledWith("Report filed without the pair's lock", { error: expect.stringMatching(/55P03|lock timeout/) })
+      warn.mockRestore()
+    })
   })
 
   it("is rate limited per person", async () => {
