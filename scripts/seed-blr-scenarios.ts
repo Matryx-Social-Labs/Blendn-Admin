@@ -9,6 +9,7 @@ import { environmentRefusal, TEST_ORG_NAMES } from "./test-accounts"
 import { CROWD_CHAT, CROWD_REVIEWS, CROWD_SIZE, ensureCrowd } from "./seed-blr-crowd"
 import PHOTOS from "./seed-blr-photos.json"
 import { realEventsWhere } from "../lib/event-kind"
+import { closeDb } from "../lib/db"
 import { leaveOtherRooms } from "./seed-one-room"
 import { resetSeededSocial } from "./seed-reset"
 import {
@@ -2031,5 +2032,6 @@ if (require.main === module) {
       console.error(e)
       process.exitCode = 1
     })
-    .finally(() => db.$disconnect())
+    // lib/db's pool too (built by syncOccurrences in --refresh-times and --apply): left open, it held the process 5 minutes idle (SCRUM-1598).
+    .finally(() => Promise.all([db.$disconnect(), closeDb()]))
 }
