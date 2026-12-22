@@ -418,9 +418,9 @@
       "date": "2026-10-26"
     },
     "report-routes-daily-cap.test.ts": {
-      "guards": "API M8, and SCRUM-1050: every app/api/mobile/**/report/route.ts applies userLimit(\"reportDay\", \"report-day\") -- one shared daily scope, 30 reports a day in total across the doors.",
-      "mutation": "app/api/mobile/offers/[offerId]/report/route.ts back to a scope of its own, userLimit(\"reportDay\", \"offer-report-day\"). (2026-10-25: the route as it was before API M8, only the per-minute `safety` limit.)",
-      "observed": "2026-11-12: fails, '/offers/[offerId]/report/route.ts applies the daily report cap' (1 failed, 9 passed). Restored; 10/10. (2026-10-25: the same, 1 failed, 9 passed.)",
+      "guards": "API M8, and SCRUM-1050: every app/api/mobile/**/report/route.ts applies userLimit(\"reportDay\", \"report-day\") -- one shared daily scope, 30 reports a day in total across the doors. SCRUM-1636: only lib/user-report.ts (which takes the pair's lock) and the leave route (which holds it) create a user_reports row.",
+      "mutation": "app/api/mobile/offers/[offerId]/report/route.ts back to a scope of its own, userLimit(\"reportDay\", \"offer-report-day\"). (2026-10-25: the route as it was before API M8, only the per-minute `safety` limit.) SCRUM-1636: the three routes as they were at dev f15c6998, each with its own create.",
+      "observed": "2026-11-12: fails, '/offers/[offerId]/report/route.ts applies the daily report cap' (1 failed, 9 passed). Restored; 10/10. (2026-10-25: the same, 1 failed, 9 passed.) SCRUM-1636, 2026-12-22, CI run 51066504596: fails, 'a report about a person has one writer, besides leaving a conversation', naming the three files.",
       "date": "2026-11-12"
     },
     "batched-checkout.itest.ts": {

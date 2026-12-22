@@ -243,6 +243,8 @@ const INDIRECT_DATA: Record<string, string> = {
     "unproven — a boolean picking between two literal blocks, both concrete",
   "lib/product-events.ts":
     "batch — a typed array of rows, built by recordProductEvent",
+  "lib/user-report.ts":
+    "report — three callers, each a literal; the one optional field, description, is a conditional spread",
 }
 
 /**

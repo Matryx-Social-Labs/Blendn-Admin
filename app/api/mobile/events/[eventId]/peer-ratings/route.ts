@@ -16,6 +16,7 @@ import { logger } from "@/lib/logger"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { ratablePeers } from "@/lib/trust"
+import { fileUserReport } from "@/lib/user-report"
 import { userIdFromDmRef } from "@/lib/conversation-ref"
 import { readJson, isUuid } from "@/lib/api-input"
 
@@ -156,24 +157,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
        * the log line stays as the backstop for exactly that case.
        */
       logger.error("Harassment reported via peer rating", { eventId, ratedId: target.userId })
-      await db.user_reports
-        .create({
-          data: {
-            reporter_id: authUser.userId,
-            reported_id: target.userId,
-            reason: "harassment",
-            // The note is what the form promises a moderator reads ("Only we read this", SCRUM-980). One line: the
-            // queue prints the description as a paragraph. 1000 + the prefix stays inside REPORT_DESCRIPTION_MAX.
-            description: `Reported via peer rating after event ${eventId}.${note?.trim() ? ` Their note: ${note.trim()}` : ""}`,
-          },
+      await fileUserReport({
+        reporter_id: authUser.userId,
+        reported_id: target.userId,
+        reason: "harassment",
+        // The note is what the form promises a moderator reads ("Only we read this", SCRUM-980). One line: the
+        // queue prints the description as a paragraph. 1000 + the prefix stays inside REPORT_DESCRIPTION_MAX.
+        description: `Reported via peer rating after event ${eventId}.${note?.trim() ? ` Their note: ${note.trim()}` : ""}`,
+      }).catch((error) => {
+        logger.error("Failed to escalate peer-rating harassment to the queue", {
+          eventId,
+          ratedId: target.userId,
+          error: String(error),
         })
-        .catch((error) => {
-          logger.error("Failed to escalate peer-rating harassment to the queue", {
-            eventId,
-            ratedId: target.userId,
-            error: String(error),
-          })
-        })
+      })
     }
 
     // Deliberately returns nothing about the person rated — not their trust
