@@ -43,6 +43,8 @@ export function laggedDb(lagMs: number) {
       }) as unknown as PrismaClient
     },
     async restore() {
+      // What a route left running after its answer (the inbox's delivered mark) ends before its database is closed.
+      while (spans.some((s) => s.end === Infinity)) await new Promise((r) => setTimeout(r, 10))
       globalThis.prisma = previous
       await base?.$disconnect()
     },
