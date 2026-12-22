@@ -77,7 +77,8 @@ describe("profileForSelfResponse", () => {
 })
 
 function ageOf(dob: Date): number {
-  const now = new Date()
+  // The date where every date begins, UTC+14, as `ageFrom` reads it (SCRUM-1648).
+  const now = new Date(Date.now() + 14 * 60 * 60 * 1000)
   let years = now.getUTCFullYear() - dob.getUTCFullYear()
   const months = now.getUTCMonth() - dob.getUTCMonth()
   const days = now.getUTCDate() - dob.getUTCDate()

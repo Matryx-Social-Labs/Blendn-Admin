@@ -37,7 +37,7 @@ async function migrate() {
   }
 }
 
-/** A UTC calendar day, `years` and `days` from today — the clock `ageFrom` counts on. */
+/** A UTC calendar day, `years` and `days` from today — the clock the migration counts on. */
 const day = (years: number, days = 0) => {
   const now = new Date()
   return new Date(Date.UTC(now.getUTCFullYear() + years, now.getUTCMonth(), now.getUTCDate() + days))

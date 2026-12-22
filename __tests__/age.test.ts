@@ -147,8 +147,9 @@ describe("an event with a minimum age", () => {
  */
 
 // Fixed so the boundary cases are stable, and mid-year so tests can step either
-// side of a birthday without crossing a year end.
-const NOW = new Date("2026-06-15T12:00:00.000Z")
+// side of a birthday without crossing a year end. Before 10:00Z, so 16 June has
+// not begun anywhere yet.
+const NOW = new Date("2026-06-15T09:00:00.000Z")
 
 describe("ageFrom — the birthday boundary", () => {
   it("counts whole years, not calendar-year differences", () => {
@@ -171,6 +172,37 @@ describe("ageFrom — the birthday boundary", () => {
 
   it("handles a 29 February birthday in a non-leap year", () => {
     expect(ageFrom({ date_of_birth: "2008-02-29" }, NOW)).toBe(18)
+  })
+})
+
+describe("a birthday counts from its first hour anywhere (SCRUM-1648)", () => {
+  // Born 16 June 2008. The date begins in the first time zone, UTC+14, at 10:00Z on the 15th.
+  const BORN = "2008-06-16"
+
+  it.each([
+    ["a second before it begins anywhere", "2026-06-15T09:59:59Z", 17, ADULTS_ONLY],
+    ["as it begins in the first time zone", "2026-06-15T10:00:00Z", 18, null],
+    ["at 00:10 in India", "2026-06-15T18:40:00Z", 18, null],
+    ["at 23:50 in Vancouver", "2026-06-17T06:50:00Z", 18, null],
+  ])("%s", (_, at, age, refusal) => {
+    const now = new Date(at)
+    expect(ageFrom({ date_of_birth: BORN }, now)).toBe(age)
+    expect(dateOfBirthRefusal(BORN, now)).toBe(refusal)
+    expect(parseDateOfBirth(BORN, now) === null).toBe(refusal !== null)
+    expect(entersUnder18({ dateOfBirth: BORN }, now)).toBe(refusal !== null)
+  })
+
+  it("does not make tomorrow's date a birth date, or its writer under 18", () => {
+    const now = new Date("2026-06-15T10:00:00Z")
+    expect(dateOfBirthRefusal("2026-06-16", now)).toBe(DOB_NOT_A_DATE)
+    expect(entersUnder18({ dateOfBirth: "2026-06-16" }, now)).toBe(false)
+    expect(dateOfBirthRefusal("2026-06-15", now)).toBe(ADULTS_ONLY)
+  })
+
+  it("is the same day for an event's own minimum age", () => {
+    const at = (time: string) => minAgeRefusal(ageFrom({ date_of_birth: "2005-06-16" }, new Date(`2026-06-15T${time}Z`)), 21)
+    expect(at("09:59:59")).not.toBeNull()
+    expect(at("10:00:00")).toBeNull()
   })
 })
 

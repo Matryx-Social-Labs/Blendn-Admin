@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client"
 
-import { ageBand, bandsShown, type AgeBand } from "@/lib/age"
+import { ageBand, bandsShown, FIRST_TIME_ZONE, type AgeBand } from "@/lib/age"
 import { regularsAmong } from "@/lib/attendee-counts"
 import { ATTENDED } from "@/lib/counting"
 import { db } from "@/lib/db"
@@ -45,8 +45,7 @@ export async function roomPersonFacts(
 /**
  * The bands of these people that the event's attendees share `AGE_BAND_FLOOR` deep: one read, an age histogram of
  * the event (a few dozen rows however big the room) with the asked-for ids beside their age. The SQL age is
- * `ageFrom`'s, taken at the event's start rather than now: the birth date in UTC when it is plausible, else the
- * stored age.
+ * `ageFrom`'s, taken at the event's start rather than now: the birth date when it is plausible, else the stored age.
  */
 async function bandsAt(eventId: string, userIds: string[]): Promise<Map<string, AgeBand>> {
   if (userIds.length === 0) return new Map()
@@ -63,7 +62,7 @@ async function bandsAt(eventId: string, userIds: string[]): Promise<Map<string, 
         JOIN events e ON e.id = ${eventId}::uuid
         LEFT JOIN profiles p ON p.id = r.user_id
         CROSS JOIN LATERAL (
-          SELECT date_part('year', age(timezone('UTC', e.start_time)::date, p.date_of_birth))::int AS years
+          SELECT date_part('year', age(timezone(${FIRST_TIME_ZONE}, e.start_time)::date, p.date_of_birth))::int AS years
         ) y
     )
     SELECT age, COUNT(*)::int AS people, array_agg(user_id) FILTER (WHERE user_id = ANY(${userIds}::text[])) AS targets
