@@ -123,10 +123,30 @@ describe("receipts", () => {
 
   it("asks nothing for a ticket younger than the receipt delay", async () => {
     tokens.mockResolvedValue([device("fresh")])
+    // Read before the send: read after it, one millisecond spent sending made the ticket due (SCRUM-1598).
+    const beforeSend = Date.now()
     await sendPushNotification({ userId: "u1", title: "t", body: "b", data })
 
-    await expect(checkPushReceipts(Date.now() + PUSH_RECEIPT_DELAY_MS - 1)).resolves.toEqual(pass(0, 0, 1))
+    await expect(checkPushReceipts(beforeSend + PUSH_RECEIPT_DELAY_MS - 1)).resolves.toEqual(pass(0, 0, 1))
     expect(getReceipts).not.toHaveBeenCalled()
+  })
+
+  it("asks for a ticket at 15 minutes old, not a millisecond sooner", async () => {
+    tokens.mockResolvedValue([device("edge")])
+    const sentAt = Date.now()
+    const clock = jest.spyOn(Date, "now").mockReturnValue(sentAt)
+    try {
+      await sendPushNotification({ userId: "u1", title: "t", body: "b", data })
+    } finally {
+      clock.mockRestore()
+    }
+    getReceipts.mockResolvedValue({}) // not ready yet: the ticket stays
+
+    // Written out, not PUSH_RECEIPT_DELAY_MS: Expo's receipts are not ready much sooner.
+    await expect(checkPushReceipts(sentAt + 15 * 60_000 - 1)).resolves.toEqual(pass(0, 0, 1))
+    expect(getReceipts).not.toHaveBeenCalled()
+    await expect(checkPushReceipts(sentAt + 15 * 60_000)).resolves.toEqual(pass(0, 0, 1))
+    expect(getReceipts).toHaveBeenCalledTimes(1)
   })
 
   it("reports InvalidCredentials once per platform per pass, with its code, and keeps the tokens", async () => {

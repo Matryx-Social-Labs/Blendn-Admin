@@ -158,6 +158,19 @@ const until = async (check: () => boolean | Promise<boolean>, ms = 4000) => {
   }
   return false
 }
+/**
+ * A verdict held until the test lets it go, after the route has answered: so it lands after the 1 s wait however long
+ * the insert takes. A fixed 1.3 s answer did not: the wait starts after the insert, the call before it (SCRUM-1598).
+ */
+const heldVerdict = (result: unknown) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  mockCheckText.mockImplementation(async () => {
+    await held
+    return { checked: true, result }
+  })
+  return release
+}
 const lastMessageAt = async (groupId: string) => (await db.chat_groups.findUniqueOrThrow({ where: { id: groupId }, select: { last_message_at: true } })).last_message_at
 
 describe.each([
@@ -181,11 +194,9 @@ describe.each([
   it("asks OpenAI once for a message whose check outlasts the 1 s wait, and records its verdict", async () => {
     const r = await room()
     const ana = await r.member("ro_b")
-    mockCheckText.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1300))
-      return { checked: true, result: null }
-    })
+    const release = heldVerdict(null)
     const res = await send(r, ana, "a slow one")
+    release()
     expect(res.status).toBe(201)
     const id = await idOf(res)
     // The pipeline reuses the first call's answer: still one call, and its verdict lands.
@@ -225,11 +236,9 @@ describe.each([
   it("hides, flags and records one call for a hide that lands after the 1 s wait", async () => {
     const r = await room()
     const ana = await r.member("ro_g")
-    mockCheckText.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1300))
-      return { checked: true, result: { action: "hide", source: "openai_text", categories: { hate: 0.99 }, confidence: 0.99 } }
-    })
+    const release = heldVerdict({ action: "hide", source: "openai_text", categories: { hate: 0.99 }, confidence: 0.99 })
     const res = await send(r, ana, "very slow to be hidden")
+    release()
     expect(res.status).toBe(201)
     const id = await idOf(res)
     // Out already (the wait ran out), then taken back by the first call's own answer.
