@@ -279,6 +279,23 @@ describe("a crew and one person", () => {
     expect(await mixesOf(w.nebula)).toBe(0)
   })
 
+  it("a wave of theirs from an earlier night keeps its place when tonight's was made after somebody in the crew reported her", async () => {
+    const w = await room("rx-cpn")
+    const NIGHT_MS = 24 * 60 * 60 * 1000
+    const then = new Date(Date.now() - 3 * NIGHT_MS)
+    const night = await db.event_occurrences.create({
+      data: { event_id: w.eventId, occurs_on: new Date(then.toISOString().slice(0, 10)), start_time: then, end_time: new Date(then.getTime() + NIGHT_MS / 8) },
+    })
+    await db.crew_likes.create({
+      data: { occurrence_id: night.id, from_crew_id: w.nebula.crewId, to_user_id: w.meera.id, liked_by_user_id: w.nebula.people[0].id, is_wave: true, created_at: then },
+    })
+    await report(w.nebula.people[1], w.meera)
+    await api.wave(w.nebula.people[0], w.eventId, w.handle, w.nebula.crewId)
+
+    const { crewWaves } = (await api.waves(w.meera, w.eventId)).body.data as { crewWaves: { name: string; wavedAt: string }[] }
+    expect(crewWaves.map((c) => [c.name, c.wavedAt])).toEqual([["Nebula", then.toISOString()]])
+  })
+
   it("a wave she was shown is off her lists once she reported somebody in the crew", async () => {
     const w = await room("rx-cpr")
     for (const crew of [w.nebula, w.orbit]) await api.wave(crew.people[0], w.eventId, w.handle, crew.crewId)
