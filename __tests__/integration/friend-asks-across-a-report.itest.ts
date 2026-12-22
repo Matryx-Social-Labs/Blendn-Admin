@@ -236,7 +236,7 @@ describe("a request that was waiting before the report", () => {
     ["the one who asked", (ana: Person, ben: Person) => api.report(ana, ben.id)],
     ["the one who was asked", (ana: Person, ben: Person) => api.report(ben, ana.id)],
   ] as const)("reads as one taken back to the one who was asked once %s files a report, and as waiting to its sender", async (_, file) => {
-    const [ana, ben, eve] = [await person("fr-back-a"), await person("fr-back-b"), await person("fr-back-e")]
+    const [ana, ben, eve] = [await person("fr-back-a", "Priya Shah"), await person("fr-back-b"), await person("fr-back-e", "Priya Shah")]
     const [withAna, withEve] = [await matched(ana, ben), await matched(eve, ben)]
     for (const p of [ana, eve]) await ask(p, { userId: ben.id })
     const [anas, eves] = [(await stored(ana, ben))!.id, (await stored(eve, ben))!.id]
@@ -254,6 +254,12 @@ describe("a request that was waiting before the report", () => {
     expect(await ask(ben, { userId: ana.id })).toEqual(await ask(ben, { userId: eve.id }))
     expect(await offer(ana, ben, withAna)).toEqual({ state: "requested", canAdd: false })
     expect(await askedOf(ana, ben)).toBeDefined()
+
+    // The chats left, an old id says the same, and takes nothing of their own with it.
+    for (const id of [withAna, withEve]) expect((await leave(ben, id)).status).toBe(200)
+    expect(await respond(ben, anas, "accept")).toEqual(await respond(ben, eves, "accept"))
+    expect(await askedOf(ben, ana)).toEqual(await askedOf(ben, eve))
+    expect(await askedOf(ben, ana)).toBeDefined()
     expect(await friendships(ben)).toBe(0)
   })
 
