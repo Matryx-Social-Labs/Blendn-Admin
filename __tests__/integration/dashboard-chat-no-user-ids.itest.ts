@@ -119,7 +119,7 @@ afterAll(async () => {
 
 type Feed = {
   messages: Array<{ user: { id: string; anonymousName: string | null } }>
-  members: Array<{ userId: string; anonymousName: string | null; role: string }>
+  members: Array<{ userId: string; anonymousName: string | null; role: string; status: string; bannedBy: string | null }>
 }
 type Flags = { data: { flags: Array<{ userId: string; anonymousName: string | null }> } }
 
@@ -334,5 +334,42 @@ describe("an admin", () => {
     expect((await patch(eventA, ben, "mute")).status).toBe(200)
     expect(await status(ben)).toBe("muted")
     expect((await patch(eventA, ben, "unmute")).status).toBe(200)
+  })
+})
+
+describe("a ban says which side made it, never who (SCRUM-1632)", () => {
+  /** What each of the three viewers reads about Ben's ban, and that no moderator is named to any of them. */
+  async function expectBannedBy(side: string | null) {
+    const moderators = await db.user.findMany({ where: { id: { in: [host, colleague, owner, admin, stranger] } }, select: { name: true } })
+    expect(moderators).toHaveLength(5)
+    for (const [role, viewer] of [["organizer", host], ["venue_owner", owner], ["app_admin", admin]] as const) {
+      as(role, viewer)
+      const { wire, body } = await feed(eventA)
+      expect(body.members.find((m) => m.anonymousName === "Loud Heron")).toMatchObject({ status: "banned", bannedBy: side })
+      for (const { name } of moderators) expect(wire).not.toContain(name)
+    }
+  }
+
+  afterEach(async () => {
+    as("organizer", host)
+    expect((await patch(eventA, roomHandle(eventA, ben), "unban")).status).toBe(200)
+  })
+
+  it.each([
+    ["the organiser", "organizer" as const, () => host, "the organizer"],
+    ["the organiser's staff", "organizer" as const, () => colleague, "the organizer"],
+    ["the venue", "venue_owner" as const, () => owner, "the venue"],
+    ["an admin", "app_admin" as const, () => admin, "Blend'n staff"],
+  ])("a ban by %s", async (_label, role, who, side) => {
+    as(role, who())
+    expect((await patch(eventA, roomHandle(eventA, ben), "ban")).status).toBe(200)
+    await expectBannedBy(side)
+  })
+
+  it("a ban by somebody on neither side any more names no side", async () => {
+    as("organizer", host)
+    expect((await patch(eventA, roomHandle(eventA, ben), "ban")).status).toBe(200)
+    await db.chat_group_members.updateMany({ where: { chat_group_id: groupA, user_id: ben }, data: { banned_by: stranger } })
+    await expectBannedBy(null)
   })
 })
