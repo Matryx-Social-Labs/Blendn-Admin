@@ -3497,8 +3497,8 @@ friends route a stranger can reach. It says only the owner's **first name** and
 one photo — no full name, id or friend state, since the link may have been
 forwarded — and refuses with the same 404 for a malformed, unknown or reset
 token or a deleted or suspended owner. A caller who sends a bearer token also
-gets the block rule, so the public door never shows what the signed-in one
-hides.
+gets the signed-in link's rule, so the public door never shows what the
+signed-in one hides.
 
 ## Crews
 
