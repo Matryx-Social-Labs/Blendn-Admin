@@ -519,6 +519,31 @@ describe("deciding a no-account event claim (SCRUM-1375)", () => {
   })
 })
 
+describe("an event claim filed signed in (SCRUM-1638)", () => {
+  it("records who filed it", async () => {
+    const hostId = await makeUser(testId("cfe_host"), "organizer")
+    users.push(hostId)
+    const orgId = await org()
+    await db.organisation_members.create({ data: { org_id: orgId, user_id: hostId, role: "owner" } })
+    const eventId = await makeEvent(hostId)
+    events.push(eventId)
+    const start = new Date(Date.now() + 3 * 86_400_000)
+    await db.events.update({
+      where: { id: eventId },
+      data: { curated_at: new Date(), start_time: start, end_time: new Date(start.getTime() + 3 * 3_600_000) },
+    })
+    mockGetAuth.mockResolvedValue({ user: { id: hostId, role: "organizer" } })
+
+    const result = await fileEventClaim({ eventId, contactEmail: "bookings@itest.invalid" })
+    if (!result.ok) throw new Error(result.error)
+    expect(await db.event_claims.findUniqueOrThrow({ where: { id: result.claimId } })).toMatchObject({
+      org_id: orgId,
+      onboarding_id: null,
+      filed_by: hostId,
+    })
+  })
+})
+
 describe("the public claim actions take any input without a 500", () => {
   it("refuses a null input, non-string fields and an oversized address — quickly", async () => {
     const venueId = await venue()

@@ -13,9 +13,23 @@
 const mockDb = {
   $queryRaw: jest.fn((): Promise<Record<string, unknown>[]> => mockSessionRows(mockDb.user.findUnique())),
   // requireAdmin reads the role from the database (lib/current-user.ts): an admin's row.
-  user: { findUnique: jest.fn().mockResolvedValue({ role: "app_admin", suspended_at: null, deletedAt: null, password_changed_at: null, sessions_revoked_at: null }) },
+  user: {
+    findUnique: jest.fn().mockResolvedValue({ role: "app_admin", suspended_at: null, deletedAt: null, password_changed_at: null, sessions_revoked_at: null }),
+    // The person who filed while signed in, by their account.
+    findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      where.id.in.includes("host2") ? [{ id: "host2", email: "host@toit.in", name: "Test Host" }] : []
+    ),
+  },
   event_claims: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-  organiser_onboarding_requests: { findUnique: jest.fn() },
+  organiser_onboarding_requests: {
+    findUnique: jest.fn(),
+    // Read by the confirmed-address rule: only the applications whose link was clicked.
+    findMany: jest.fn(async ({ where }: { where: { id: { in: string[] }; email_verified_at: unknown } }): Promise<{ id: string }[]> => {
+      expect(where.email_verified_at).toEqual({ not: null })
+      const request = await mockDb.organiser_onboarding_requests.findUnique({})
+      return request?.email_verified_at ? where.id.in.map((id) => ({ id })) : []
+    }),
+  },
   events: { update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   $transaction: jest.fn(),
 }
@@ -159,10 +173,9 @@ describe("a claim that already has an organisation", () => {
 })
 
 describe("the claimant hears the decision (SCRUM-117)", () => {
-  it("a decline reaches the address on the claim with the reason, even with no account", async () => {
+  it("a decline reaches the confirmed address on the claim with the reason, even with no account", async () => {
     noAccountClaim()
-    // Declining waits for nothing: the address is not confirmed here.
-    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in", email_verified_at: null })
+    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in", email_verified_at: CONFIRMED })
     const { notified } = await decideEventClaim("c1", "decline", "The listing is not yours to run.")
     expect(notified).toBe(true)
     expect(sent).toEqual([
@@ -174,12 +187,49 @@ describe("the claimant hears the decision (SCRUM-117)", () => {
   })
 
   it("an approval reaches them with a link to the event", async () => {
-    mockDb.event_claims.findUnique.mockResolvedValue({
-      id: "c2", status: "pending", org_id: "org2", onboarding_id: null, contact_email: "x@y.z", event: claimable,
-    })
+    signedInClaim({ filed_by: "host2" })
     await decideEventClaim("c2", "approve")
-    expect(sent[0]).toMatchObject({ to: "x@y.z", subject: "Your claim on the event Indie Sundowner was approved" })
+    expect(sent[0]).toMatchObject({ to: "host@toit.in", subject: "Your claim on the event Indie Sundowner was approved" })
     expect(sent[0].text).toContain("/dashboard/events/e1")
+  })
+})
+
+function signedInClaim(overrides: { filed_by: string | null }) {
+  mockDb.event_claims.findUnique.mockResolvedValue({
+    id: "c2", status: "pending", org_id: "org2", onboarding_id: null, contact_email: "x@y.z", event: claimable, ...overrides,
+  })
+}
+
+describe("a decision is mailed only to an address somebody proved (SCRUM-1638)", () => {
+  const REASON = "The listing is not yours to run."
+  /** Decided all the same, nothing sent, and the record says so. */
+  function expectDeclinedInSilence() {
+    expect(sent).toEqual([])
+    expect(mockDb.event_claims.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "declined" }) }))
+    expect(auditLog).toHaveBeenCalledTimes(1)
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "event_claim.declined", details: expect.objectContaining({ emailSent: false, emailSkipped: "address_unconfirmed" }) })
+    )
+  }
+
+  it("declines a claim whose application's address was never confirmed, and writes to nobody", async () => {
+    noAccountClaim()
+    mockDb.organiser_onboarding_requests.findUnique.mockResolvedValue({ org_id: null, contact_email: "events@toit.in", email_verified_at: null })
+    expect(await decideEventClaim("c1", "decline", REASON)).toEqual({ notified: false })
+    expectDeclinedInSilence()
+  })
+
+  it("writes to the account of whoever filed it signed in, never to the address they typed", async () => {
+    signedInClaim({ filed_by: "host2" })
+    expect(await decideEventClaim("c2", "decline", REASON)).toEqual({ notified: true })
+    expect(sent.map((m) => m.to)).toEqual(["host@toit.in"])
+    expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ details: expect.not.objectContaining({ emailSkipped: expect.anything() }) }))
+  })
+
+  it("writes to nobody when a signed-in claim does not say who filed it", async () => {
+    signedInClaim({ filed_by: null })
+    expect(await decideEventClaim("c2", "decline", REASON)).toEqual({ notified: false })
+    expectDeclinedInSilence()
   })
 })
 
