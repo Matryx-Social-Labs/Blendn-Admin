@@ -3139,13 +3139,18 @@ friends, `GET /friends/:id` has `conversationId: null` and `POST
 `friend_requests.held_at` (migration `20261022120000_friend_request_held`)
 records it. A held request is shown only on a positive test — the pair's
 conversation is open AND both sides have revealed — so a closed conversation
-never releases anything, and an unmatch (or block) deletes what was held.
+never releases anything, and an unmatch before both swap (or a block) deletes what was held.
 Asking again after a withdrawal while the pair is still pseudonymous is held
 too. A released request is announced exactly once (the release clears `held_at`
 in one statement and only what it cleared is pushed) and carries no `via`: it
 may have come by invite link. Migration `20261022140000_pseudonym_and_held_backfills`
 repaired existing rows (a conversation with one null pseudonym becomes
 `Attendee`; requests between a pair still pseudonymous became held).
+
+**A request may stay held for good** (SCRUM-1635), one that was waiting too: no
+push, not in `incoming`, not open in the bell, and `404` to an accept or a "Not now"
+by its id, as one taken back. To its sender it is `{ state: "requested" }`, a request
+like any other. Two people who are friends already stay friends.
 
 `GET /events/:id/peer-ratings` lists the people you matched with **at that
 event** (conversations born of a mutual like there), each by the id the inbox
@@ -3492,8 +3497,8 @@ friends route a stranger can reach. It says only the owner's **first name** and
 one photo — no full name, id or friend state, since the link may have been
 forwarded — and refuses with the same 404 for a malformed, unknown or reset
 token or a deleted or suspended owner. A caller who sends a bearer token also
-gets the block rule, so the public door never shows what the signed-in one
-hides.
+gets the signed-in link's rule, so the public door never shows what the
+signed-in one hides.
 
 ## Crews
 
@@ -3854,8 +3859,8 @@ the join, under the crew lock, and a full crew is `409` with the link unspent; s
 is being in 10 crews. Joining makes you and the sharer **friends** in the same
 transaction. Already in: your room back, nothing spent. Every way a link cannot
 be used — malformed, unknown, used, revoked, lapsed, its sharer gone, the crew
-ended or hidden, you kept apart (a block or a closed conversation) from anybody
-in it — is the friend link's one `404` (`errorCode: NOT_FOUND`, `reasonCode:
+ended or hidden, or you are kept apart from somebody in it — is the friend link's
+one `404` (`errorCode: NOT_FOUND`, `reasonCode:
 INVITE_UNAVAILABLE`), and spends nothing. Links you shared or joined by are
 deleted with your account. Decided per advisor, 2026-11-21.
 

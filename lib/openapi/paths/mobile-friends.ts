@@ -19,7 +19,7 @@ const REASONS =
 
 const SAME_404 =
   "Every refusal a stranger could reach — unknown, malformed or reset token, deleted account, a block either way, " +
-  "a pair who left each other, a user id you have no relationship with — answers with the same 404, so nothing here " +
+  "a pair who left each other or are otherwise kept apart, a user id you have no relationship with — answers with the same 404, so nothing here " +
   "tells anyone whether a person uses the app. The same body carries `reasonCode` — `PERSON_UNAVAILABLE` (asking by `userId`), " +
   "`INVITE_UNAVAILABLE` (a link) or `REQUEST_UNAVAILABLE` (answering a request) — which names what was asked for, never why it is out of reach. " +
   "`errorCode` stays `NOT_FOUND`. "
@@ -243,7 +243,7 @@ registry.registerPath({
     "**No authentication** — for the invite screen before sign-up. Rate-limited per IP (20 a minute). Returns only the owner's FIRST name and one photo: " +
     "not the full name, not a user id, not a friend state — the link may have been forwarded. " +
     "404 `NOT_FOUND` (the same one as `GET /friends/invite/{token}`) for a malformed, unknown or reset token, or a deleted or suspended owner. " +
-    "Send a bearer token if you have one and the block rule applies too: a block either way, or a pair who left each other, is the same 404.",
+    "Send a bearer token if you have one and the signed-in link's rule applies too: a block either way, or a pair who left each other or are otherwise kept apart, is the same 404.",
   security: [],
   request: { params: z.object({ token: z.string() }) },
   responses: {

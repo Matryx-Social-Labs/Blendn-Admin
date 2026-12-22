@@ -207,25 +207,29 @@ export async function friendState(viewerId: string, otherId: string): Promise<Fr
   if (friends) return "friends"
   if (requests.some((r) => r.sender_id === viewerId)) return "requested"
   // Theirs, held: the recipient is not told until the conversation is open and
-  // both have revealed (a POSITIVE test: a closed one never releases).
+  // both have revealed (a POSITIVE test: a closed one never releases), and never
+  // across a report.
   const [user1_id, user2_id] = conversationPair(viewerId, otherId)
-  const released = requests.some((r) => r.held_at !== null)
-    ? heldMayShow(await db.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: matchSelect }))
-    : false
+  const released =
+    requests.some((r) => r.held_at !== null) &&
+    heldMayShow(await db.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: matchSelect })) &&
+    (await reportsBetween([viewerId], [otherId])).size === 0
   if (requests.some((r) => r.held_at === null || released)) return "incoming"
   return "none"
 }
 
 /** What `readPair` needs: the transaction client or `db`. */
-type PairReader = Pick<Prisma.TransactionClient, "user" | "blocked_users" | "private_conversations">
+type PairReader = Pick<Prisma.TransactionClient, "user" | "blocked_users" | "private_conversations" | "friendships" | "user_reports">
 
 /**
- * The three facts every friend decision about a pair rests on, read together:
- * the other account is alive, nobody has blocked anybody, and the pair's
- * conversation (if any) is still open. Takes the client so a request can re-ask
+ * The facts every friend decision about a pair rests on, read together. They are
+ * `connectable` when the other account is alive, nobody has blocked anybody, and
+ * the pair's conversation (if any) is still open. `reported`: one has reported the
+ * other and they are not friends, so nothing may make them friends (SCRUM-1635);
+ * two who are friends already stay so. Takes the client so a request can re-ask
  * it inside the pair's lock (`requestFriend`).
  *
- * **Always the same three queries**, whatever the answer — even for the
+ * **Always the same five queries**, whatever the answer — even for the
  * caller themselves, which is what a route passes when a link resolved to
  * nobody. A refusal that returned early would be faster than one that looked,
  * and "this link was reset" would be distinguishable by its timing from "the
@@ -233,7 +237,7 @@ type PairReader = Pick<Prisma.TransactionClient, "user" | "blocked_users" | "pri
  */
 async function readPair(client: PairReader, askerId: string, otherId: string) {
   const [user1_id, user2_id] = conversationPair(askerId, otherId)
-  const [other, blocked, conversation] = await Promise.all([
+  const [other, blocked, conversation, friendship, reports] = await Promise.all([
     client.user.findFirst({ where: { id: otherId, ...REACHABLE }, select: { id: true } }),
     client.blocked_users.findFirst({
       where: {
@@ -248,35 +252,42 @@ async function readPair(client: PairReader, askerId: string, otherId: string) {
       where: { user1_id_user2_id: { user1_id, user2_id } },
       select: matchSelect,
     }),
+    client.friendships.findUnique({ where: pairWhere(askerId, otherId), select: { id: true } }),
+    reportsBetween([askerId], [otherId], client),
   ])
   const connectable = askerId !== otherId && other !== null && blocked === null && conversation?.closed_at == null
-  return { connectable, conversation }
+  const friends = friendship !== null
+  return { connectable, conversation, friends, reported: !friends && reports.size > 0 }
 }
 
 /**
  * Could `askerId` be connected to `otherId` at all?
  *
  * False for anything a stranger must not be able to tell apart from a link
- * that does not exist: a deleted account, a block in either direction, or a
+ * that does not exist: a deleted account, a block in either direction, a
  * pair who left each other (unmatch is permanent, as it is for message
- * requests). Callers answer all of them with the same 404.
+ * requests), or a report either way between two who are not friends. Callers
+ * answer all of them with the same 404. Pass the transaction to ask it under
+ * the pair's lock.
  */
-export async function mayConnect(askerId: string, otherId: string): Promise<boolean> {
-  return (await readPair(db, askerId, otherId)).connectable
+export async function mayConnect(askerId: string, otherId: string, client: PairReader = db): Promise<boolean> {
+  const { connectable, reported } = await readPair(client, askerId, otherId)
+  return connectable && !reported
 }
 
 /**
- * `readPair(...).connectable` for many pairs at once, in three queries: both
- * accounts alive, no block either way, the pair's conversation (if any) not
- * closed. The batched form of the same rule, so a release of held requests
- * cannot disagree with the single-pair paths (`requestFriend`, `befriendIn`).
+ * `mayConnect` for many pairs at once, in four queries: both accounts alive, no
+ * block and no report either way, the pair's conversation (if any) not closed.
+ * The batched form of the same rule, so a release of held requests cannot
+ * disagree with the single-pair paths (`requestFriend`, `befriendIn`). It does
+ * not ask for a friendship: friends have no request waiting.
  * Returns the keys (`a|b`, the canonical pair order) of the pairs that may still
  * be connected.
  */
 export async function connectablePairs(client: PairReader, pairs: readonly (readonly [string, string])[]): Promise<Set<string>> {
   if (pairs.length === 0) return new Set()
   const people = [...new Set(pairs.flat())]
-  const [dead, blocks, conversations] = await Promise.all([
+  const [dead, blocks, conversations, reported] = await Promise.all([
     client.user.findMany({ where: { id: { in: people }, NOT: REACHABLE }, select: { id: true } }),
     client.blocked_users.findMany({
       where: { OR: pairs.map(([a, b]) => ({ OR: [{ blocker_id: a, blocked_id: b }, { blocker_id: b, blocked_id: a }] })) },
@@ -286,6 +297,7 @@ export async function connectablePairs(client: PairReader, pairs: readonly (read
       where: { closed_at: { not: null }, OR: pairs.map(([user1_id, user2_id]) => ({ user1_id, user2_id })) },
       select: { user1_id: true, user2_id: true },
     }),
+    reportsBetween(pairs.map(([a]) => a), pairs.map(([, b]) => b), client),
   ])
   const gone = new Set(dead.map((u) => u.id))
   const blocked = new Set(blocks.map((b) => conversationPair(b.blocker_id, b.blocked_id).join("|")))
@@ -293,7 +305,7 @@ export async function connectablePairs(client: PairReader, pairs: readonly (read
   return new Set(
     pairs
       .map(([a, b]) => conversationPair(a, b))
-      .filter(([a, b]) => !gone.has(a) && !gone.has(b) && !blocked.has(`${a}|${b}`) && !closed.has(`${a}|${b}`))
+      .filter(([a, b]) => !gone.has(a) && !gone.has(b) && !blocked.has(`${a}|${b}`) && !closed.has(`${a}|${b}`) && !reported.has(`${a}|${b}`))
       .map((p) => p.join("|"))
   )
 }
@@ -337,7 +349,10 @@ export interface MatchStanding {
   standing: "revealed" | "pending" | "none"
 }
 
-/** Three queries, whatever the answer: see `readPair`. */
+/**
+ * The same queries whatever the answer: see `readPair`. A report does not change
+ * it: an offer that vanished would tell the person it is about.
+ */
 export async function matchStanding(askerId: string, otherId: string): Promise<MatchStanding> {
   const { connectable, conversation } = await readPair(db, askerId, otherId)
   if (!connectable || !conversation || !isOpenMatch(conversation)) return { standing: "none" }
@@ -371,6 +386,10 @@ export async function revealedMatch(me: string, other: string): Promise<boolean>
  * `via: "match"`, still a match both revealed in) is asked again here under the
  * pair's lock, because an unmatch or a block between the caller's check and this
  * write would otherwise let the request through. `"refused"` is that answer.
+ *
+ * Across a report either way (SCRUM-1635) a link is refused, and an ask from a
+ * match is answered `"requested"` and held for good, with whatever was already
+ * waiting between the two: nothing reaches the other person, and nobody is told.
  */
 export async function requestFriend(
   senderId: string,
@@ -382,17 +401,18 @@ export async function requestFriend(
 
     // The caller checked before taking the lock; an unmatch or a block holds the
     // same lock, so what it did is visible now and the answer can be re-asked.
-    const { connectable, conversation } = await readPair(tx, senderId, recipientId)
-    if (!connectable || (via === "match" && !(conversation && isRevealedMatch(conversation)))) {
+    const { connectable, conversation, friends, reported } = await readPair(tx, senderId, recipientId)
+    if (!connectable || (via === "match" ? !(conversation && isRevealedMatch(conversation)) : reported)) {
       return { state: "refused" as const }
     }
+    if (friends) return { state: "friends" as const }
+    if (reported) await holdRequestsBetween(tx, senderId, recipientId)
 
     // A pair still pseudonymous to each other is not befriended yet: the
     // request is recorded and held, and delivered once both have revealed.
-    const holding = holdingPair(conversation)
+    const holding = reported || holdingPair(conversation)
 
-    const [friends, theirs, mine] = await Promise.all([
-      tx.friendships.findUnique({ where: pairWhere(senderId, recipientId), select: { id: true } }),
+    const [theirs, mine] = await Promise.all([
       tx.friend_requests.findUnique({
         where: { sender_id_recipient_id: { sender_id: recipientId, recipient_id: senderId } },
         select: { withdrawn_at: true },
@@ -402,8 +422,6 @@ export async function requestFriend(
         select: { id: true, withdrawn_at: true, held_at: true },
       }),
     ])
-    if (friends) return { state: "friends" as const }
-
     if (theirs && !theirs.withdrawn_at && !holding) {
       const made = await befriendIn(tx, senderId, recipientId)
       return made ? { state: "friends" as const, accepted: true } : { state: "requested" as const }
@@ -442,17 +460,26 @@ export async function requestFriend(
   return outcome.state
 }
 
+/** Take back from both lists whatever is waiting between the two: each still reads their own ask as "requested". */
+export const holdRequestsBetween = (tx: Prisma.TransactionClient, a: string, b: string) =>
+  tx.friend_requests.updateMany({ where: { ...eitherWay(a, b), held_at: null }, data: { held_at: new Date() } })
+
 /**
  * Write the friendship and clear every request between the pair, inside the
  * caller's locked transaction — after checking, under that lock, that the pair
  * can still be connected (`readPair`: alive, not blocked, not closed). False
- * (and the requests cleared) if not.
+ * (and the requests cleared) if not. Across a report it is false too, and the
+ * requests are held rather than cleared: their sender is not told.
  */
 export async function befriendIn(tx: Prisma.TransactionClient, a: string, b: string): Promise<boolean> {
   // The whole eligibility question, not only a block: an unmatch, a deleted
   // account or a block that landed after the accept's first check. Both an
   // accept and the auto-accept of a request that was waiting come through here.
-  const { connectable, conversation } = await readPair(tx, a, b)
+  const { connectable, conversation, reported } = await readPair(tx, a, b)
+  if (connectable && reported) {
+    await holdRequestsBetween(tx, a, b)
+    return false
+  }
   // Still pseudonymous to each other: nothing is made, and nothing is cleared,
   // so the request waits for the reveal (`releaseHeldRequests`).
   if (connectable && holdingPair(conversation)) return false
@@ -481,25 +508,21 @@ export async function befriendIn(tx: Prisma.TransactionClient, a: string, b: str
 
 /**
  * The recipient says yes. Returns false when the request is not theirs to
- * answer, is gone or withdrawn — the same answer either way.
+ * answer, is gone, held or withdrawn — the same answer every way.
  *
  * Under the pair's lock, so an accept and a block cannot interleave: whichever
  * takes the lock second sees the other's result.
  */
 export async function acceptFriendRequest(requestId: string, recipientId: string): Promise<boolean> {
   const request = await db.friend_requests.findFirst({
-    where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+    where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
     select: { sender_id: true },
   })
   if (!request) return false
-  if (!(await mayConnect(recipientId, request.sender_id))) {
-    await db.friend_requests.deleteMany({ where: { id: requestId } })
-    return false
-  }
   const made = await db.$transaction(async (tx) => {
     await lockPair(tx, recipientId, request.sender_id)
     const still = await tx.friend_requests.findFirst({
-      where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+      where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
       select: { id: true },
     })
     return still ? befriendIn(tx, recipientId, request.sender_id) : false
@@ -550,8 +573,8 @@ export async function releaseHeldRequests(userIds: readonly string[]): Promise<v
       select: matchSelect,
     })
     const open = new Set(conversations.filter(heldMayShow).map((c) => `${c.user1_id}|${c.user2_id}`))
-    // Open and both revealed AND still connectable: a block or a deleted account
-    // since the request was held keeps it held (and unreleased) for good.
+    // Open and both revealed AND still connectable: a block, a report or a deleted
+    // account since the request was held keeps it held (and unreleased) for good.
     const alive = await connectablePairs(tx, pairs)
     const releasable = pairs.filter(([a, b]) => open.has(`${a}|${b}`) && alive.has(`${a}|${b}`))
     if (releasable.length === 0) return { requests: [], friends: [] as [string, string][] }
@@ -610,7 +633,7 @@ export async function releaseHeldRequests(userIds: readonly string[]): Promise<v
  */
 export async function dismissFriendRequest(requestId: string, recipientId: string): Promise<boolean> {
   const result = await db.friend_requests.updateMany({
-    where: { id: requestId, recipient_id: recipientId, withdrawn_at: null },
+    where: { id: requestId, recipient_id: recipientId, held_at: null, withdrawn_at: null },
     data: { dismissed_at: new Date() },
   })
   return result.count > 0
