@@ -159,7 +159,10 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     await expectNothingOpened(w)
   })
 
-  it("a request blocked while its conversation opens stays blocked, and the conversation is rolled back", async () => {
+  it.each([
+    ["blocked", 400],
+    ["declined", 404],
+  ] as const)("a request %s while its conversation opens stays so, answers %i as a later try does, and the conversation is rolled back", async (status, code) => {
     const w = await pending()
     let accepting!: Promise<Response>
     await db.$transaction(
@@ -168,12 +171,14 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
         await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
         accepting = accept(w)
         await untilQueuedOnARow()
-        await db.message_requests.update({ where: { id: w.requestId }, data: { status: "blocked" } })
+        await db.message_requests.update({ where: { id: w.requestId }, data: { status } })
       },
       { timeout: 20_000 }
     )
-    expect((await accepting).status).toBe(500)
-    expect(await statusOf(w)).toBe("blocked")
+    const lost = await read(await accepting)
+    expect(lost.status).toBe(code)
+    expect(lost).toEqual(await read(await accept(w)))
+    expect(await statusOf(w)).toBe(status)
     await expectNothingOpened(w)
   })
 

@@ -347,3 +347,45 @@ describe("message requests: a closed pair's handle answers as a stranger's", () 
     expect((await ask(v, roomHandle(roomB, x.id))).status).toBe(201)
   })
 })
+
+describe("message requests across a report (SCRUM-1630)", () => {
+  const report = (by: Person, about: Person) => db.user_reports.create({ data: { reporter_id: by.id, reported_id: about.id, reason: "harassment" } })
+  const requests = (from: Person, to: Person) => db.message_requests.count({ where: { sender_id: from.id, recipient_id: to.id } })
+  /** All of an answer but what differs between any two requests: the id, the time and the ref given. */
+  const shape = ({ status, headers, body }: Awaited<ReturnType<typeof ask>>) => ({
+    status,
+    headers,
+    body: { ...body, data: { request: { ...body.data?.request, id: "", createdAt: "", recipientId: "", recipient: "" } } },
+  })
+
+  it.each([
+    ["by room handle", (p: Person) => roomHandle(roomB, p.id)],
+    ["by raw id", (p: Person) => p.id],
+  ])("somebody the recipient reported is answered as anybody else, %s, every time, and it reaches nobody", async (_, ref) => {
+    const [v, x, s] = [await person("cpr-v"), await person("cpr-x"), await person("cpr-s")]
+    await report(x, v)
+    const pushes = jest.spyOn(push, "sendPushNotification")
+
+    const toX = await ask(v, ref(x))
+    const toS = await ask(v, ref(s))
+    expect(toS.status).toBe(201)
+    expect(shape(toX)).toEqual(shape(toS))
+    expect(toX.body.data.request.recipientId).toBe(ref(x))
+    expect(shape(await ask(v, ref(x)))).toEqual(shape(toX))
+
+    expect([await requests(v, x), await requests(v, s)]).toEqual([0, 1])
+    expect(await db.notifications.count({ where: { user_id: x.id } })).toBe(0)
+    expect(pushes.mock.calls.map(([p]) => p.userId)).toEqual([s.id])
+    // Both asks hold a slot in the unanswered cap, as real ones would.
+    expect(await peek(`mr:silent:${v.id}`)).toBe(2)
+  })
+
+  it("the one who reported still asks as before", async () => {
+    const [x, v] = [await person("cps-x"), await person("cps-v")]
+    await report(x, v)
+    const pushes = jest.spyOn(push, "sendPushNotification")
+    expect((await ask(x, roomHandle(roomB, v.id))).status).toBe(201)
+    expect(await requests(x, v)).toBe(1)
+    expect(pushes.mock.calls.map(([p]) => p.userId)).toEqual([v.id])
+  })
+})
