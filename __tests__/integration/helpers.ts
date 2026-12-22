@@ -58,6 +58,10 @@ export async function closeDb() {
    * belongs to this file's fixtures, deleted by now; a suite that reads the rows flushes them itself.
    */
   resetProductEventCache()
+  // And the ends of Go Lives the file left open (`lib/live-timers.ts`): up to hours away, in a later file's run. Read off
+  // the globalThis, because importing the module would load the checkout into every suite.
+  const live = globalThis as typeof globalThis & { __blendnLiveTimers?: Map<string, NodeJS.Timeout> }
+  live.__blendnLiveTimers?.forEach((timer) => clearTimeout(timer))
   await db.$disconnect()
   await pool.end()
   /*
