@@ -214,6 +214,19 @@ export function verifyAccessToken(token: string): DecodedToken | null {
 }
 
 /**
+ * The account of a refresh token we signed that has not expired, or `null`. The
+ * signature only: whether its session still stands is `verifyRefreshToken`'s.
+ */
+export function refreshTokenAccount(token: string): string | null {
+  try {
+    const decoded = jwt.verify(token, getJwtSecret()) as DecodedToken
+    return decoded.type === "refresh" ? decoded.userId : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Store a hashed refresh token in the database
  * Uses the JWT's jti claim as the record ID for lookups
  */
