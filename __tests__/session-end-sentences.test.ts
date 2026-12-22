@@ -1,17 +1,15 @@
 /**
- * Two sentences the phone app reads word for word. An installed build that gets no reason code tells why a session ended,
- * or why a sign-in was refused, from the text (`lib/sessionEnd.ts` in the app's repo, `Matryx-Social-Labs/Blendn`), and
- * pins its own copy in `__tests__/sessionEndSentences.test.ts` there. Reworded here alone, those builds tell a suspended
- * person only that they were signed out (SCRUM-93). To change one, change both pins, and keep the first words.
+ * Two sentences the phone app reads by their first words (`lib/sessionEnd.ts` and `lib/accountStateCopy.ts` in its repo,
+ * `Matryx-Social-Labs/Blendn`): a build that does not read `reasonCode` tells the two accounts apart by them, and every
+ * build takes the suspended screen's title off the front of the first. The app pins its own copy in
+ * `__tests__/sessionEndSentences.test.ts` there. To change one, change both pins, and keep the first words.
  *
  * The third sentence it reads, "Account not found", is pinned through the Google and Apple routes in
  * `integration/flow15-system-codes.itest.ts`.
  */
-process.env.MOBILE_JWT_SECRET = "test-secret-at-least-32-characters-long!!"
 
 // `jose` ships ESM-only and ts-jest can't transform it; only Apple token verification reaches it.
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
-jest.mock("@/lib/db", () => ({ db: {} }))
 
 import { accountRefusal } from "@/lib/account-refusal"
 
