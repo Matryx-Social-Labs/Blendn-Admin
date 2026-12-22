@@ -58,6 +58,23 @@ async function world() {
   const [a, b, c] = await Promise.all([person("cl-a"), person("cl-b"), person("cl-c")])
   await db.blocked_users.create({ data: { blocker_id: v.id, blocked_id: b.id } })
 
+  // Two rooms the list must not show, each with a line in it (SCRUM-1597): an event's the host banned them from, and a
+  // crew's since dissolved, its room still open so that the door is what refuses. First, as only the last arrival is open.
+  const e0 = await liveEvent(host.id)
+  await arrive(e0.eventId, e0.occurrenceId, a, "Heron A0")
+  await arrive(e0.eventId, e0.occurrenceId, v, "Otter V0")
+  const r0 = await db.chat_groups.findUniqueOrThrow({ where: { event_id: e0.eventId }, select: { id: true } })
+  await say(r0.id, a.id, 50)
+  await db.chat_groups.update({ where: { id: r0.id }, data: { last_message_at: at(50) } })
+  await db.chat_group_members.update({
+    where: { chat_group_id_user_id: { chat_group_id: r0.id, user_id: v.id } },
+    data: { status: "banned", banned_by: host.id },
+  })
+  const gone = await crewOf(a, [v], "Gone Corner")
+  await say(gone.roomId, a.id, 51)
+  await db.chat_groups.update({ where: { id: gone.roomId }, data: { last_message_at: at(51) } })
+  await db.crews.update({ where: { id: gone.crewId }, data: { dissolved_at: at(52) } })
+
   const e1 = await liveEvent(host.id)
   for (const [p, name] of [[v, "Otter V"], [a, "Heron A"], [b, "Lynx B"], [c, "Wren C"]] as [Person, string][]) await arrive(e1.eventId, e1.occurrenceId, p, name)
   const r1 = await db.chat_groups.findUniqueOrThrow({ where: { event_id: e1.eventId }, select: { id: true } })
@@ -114,6 +131,7 @@ describe("the chat list's response", () => {
     expect(res.status).toBe(200)
     expect(res.body.data.groups).toHaveLength(3)
     expect(res.body.data.rooms).toHaveLength(2)
+    expect(JSON.stringify(res.body)).not.toMatch(/line at 5[01]|Gone Corner/) // the rooms the door refuses
     expect(normalise(res.body.data, new Map(), mine)).toMatchSnapshot()
   })
 
