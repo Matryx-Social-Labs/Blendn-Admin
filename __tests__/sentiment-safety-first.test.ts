@@ -260,6 +260,9 @@ describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () =
     "a guy pushed me upstairs",
     "he pushed up against me",
     "he hit me with a bottle",
+    // "in" is part of "in touch" only.
+    "he came in pushing people",
+    "he walked in touching my waist",
     // One line for each person and each word before one.
     "he pushed against me",
     "he pushed us",

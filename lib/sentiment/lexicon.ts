@@ -34,8 +34,8 @@ const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
       // Touch, push and hit are everyday words ("keep in touch", "hit the bar", "hit me up"), so each is a cue only when
       // a person follows it. Wide, as above: "this song hit me" is one, and the model clears it. A name or "the poor girl"
       // is past a word list: those, and any other use, go to the model with their room (AMBIGUITY_MARKERS).
-      /(?<!\bin\s)\b(?!hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b)(?:touch|push|hit)(?:e?s|ed|t?ing)?\s+(?:(?:up\s+)?(?:on|into|against|by)\s+)?(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b/i,
-      /(?<!\bin\s)\btouch(?:es|ed|ing)?\s+my\b/i,
+      /\b(?!(?<=\bin\s)touch\b|hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b)(?:touch|push|hit)(?:e?s|ed|t?ing)?\s+(?:(?:up\s+)?(?:on|into|against|by)\s+)?(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b/i,
+      /\b(?!(?<=\bin\s)touch\b)touch(?:es|ed|ing)?\s+my\b/i,
       // Following is the pattern most often reported calmly and in the third
       // person — "a man has been following us" read as neutral chatter in an
       // earlier version of this list, which is the false negative this whole
