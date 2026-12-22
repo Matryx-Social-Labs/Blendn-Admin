@@ -282,7 +282,8 @@ export async function firstReportsBetween(
   bs: readonly string[],
   client: Pick<Prisma.TransactionClient, "user_reports"> = db
 ): Promise<Map<string, Date>> {
-  const [A, B] = [[...as], [...bs]]
+  // Once each: somebody in ten crews comes ten times, and each id is bound twice.
+  const [A, B] = [[...new Set(as)], [...new Set(bs)]]
   const rows = await client.user_reports.findMany({
     where: { OR: [{ reporter_id: { in: A }, reported_id: { in: B } }, { reporter_id: { in: B }, reported_id: { in: A } }] },
     select: { reporter_id: true, reported_id: true, created_at: true },

@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 
 import { reportsBetween } from "../conversations"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 
 /**
  * Who is kept apart, for every crew surface (plan v2 §6 Safety).
@@ -28,12 +29,12 @@ export async function blocksBetween(
 ): Promise<Set<string>> {
   if (as.length === 0 || bs.length === 0) return new Set()
   const [A, B] = [[...as], [...bs]]
-  const [blocks, closed] = await Promise.all([
-    client.blocked_users.findMany({
+  const [blocks, closed] = await readAll(client, [
+    () => client.blocked_users.findMany({
       where: { OR: [{ blocker_id: { in: A }, blocked_id: { in: B } }, { blocker_id: { in: B }, blocked_id: { in: A } }] },
       select: { blocker_id: true, blocked_id: true },
     }),
-    client.private_conversations.findMany({
+    () => client.private_conversations.findMany({
       where: {
         closed_at: { not: null },
         OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }],
@@ -57,10 +58,10 @@ export async function crewApartBetween(
   client: Reader & Pick<Prisma.TransactionClient, "friendships" | "user_reports"> = db
 ): Promise<Set<string>> {
   const [A, B] = [[...as], [...bs]]
-  const [blocks, reports, friendships] = await Promise.all([
-    blocksBetween(A, B, client),
-    reportsBetween(A, B, client),
-    client.friendships.findMany({
+  const [blocks, reports, friendships] = await readAll(client, [
+    () => blocksBetween(A, B, client),
+    () => reportsBetween(A, B, client),
+    () => client.friendships.findMany({
       where: { OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }] },
       select: { user1_id: true, user2_id: true },
     }),

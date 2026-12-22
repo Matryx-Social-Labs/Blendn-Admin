@@ -119,9 +119,9 @@ export interface CrewCard {
   /** Whether your side has waved at them tonight ("✓ Waved"). A like from before is `youLiked` only. */
   youWaved: boolean
   /**
-   * Whether they waved at your side tonight (crews 5-A): a crew wave is shown
-   * to the crew it is for, a like never is. Cards they waved at and you have
-   * not answered come first ("Wave back").
+   * Whether they waved at your side tonight (crews 5-A): a crew wave may be
+   * shown to the crew it is for, a like never is. Cards they waved at and you
+   * have not answered come first ("Wave back").
    */
   wavedAtYou: boolean
   /**

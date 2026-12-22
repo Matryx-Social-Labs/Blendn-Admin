@@ -10,6 +10,7 @@ import { ErrorCode, errorResponse } from "../api-response"
 import { CREW } from "../constants"
 import { conversationPair } from "../conversations"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 import { friendIdsOf } from "../friends"
 import { REACHABLE } from "../room-people"
 import { logger } from "../logger"
@@ -538,12 +539,12 @@ export async function inviteToCrew(
     if (crew.hidden) return HIDDEN
     const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
 
-    const [invites, apart] = await Promise.all([
-      tx.crew_invites.findMany({
+    const [invites, apart] = await readAll(tx, [
+      () => tx.crew_invites.findMany({
         where: { crew_id: crewId },
         select: { invited_user_id: true, declined_at: true, removed_at: true, created_at: true },
       }),
-      crewApartBetween(wanted, active, tx),
+      () => crewApartBetween(wanted, active, tx),
     ])
     const rowOf = new Map(invites.map((i) => [i.invited_user_id, i]))
     const inCrew = new Set(members.map((m) => m.user_id))
@@ -619,9 +620,9 @@ export async function acceptCrewInvite(
     // Still here as the invite door reads it (`REACHABLE`): not deleted, suspended or locked.
     const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt && !m.user.profile?.under_18_since).map((m) => m.user_id)
     const [user1_id, user2_id] = conversationPair(userId, invite.invited_by)
-    const [friends, apart] = await Promise.all([
-      tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
-      crewApartBetween([userId], active, tx),
+    const [friends, apart] = await readAll(tx, [
+      () => tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
+      () => crewApartBetween([userId], active, tx),
     ])
     if (!active.includes(invite.invited_by) || !friends || apart.size > 0) return NO_CREW
     return admitLocked(tx, crewId, userId, members.length, opts, now)

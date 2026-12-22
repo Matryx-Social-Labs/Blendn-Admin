@@ -107,7 +107,7 @@ const CrewCardSchema = z
     wavedAtYou: z
       .boolean()
       .describe(
-        "Whether this crew waved at your side tonight (crews 5-A). A wave is shown to the crew it is for; a like never is. Cards that waved at you and you have not answered come first (\"Wave back\")"
+        "Whether this crew waved at your side tonight (crews 5-A). A wave may be shown to the crew it is for; a like never is. Cards that waved at you and you have not answered come first (\"Wave back\")"
       ),
     overlaps: z
       .array(OverlapSchema)
@@ -500,7 +500,7 @@ registry.registerPath({
     "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave or a like back opens the one Mix, and a wave that makes " +
     "it pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line. Waving twice is waving once; a wave over your side's " +
     "own earlier like tells them once. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
-    "`answered` (this crew has waved or liked back), and a line from a crew the reader hid is left out of their history, chat list and socket.",
+    "`answered` (this crew has waved or liked back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),

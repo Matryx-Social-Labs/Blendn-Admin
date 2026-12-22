@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { blockCounterparties, blockCounterpartiesMany, closedPairKeys, conversationPair, reportsBetween } from "./conversations"
 import { blocksBetween } from "./crews/blocks"
 import { db } from "./db"
+import { readAll } from "./db-reads"
 
 // Relative imports only (see lib/crews/blocks.ts): the socket server and the
 // crew sweeper reach this, and the custom server's graph may not touch `@/`.
@@ -204,11 +205,11 @@ export async function strangersApartBetween(
   if (as.length === 0 || bs.length === 0) return new Set()
   const [A, B] = [[...as], [...bs]]
   const across = { OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }] }
-  const [apart, reported, friendships, ended] = await Promise.all([
-    blocksBetween(A, B, client),
-    reports === REPORTS_HANDLED_BY_CALLER ? [] : reportsBetween(A, B, client),
-    client.friendships.findMany({ where: across, select: { user1_id: true, user2_id: true } }),
-    client.ended_friendships.findMany({ where: { ...across, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
+  const [apart, reported, friendships, ended] = await readAll(client, [
+    () => blocksBetween(A, B, client),
+    async () => (reports === REPORTS_HANDLED_BY_CALLER ? [] : reportsBetween(A, B, client)),
+    () => client.friendships.findMany({ where: across, select: { user1_id: true, user2_id: true } }),
+    () => client.ended_friendships.findMany({ where: { ...across, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
   ])
   const pairs = [...friendships, ...ended].flatMap((f) => [`${f.user1_id}|${f.user2_id}`, `${f.user2_id}|${f.user1_id}`])
   return new Set([...apart, ...reported, ...pairs])

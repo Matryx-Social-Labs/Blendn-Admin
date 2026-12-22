@@ -297,7 +297,7 @@ export async function GET(
           ...m,
           // The poll a `poll` message carries; absent on every other type.
           ...(m.type === "poll" ? { pollId: isHidden ? null : (poll?.id ?? null) } : {}),
-          // A `crew_waved` line only: this crew has waved or liked back.
+          // A `crew_waved` line only (`answeredWaves`).
           ...(waveAnswers.has(m.id) ? { answered: waveAnswers.get(m.id) } : {}),
           _count: { replies: repliesByParent.get(m.id) ?? 0 },
           user_id: idFor(m.user_id),

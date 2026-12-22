@@ -113,7 +113,7 @@ const NO_ROOM_FOR_ONE: CrewRefusal = {
 
 export interface LikeOutcome {
   liked: true
-  /** A wave (`POST …/wave`): the receiving side was told, or had been. */
+  /** A wave (`POST …/wave`), answered as sent. */
   waved?: true
   /** Present when this like made a Blend (or found the one it would have made). */
   blend: { blendId: string; chatGroupId: string } | null

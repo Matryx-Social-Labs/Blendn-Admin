@@ -37,7 +37,8 @@ export interface CrewWave {
   wavedBack: boolean
 }
 
-export async function crewWavesAt(viewerId: string, eventId: string): Promise<CrewWave[]> {
+/** `keptApart` is `keptApartIn(viewerId)`, for a caller that asks about several rooms. */
+export async function crewWavesAt(viewerId: string, eventId: string, keptApart?: readonly string[]): Promise<CrewWave[]> {
   const rows = await db.crew_likes.findMany({
     where: { to_user_id: viewerId, is_wave: true, occurrence: { event_id: eventId }, from_crew: { dissolved_at: null, hidden_at: null } },
     orderBy: [{ created_at: "desc" }, { id: "desc" }],
@@ -55,11 +56,12 @@ export async function crewWavesAt(viewerId: string, eventId: string): Promise<Cr
     }),
   ])
   const people = [...new Set([...members.values()].flat())]
-  const [apart, notForYou, reports] = await Promise.all([
+  const [apart, notShown, reports] = await Promise.all([
     strangersApartBetween([viewerId], people, db, REPORTS_HANDLED_BY_CALLER),
-    keptApartIn(viewerId).then((ids) => new Set(ids)),
+    keptApart ?? keptApartIn(viewerId),
     firstReportsBetween([viewerId], people),
   ])
+  const notForYou = new Set(notShown)
   const answered = new Set(back.map((b) => `${b.to_crew_id}|${b.occurrence_id}`))
   const seen = new Set<string>()
   const out: CrewWave[] = []
@@ -110,16 +112,16 @@ export async function crewWavesWaiting(
     take: SUMMARY_ROOMS,
   })
   if (nights.length === 0) return []
-  const occurrences = await db.event_occurrences.findMany({
-    where: { id: { in: nights.map((n) => n.occurrence_id) } },
-    select: { id: true, event_id: true },
-  })
+  const [occurrences, keptApart] = await Promise.all([
+    db.event_occurrences.findMany({ where: { id: { in: nights.map((n) => n.occurrence_id) } }, select: { id: true, event_id: true } }),
+    keptApartIn(viewerId),
+  ])
   const eventOf = new Map(occurrences.map((o) => [o.id, o.event_id]))
   const eventIds = [...new Set(nights.map((n) => eventOf.get(n.occurrence_id)).filter((id): id is string => !!id))]
   const out: CrewWaitingRoom[] = []
   for (const eventId of eventIds) {
     if (!(await isOpen(eventId)) || (await shut(eventId))) continue
-    const waiting = (await crewWavesAt(viewerId, eventId)).filter((w) => !w.wavedBack)
+    const waiting = (await crewWavesAt(viewerId, eventId, keptApart)).filter((w) => !w.wavedBack)
     if (waiting.length > 0) out.push({ eventId, waiting: waiting.length, latest: waiting[0] })
   }
   // By the wave shown: the read above orders by every wave, the ones not shown too.
