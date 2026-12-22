@@ -100,9 +100,13 @@ async function world() {
   return { v, mine: new Set([v.id]) }
 }
 
+// Built once, by whichever test asks first: the chat list only reads it. A test that writes makes its own people.
+let built: ReturnType<typeof world> | undefined
+const sharedWorld = () => (built ??= world())
+
 describe("the chat list's response", () => {
   it("is what the snapshot says, for a world with every branch in it", async () => {
-    const { v, mine } = await world()
+    const { v, mine } = await sharedWorld()
     await api.chatGroups(v) // warm
     const { result: res, sql } = await counter.during(() => api.chatGroups(v))
     // 43 statements before. The doors of the crew rooms are most of what is left.
@@ -126,22 +130,42 @@ describe("the chat list's response", () => {
     expect(res.body.data.pagination).toMatchObject({ page: 1, totalCount: 0 })
   })
 
+  // Measured once, read by the budgets and by their SCRUM-1597 twin, in whichever order they run.
+  let measured: Promise<{ status: number; withCrews: number; none: number }> | undefined
+  const measure = () =>
+    (measured ??= (async () => {
+      const { v } = await sharedWorld()
+      const nobody = await person("cl-nobody-w")
+      const lagged = waveCounter(40)
+      try {
+        const withCrews = await lagged.during(() => api.chatGroups(v))
+        const none = await lagged.during(() => api.chatGroups(nobody))
+        return { status: withCrews.result.status, withCrews: withCrews.waves, none: none.waves }
+      } finally {
+        await lagged.stop()
+      }
+    })())
+
   it("waits on the database in few waves, not one read after another", async () => {
-    const { v } = await world()
-    const nobody = await person("cl-nobody-w")
-    const lagged = waveCounter(40)
-    try {
-      const withCrews = await lagged.during(() => api.chatGroups(v))
-      const none = await lagged.during(() => api.chatGroups(nobody))
-      expect(withCrews.result.status).toBe(200)
-      // Each Prisma operation held 40 ms, so a wave is a read that waited on another.
-      // Before: the block list, count, page, crew rooms, read markers, last messages,
-      // unread counts, check-ins and names, one after another (7+ with crews, 4 without). 5 as a chain (sql-count.ts
-      // `chainOf`): the 4 this read before merged a dependent read into a slower sibling's wave.
-      expect(withCrews.waves).toBeLessThanOrEqual(5)
-      expect(none.waves).toBeLessThanOrEqual(2)
-    } finally {
-      await lagged.stop()
-    }
+    const { status, withCrews, none } = await measure()
+    expect(status).toBe(200)
+    // Each Prisma operation held 40 ms, so a wave is a read that waited on another.
+    // Before: the block list, count, page, crew rooms, read markers, last messages,
+    // unread counts, check-ins and names, one after another (7+ with crews, 4 without). 5 is the MEASURED chain
+    // (sql-count.ts `chainOf`), not the design: $queryRaw (conversations.ts `keptApartIn`) →
+    // chat_group_members.findMany (chat-list.ts, the crew and Blend rooms) → the last messages (chat-list.ts
+    // `lastMessagesOf`) → $queryRaw (unread counts, after the markers) → User.findMany (identity.ts `namesInRoom`,
+    // behind the last messages' Promise.all). Two of those reads wait for nothing: the rooms read on `keptApartIn`,
+    // and `namesInRoom` on the unread counts. What the code should do is 3: the failing twin below (SCRUM-1597).
+    expect(withCrews).toBeLessThanOrEqual(5)
+    // Nobody in any room: the one read, $queryRaw (`keptApartIn`). 2 before.
+    expect(none).toBeLessThanOrEqual(1)
+  })
+
+  // The twin is green while the chain is longer than 3, and red the day SCRUM-1597 lands: then lower the budget
+  // above to 3 and delete the twin. Any throw also turns a failing test green, so the budget test beside it is the
+  // one that says the measurement ran.
+  it.failing("waits in 3 waves once the rooms read and namesInRoom stop waiting (SCRUM-1597)", async () => {
+    expect((await measure()).withCrews).toBeLessThanOrEqual(3)
   })
 })

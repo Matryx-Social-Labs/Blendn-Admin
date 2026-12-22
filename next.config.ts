@@ -19,9 +19,19 @@ const cspReportUri = sentryCspReportUri(
 const CSP_ENFORCED_SOURCES = ["/dashboard/:path*", "/pay/:path*", "/login", "/invite"];
 const CSP_REPORT_ONLY_SOURCE = "/:path((?!dashboard(?:/|$)|pay(?:/|$)|login$|invite$).*)";
 
+// The e2e job's type-check skip must never reach a deployed build; the repo guard cannot see Railway's variables.
+if (process.env.E2E_SKIP_NEXT_TYPECHECK && process.env.RAILWAY_ENVIRONMENT) {
+  throw new Error("E2E_SKIP_NEXT_TYPECHECK is set on Railway: it is for the CI e2e job only (SCRUM-1594)")
+}
+
 const nextConfig: NextConfig = {
   // Disable x-powered-by header
   poweredByHeader: false,
+
+  // Set on the CI e2e job's Build only: its type check repeated lint-and-types' and the build job's (67 s, 3.6 GB).
+  // Types do not change what is emitted, so the e2e server is the same production build. Outside GitHub Actions it is
+  // ignored, so a build anywhere else keeps the check (SCRUM-1594, e2e-typecheck-env.test.ts).
+  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_NEXT_TYPECHECK === "1" && process.env.GITHUB_ACTIONS === "true" },
 
   // Security headers
   async headers() {

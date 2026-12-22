@@ -39,21 +39,10 @@ export async function refreshSeededEvent(
   if (!event) return { status: "missing" }
   if (event.deleted_at) return { status: "deleted" }
 
-  const [interested, attended] = await Promise.all([
-    // The reminder's audience (`sendEventReminders`) and the rating request's (`rateRequestAudience`).
-    db.event_rsvps.count({ where: { event_id: event.id, status: { in: ["going", "maybe"] }, user: realPersonWhere } }),
-    db.event_check_ins.count({ where: { event_id: event.id, user: realPersonWhere } }),
-  ])
-  const now = new Date()
+  const holds = await realGuestHolds(db, event.id)
   await db.events.update({
     where: { id: event.id },
-    data: {
-      ...when.data,
-      start_time: when.start,
-      end_time: when.end,
-      ...(interested > 0 && { reminded_at: now }),
-      ...(attended > 0 && { rating_requested_at: now }),
-    },
+    data: { ...when.data, start_time: when.start, end_time: when.end, ...holds },
   })
   await sync({ id: event.id, timezone: event.timezone })
 
@@ -68,7 +57,24 @@ export async function refreshSeededEvent(
       data: { status: "active" },
     })
   }
-  return { status: "moved", eventId: event.id, reopened: archived.length > 0, held: interested + attended > 0 }
+  return { status: "moved", eventId: event.id, reopened: archived.length > 0, held: Object.keys(holds).length > 0 }
+}
+
+/**
+ * The reminder and rating request marked sent when a real person (`realPersonWhere`) is on the event: the server's
+ * sweeper pushes both to whoever is (D-077). Every seed write to a scenario event's row spreads these last.
+ */
+export async function realGuestHolds(
+  db: Pick<PrismaClient, "event_rsvps" | "event_check_ins">,
+  eventId: string
+): Promise<{ reminded_at?: Date; rating_requested_at?: Date }> {
+  const [interested, attended] = await Promise.all([
+    // The reminder's audience (`sendEventReminders`) and the rating request's (`rateRequestAudience`).
+    db.event_rsvps.count({ where: { event_id: eventId, status: { in: ["going", "maybe"] }, user: realPersonWhere } }),
+    db.event_check_ins.count({ where: { event_id: eventId, user: realPersonWhere } }),
+  ])
+  const now = new Date()
+  return { ...(interested > 0 && { reminded_at: now }), ...(attended > 0 && { rating_requested_at: now }) }
 }
 
 /** One line per event, and the line that says whether anything is live now. */

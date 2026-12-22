@@ -1,11 +1,10 @@
 import { test, expect, request as playwrightRequest, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
 import { randomUUID } from "node:crypto"
 
 import { signAccessToken } from "../lib/mobile-auth"
 import { ROLE_ACCOUNTS } from "./fixtures/auth"
 import { statePathFor } from "./global-setup"
+import { db } from "./fixtures/db"
 
 /**
  * The host's room as a range (SCRUM-1328), driven: three guests check in
@@ -21,7 +20,6 @@ import { statePathFor } from "./global-setup"
 
 test.use({ storageState: statePathFor("organizer") })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const LAT = 12.9716
 const LNG = 77.6412
 const HOUR = 3_600_000
@@ -76,7 +74,8 @@ async function readBack(label: string) {
 }
 
 // The hero: the nearest section around its eyebrow ("In the room · 22:41 · live").
-const hero = (page: Page) => page.getByText(/^In the room · /).locator("xpath=ancestor::section[1]")
+// While the page streams, React keeps a hidden copy beside the live one (SCRUM-1598).
+const hero = (page: Page) => page.getByText(/^In the room · /).filter({ visible: true }).locator("xpath=ancestor::section[1]")
 
 test("three in, one quiet for 40 minutes: the host reads 2–3 here; once it pings, one number", async ({ page, baseURL }) => {
   test.setTimeout(180_000)

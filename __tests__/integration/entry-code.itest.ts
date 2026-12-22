@@ -7,7 +7,8 @@ let mockSession: { user: { id: string; role: string; email: string } } | null = 
 jest.mock("@/lib/auth", () => ({ getAuth: () => Promise.resolve(mockSession) }))
 
 import * as store from "@/lib/rate-limit-store"
-import { entryCode } from "@/lib/entry-code"
+import { ENTRY_CODE_SAYS, entryCode } from "@/lib/entry-code"
+import { mobileTime } from "@/lib/mobile-datetime"
 import { codeStep } from "@/lib/rotating-code"
 import { pauseEntryCode, readDoor, resumeEntryCode } from "@/app/dashboard/events/[id]/door/actions"
 
@@ -23,6 +24,8 @@ import { cleanupWorld, eventParams, FENCE, LAT, LNG, person, req, routes, until,
 
 const HOUR = 3_600_000
 const MIN = 60_000
+/** The fixture event's clock: +5:30, so a lock time read in UTC is 30 minutes off and fails the exact match. */
+const ZONE = "Asia/Kolkata"
 /** About 400 m north of the fence's centre: 340 m from its edge, so a shortfall of ~290 m with a 30 m fix. */
 const NEAR = { latitude: LAT + 400 / 111_320, longitude: LNG }
 /** About 2.2 km north: a shortfall well over 1 km. */
@@ -77,7 +80,7 @@ async function event(opts: { days?: ReadonlyArray<{ startsIn: number; endsIn: nu
       description: "integration fixture",
       start_time: new Date(Date.now() + days[0].startsIn * HOUR),
       end_time: new Date(Date.now() + days[days.length - 1].endsIn * HOUR),
-      timezone: "Asia/Kolkata",
+      timezone: ZONE,
       status: "published",
       visibility: "public",
       organizer_id: host,
@@ -213,12 +216,17 @@ describe("a door code at the check-in door", () => {
   it("locks a person after 5 wrong codes in 10 minutes: 429 with the time on the event's clock", async () => {
     const e = await event()
     const p = await person("entry")
+    const firstTry = Date.now()
     for (let i = 0; i < 5; i++) expect((await checkIn(p.token, e.id, { ...fix(NEAR, 30), doorCode: wrongFor(e) })).status).toBe(400)
+    const lastTry = Date.now()
     const res = await checkIn(p.token, e.id, { ...fix(NEAR, 30), doorCode: code(e) })
     expect(res.status).toBe(429)
     const json = await res.json()
     expect(json.errorCode).toBe("DOOR_CODE_LOCKED")
-    expect(json.error).toMatch(/^Too many tries\. Try again at \d{1,2}:\d{2} (AM|PM), or step outside and use GPS\.$/)
+    // The lock lifts 10 minutes after the first wrong try, which lies between these two instants (the test times out at 30 s).
+    const lifts = [firstTry, lastTry].map((t) => ENTRY_CODE_SAYS.lockedUntil(mobileTime(new Date(t + 10 * MIN), ZONE)))
+    expect(lifts).toContain(json.error)
+    expect(json.error).toMatch(/^Too many tries\. Try again at .+, or step outside and use GPS\.$/)
     expect((await refusals(e.id, p.id, 6)).map((r) => r.reason).at(-1)).toBe("door_code_locked")
     // GPS still works.
     expect((await checkIn(p.token, e.id, fix(INSIDE, 10))).status).toBe(200)

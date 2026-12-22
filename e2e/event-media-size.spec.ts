@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
-import { PrismaClient } from "@prisma/client"
-import { PrismaPg } from "@prisma/adapter-pg"
+import { db } from "./fixtures/db"
 
 /**
  * The editor measures a picked file and the row keeps it (SCRUM-1066).
@@ -17,7 +16,6 @@ import { PrismaPg } from "@prisma/adapter-pg"
  */
 test.use({ storageState: "e2e/.auth/admin.json" })
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) })
 const fixture = (name: string) => `e2e/fixtures/media/${name}`
 let eventId: string | undefined
 
@@ -68,9 +66,9 @@ test("a picked clip and photo keep their measured size; a clip over 15 s is refu
 
   await page.goto("/dashboard/events/new")
   await page.locator(`input[name="title"]:visible`).fill("e2e media size (SCRUM-1066)")
-  await page.getByLabel("Description").fill("Saved by e2e/event-media-size.spec.ts.")
-  await page.getByLabel("Starts").fill("2030-11-10T19:00")
-  await page.getByLabel("Ends").fill("2030-11-10T22:00")
+  await page.getByLabel("Description").filter({ visible: true }).fill("Saved by e2e/event-media-size.spec.ts.")
+  await page.getByLabel("Starts").filter({ visible: true }).fill("2030-11-10T19:00")
+  await page.getByLabel("Ends").filter({ visible: true }).fill("2030-11-10T22:00")
   await page.getByRole("button", { name: "Save draft" }).first().click()
   await expect(page).toHaveURL(/\/dashboard\/events\/[0-9a-f-]{36}$/, { timeout: 30_000 })
   eventId = new URL(page.url()).pathname.split("/").pop()!
