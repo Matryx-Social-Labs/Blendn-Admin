@@ -402,8 +402,8 @@ describe("message requests across a report (SCRUM-1630)", () => {
     expect(await db.notifications.count({ where: { user_id: x.id } })).toBe(0)
     expect([await waiting(x), await waiting(d)]).toEqual([{ list: 0, badge: 0 }, { list: 1, badge: 1 }])
     expect(await card(x, v)).toEqual(vToX)
-    // Kept as a request already answered, without its words: nobody will read them.
-    expect(await stored(v, x)).toMatchObject({ status: "declined", message: null })
+    // Kept as any declined request is, its words as sent.
+    expect(await stored(v, x)).toMatchObject({ status: "declined", message: "coffee?" })
 
     const { id } = (await stored(v, d))!
     expect((await post(respondRoute.POST, `/api/mobile/message-requests/${id}/respond`, d, { action: "decline" }, { requestId: id })).status).toBe(200)

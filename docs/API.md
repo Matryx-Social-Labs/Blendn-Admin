@@ -2559,8 +2559,8 @@ notify nobody. The 409s are unchanged for everyone else — the app can read the
 same facts from `GET /users/:userId`'s `connection`.
 
 **A request across the recipient's own report** (they reported its sender) is the
-ordinary `201`, and is kept as one already declined, without its `message`: the
-recipient gets no push, no bell row and no entry in their pending list or badge.
+ordinary `201`, and is kept as one already declined: the recipient gets no push,
+no bell row and no entry in their pending list or badge.
 To its sender it is a request like any other from then on (SCRUM-1630).
 
 ### GET /message-requests: where you met (`metIn`)

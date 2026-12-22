@@ -185,9 +185,7 @@ carries, by the Lobby purge's rule: the sender's own sealed copy or
 anything else deletes nothing in storage and its message still goes, with one
 warning per pass by row id and reason ("DM purge"). The words of the message
 request that opened the conversation (`message_requests.message`) go in the same
-pass; the request row stays. A request sent across the recipient's report is kept
-as declined and never had its words stored (`POST /message-requests`). An open
-conversation is never touched, however old.
+pass; the request row stays. An open conversation is never touched, however old.
 
 **Held:** a message under a report still `pending` (until it is decided), or
 upheld (`resolved`) within 180 days of the decision (an upheld report with no

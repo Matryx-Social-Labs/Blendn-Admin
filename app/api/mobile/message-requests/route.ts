@@ -272,8 +272,7 @@ export async function POST(request: NextRequest) {
 
     /*
      * Across the recipient's own report the request is stored as already declined, which is how the respond route closes
-     * one (SCRUM-1630): it reaches nobody, and to its sender it reads as any request does, now and later. Without its
-     * words, which nobody will read.
+     * one (SCRUM-1630): it reaches nobody, and to its sender it reads as any request does, now and later.
      */
     const reported = await db.user_reports.findFirst({ where: { reporter_id: recipientId, reported_id: authUser.userId }, select: { id: true } })
 
@@ -282,7 +281,7 @@ export async function POST(request: NextRequest) {
       data: {
         sender_id: authUser.userId,
         recipient_id: recipientId,
-        message: reported ? null : message,
+        message,
         status: reported ? "declined" : "pending",
         met_in_event_id: metInEventId,
         // "Met in the Lobby · Your ride": the Lobby room that seats them both, never beside an event room.
@@ -328,8 +327,8 @@ export async function POST(request: NextRequest) {
            * grid should not learn who she is from the act of asking (SCRUM-182).
            */
           recipient: { id: ref },
+          message: messageRequest.message,
           // As sent, not as stored: see `reported`.
-          message,
           status: "pending",
           createdAt: messageRequest.created_at,
         },
