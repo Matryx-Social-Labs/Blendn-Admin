@@ -19,6 +19,22 @@ jest.mock("expo-server-sdk", () => ({
     }
   },
 }))
+/** What the inbox's delivered mark did. The route does not await it, so a message left undelivered says why (SCRUM-1708). */
+let mockMark = "never started"
+jest.mock("@/lib/dm-thread", () => {
+  const actual = jest.requireActual<typeof import("@/lib/dm-thread")>("@/lib/dm-thread")
+  const markInboxDelivered: typeof actual.markInboxDelivered = async (viewerId) => {
+    mockMark = "is still running"
+    try {
+      await actual.markInboxDelivered(viewerId)
+      mockMark = "ended and left it: skipped as held by another write (SKIP LOCKED), or not found"
+    } catch (error) {
+      mockMark = `failed: ${error}`
+      throw error
+    }
+  }
+  return { ...actual, markInboxDelivered }
+})
 
 import { randomUUID } from "crypto"
 import { markInboxDelivered } from "@/lib/dm-thread"
@@ -139,15 +155,27 @@ describe("opening a thread", () => {
   })
 })
 
+/** The message once it is delivered, which the inbox records after it has answered. */
+async function delivered(id: string) {
+  const deadline = Date.now() + 5_000
+  for (;;) {
+    const row = await db.private_messages.findUniqueOrThrow({ where: { id } })
+    if (row.delivered_at) return row
+    if (Date.now() > deadline) throw new Error(`not delivered 5 s after the inbox answered: its mark ${mockMark}`)
+    await new Promise((r) => setTimeout(r, 25))
+  }
+}
+
 describe("loading the inbox", () => {
+  beforeEach(() => {
+    mockMark = "never started"
+  })
+
   it("marks everything sent to you delivered, without reading it", async () => {
     const { a, b, send } = await pair()
     const sent = await send(a, { text: "while you were out" })
     await inboxRoute.GET(req("http://localhost/api/mobile/conversations", b.auth))
-    // Delivery is recorded after the list answers; give it a moment.
-    await new Promise((r) => setTimeout(r, 300))
-    const row = await db.private_messages.findUniqueOrThrow({ where: { id: sent.json.data!.id as string } })
-    expect(row.delivered_at).not.toBeNull()
+    const row = await delivered(sent.json.data!.id as string)
     expect(row.is_read).toBe(false)
   })
 
