@@ -1,6 +1,7 @@
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import { randomUUID } from "crypto"
 import { api, arrive, befriend, cleanupCrewWorld, liveEvent, person } from "./crew-world"
 import { db } from "./helpers"
 import { sqlCounter, waveCounter } from "./sql-count"
@@ -106,7 +107,8 @@ describe("the room roster", () => {
   it("refuses in one order, however many reasons hold: no event, then the host's ban, then no check-in", async () => {
     const { host, eventId } = await world([])
     const outsider = await person("rs-outsider")
-    const answer = () => api.checkins(outsider, eventId)
+    const answer = (id = eventId) => api.checkins(outsider, id)
+    const noEvent = { status: 404, body: { success: false, error: "Event not found", errorCode: "NOT_FOUND" } }
 
     // Each reason is added to the ones before it, so each answer is the first of the reasons that hold.
     expect(await answer()).toEqual({ status: 403, body: { success: false, error: "Check in to see who else is here", errorCode: "FORBIDDEN" } })
@@ -114,7 +116,10 @@ describe("the room roster", () => {
     await db.chat_group_members.create({ data: { chat_group_id: room.id, user_id: outsider.id, status: "banned", banned_by: host.id } })
     expect(await answer()).toEqual({ status: 403, body: { success: false, error: "The host has removed you from this room.", errorCode: "USER_BANNED" } })
     await db.events.update({ where: { id: eventId }, data: { status: "draft" } })
-    expect(await answer()).toEqual({ status: 404, body: { success: false, error: "Event not found", errorCode: "NOT_FOUND" } })
+    expect(await answer()).toEqual(noEvent)
+    await db.events.update({ where: { id: eventId }, data: { status: "published", deleted_at: new Date() } })
+    expect(await answer()).toEqual(noEvent)
+    expect(await answer(randomUUID())).toEqual(noEvent)
   })
 
   it("waits on the database in few waves", async () => {
@@ -123,7 +128,7 @@ describe("the room roster", () => {
     try {
       const { result, waves } = await lagged.during(() => api.checkins(viewer, eventId))
       expect(result.status).toBe(200)
-      // 8 once, 5 until SCRUM-1597. 3 is what the code needs (sql-count.ts `chainOf`): the event, the ban, the viewer's
+      // Waves of Prisma operations (sql-count.ts `chainOf`): 8 once, 5 until SCRUM-1597, 3 needed: the event, the ban, the viewer's
       // check-in and `hiddenInRooms` → the count and the page, which leave the hidden out → what the page's ids are
       // asked for (pseudonyms, `visibleInRoom`, `roomPersonFacts`).
       expect(waves).toBeLessThanOrEqual(3)
