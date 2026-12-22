@@ -22,6 +22,7 @@ import { roomHandle } from "@/lib/room-handle"
 
 import { api, arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, person, routes, socketHarness, until, type Person } from "./crew-world"
 import { db } from "./helpers"
+import { sqlCounter } from "./sql-count"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const feed = require("@/app/api/mobile/notifications/route") as typeof import("@/app/api/mobile/notifications/route")
@@ -201,6 +202,15 @@ describe("a crew's wave at a crew", () => {
     expect(await card(both, w, w.nebula)).toMatchObject({ wavedAtYou: true })
   })
 
+  it("makes a Mix as ever when only a message was reported, not the person who wrote it", async () => {
+    const w = await room("rx-msg")
+    expect((await api.send(w.orbit.people[1], w.orbit.roomId)).status).toBe(201)
+    const said = await db.chat_messages.findFirstOrThrow({ where: { user_id: w.orbit.people[1].id }, select: { id: true } })
+    await db.message_reports.create({ data: { reporter_id: w.nebula.people[1].id, message_id: said.id, message_type: "group", reason: "harassment" } })
+
+    expect(await mix(w, w.nebula, w.orbit)).toEqual({ blendId: expect.any(String), chatGroupId: expect.any(String) })
+  })
+
   it("leaves a Mix that is open already open, for everybody in it", async () => {
     const w = await room("rx-open")
     const open = await mix(w, w.nebula, w.orbit)
@@ -237,14 +247,19 @@ describe("a crew and one person", () => {
     const pings: string[] = []
     meera.socket.on("room:crew_wave", (p: { fromCrewId: string }) => pings.push(p.fromCrewId))
 
+    const answers = []
     for (const crew of [w.nebula, w.orbit]) {
-      expect(await api.wave(crew.people[0], w.eventId, w.handle, crew.crewId)).toEqual(STOOD)
+      answers.push(await api.wave(crew.people[0], w.eventId, w.handle, crew.crewId))
       expect(await db.crew_likes.count({ where: { from_crew_id: crew.crewId, to_user_id: w.meera.id, is_wave: true } })).toBe(1)
     }
+    expect(answers[0]).toEqual(STOOD)
+    expect(answers[0]).toEqual(answers[1])
     expect(await until(() => pings.length > 0)).toBe(true)
     expect(pings).toEqual([w.orbit.crewId])
     expect(await wavesSeen(w.meera, w)).toEqual(["Orbit"])
-    expect((await card(w.meera, w, w.nebula))?.wavedAtYou ?? false).toBe(false)
+    // Off her list only when the report is hers: otherwise the crew is there, and has not waved.
+    const herOwn = (await db.user_reports.count({ where: { reporter_id: w.meera.id } })) > 0
+    expect(await card(w.meera, w, w.nebula)).toEqual(herOwn ? undefined : expect.objectContaining({ wavedAtYou: false }))
     expect(await card(w.meera, w, w.orbit)).toMatchObject({ wavedAtYou: true })
   })
 
@@ -329,8 +344,12 @@ describe("a crew and one person", () => {
       })
     }
 
-    const { crewRooms } = (await api.wavesWaiting(w.meera)).body.data as { crewRooms: { eventId: string; waiting: number }[] }
+    const counter = sqlCounter()
+    const { result, sql } = await counter.during(() => api.wavesWaiting(w.meera)).finally(counter.stop)
+    const { crewRooms } = result.body.data as { crewRooms: { eventId: string; waiting: number }[] }
     expect(crewRooms.map((r) => [r.eventId, r.waiting])).toEqual([[later.eventId, 1], [w.eventId, 1]])
+    // Whom she never sees is the same in every room: read once, however many there are.
+    expect(sql.filter((q) => q.includes("SELECT reported_id FROM user_reports"))).toHaveLength(1)
   })
 
   it("a wave she was shown is off her lists once she reported somebody in the crew", async () => {
@@ -379,6 +398,16 @@ describe("a name given in a Mix", () => {
     const seen = await otherSide(w.orbit.people[1], blendId)
     expect(seen).toMatchObject({ revealed: 2, keptPrivate: 0 })
     expect(seen.people.map((p) => p.name)).toEqual(["Nebulaperson0", "Nebulaperson1"])
+  })
+
+  it("between two reports is after the first of them: the later one does not count", async () => {
+    const w = await room("rx-n2")
+    const { blendId } = await mix(w, w.nebula, w.orbit)
+    await report(w.nebula.people[1], w.orbit.people[1])
+    await api.reveal(w.nebula.people[0], blendId)
+    await report(w.orbit.people[1], w.nebula.people[1])
+
+    expect((await otherSide(w.orbit.people[1], blendId)).people.map((p) => p.name)).toEqual(["Nebulaperson0", null])
   })
 
   it.each(EITHER_WAY)("by one person, after %s, reads to that one as not given yet", async (_, file) => {
