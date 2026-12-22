@@ -21,6 +21,7 @@ process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 import * as socketServer from "@/lib/socket-server"
 import * as push from "@/lib/push-notifications"
 import * as roomMatch from "@/lib/room-match"
+import { badgeCountsFor } from "@/lib/badge-count"
 import { connectionCounts } from "@/lib/connection-metrics"
 import { conversationPair, reportsBetween } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
@@ -33,6 +34,8 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putIn
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
 const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const requestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
+const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
+const userRoute = require("@/app/api/mobile/users/[userId]/route") as typeof import("@/app/api/mobile/users/[userId]/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type Handler = (req: NextRequest, ctx: { params: Promise<never> }) => Promise<Response>
@@ -71,6 +74,14 @@ async function post(handler: unknown, path: string, as: Person, body: unknown, p
     { params: Promise.resolve(params) as Promise<never> }
   )
   return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: await res.json() }
+}
+
+async function get(handler: unknown, path: string, as: Person, params: Record<string, string> = {}) {
+  const res = await (handler as Handler)(new NextRequest(`http://localhost${path}`, { headers: { authorization: `Bearer ${as.token}` } }), {
+    params: Promise.resolve(params) as Promise<never>,
+  })
+  expect(res.status).toBe(200)
+  return (await res.json()).data
 }
 
 const wave = (from: Person, to: Person) =>
@@ -345,5 +356,70 @@ describe("message requests: a closed pair's handle answers as a stranger's", () 
     expect(r.body.error).toBe("User not found")
     // Even by X's room handle a closed pair is nobody V can see in the room: the stranger's 201 (`identityFor` hides it).
     expect((await ask(v, roomHandle(roomB, x.id))).status).toBe(201)
+  })
+})
+
+describe("message requests across a report (SCRUM-1630)", () => {
+  const report = (by: Person, about: Person, standing: "pending" | "resolved" = "pending") =>
+    db.user_reports.create({ data: { reporter_id: by.id, reported_id: about.id, reason: "harassment", status: standing } })
+  const stored = (from: Person, to: Person) =>
+    db.message_requests.findUnique({
+      where: { sender_id_recipient_id: { sender_id: from.id, recipient_id: to.id } },
+      select: { id: true, status: true, message: true },
+    })
+  /** An answer as the sender reads it, but for what differs between any two requests: the ref given, the id and the time. */
+  const answer = ({ status, headers, body }: Awaited<ReturnType<typeof ask>>, ref: string) => ({
+    status,
+    headers,
+    body: JSON.parse(JSON.stringify(body, (key, value) => (value === ref ? "the ref" : key === "id" || key === "createdAt" ? typeof value : value))),
+  })
+  const card = (as: Person, of: Person) => get(userRoute.GET, `/api/mobile/users/${of.id}`, as, { userId: of.id })
+  const waiting = async (p: Person) => ({
+    list: (await get(requestsRoute.GET, "/api/mobile/message-requests", p)).totalCount,
+    badge: (await badgeCountsFor([p.id])).get(p.id) ?? 0,
+  })
+
+  it.each([
+    { how: "by room handle", ref: (p: Person) => roomHandle(roomB, p.id), named: false, standing: "pending" as const },
+    { how: "by raw id, the report decided", ref: (p: Person) => p.id, named: false, standing: "resolved" as const },
+    { how: "by raw id, to somebody they may see", ref: (p: Person) => p.id, named: true, standing: "pending" as const },
+  ])("somebody the recipient reported reads what they would from a recipient who declines, $how, and it reaches nobody", async ({ ref, named, standing }) => {
+    const [v, x, d] = [await person("cpr-v"), await person("cpr-x"), await person("cpr-d")]
+    if (named) await db.event_match_preferences.createMany({ data: [v, x, d].map((p) => ({ event_id: roomB, user_id: p.id, revealed: true })) })
+    await report(x, v, standing)
+    const vToX = await card(x, v)
+    const pushes = jest.spyOn(push, "sendPushNotification")
+    const profiles = async () => [(await card(v, x)).connection?.request, (await card(v, d)).connection?.request]
+    const alike = named ? ["sent", "sent"] : [undefined, undefined]
+
+    const [toX, toD] = [await ask(v, ref(x)), await ask(v, ref(d))]
+    expect(toD.status).toBe(201)
+    expect(answer(toX, ref(x))).toEqual(answer(toD, ref(d)))
+    expect(await profiles()).toEqual(alike)
+
+    // X hears nothing: no push, no bell, not in the list or the badge, and V's profile as it was. D is the control.
+    expect(pushes.mock.calls.map(([p]) => p.userId)).toEqual([d.id])
+    expect(await db.notifications.count({ where: { user_id: x.id } })).toBe(0)
+    expect([await waiting(x), await waiting(d)]).toEqual([{ list: 0, badge: 0 }, { list: 1, badge: 1 }])
+    expect(await card(x, v)).toEqual(vToX)
+    // Kept as any declined request is, its words as sent.
+    expect(await stored(v, x)).toMatchObject({ status: "declined", message: "coffee?" })
+
+    const { id } = (await stored(v, d))!
+    expect((await post(respondRoute.POST, `/api/mobile/message-requests/${id}/respond`, d, { action: "decline" }, { requestId: id })).status).toBe(200)
+    expect(await profiles()).toEqual(alike)
+    const [againX, againD] = [await ask(v, ref(x)), await ask(v, ref(d))]
+    expect(againD.status).toBe(named ? 409 : 201)
+    expect(answer(againX, ref(x))).toEqual(answer(againD, ref(d)))
+    expect(pushes).toHaveBeenCalledTimes(1)
+  })
+
+  it("the one who reported still asks as before", async () => {
+    const [x, v] = [await person("cps-x"), await person("cps-v")]
+    await report(x, v)
+    const pushes = jest.spyOn(push, "sendPushNotification")
+    expect((await ask(x, roomHandle(roomB, v.id))).status).toBe(201)
+    expect(await stored(x, v)).toMatchObject({ status: "pending", message: "coffee?" })
+    expect(pushes.mock.calls.map(([p]) => p.userId)).toEqual([v.id])
   })
 })
