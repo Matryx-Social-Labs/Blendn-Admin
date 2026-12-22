@@ -38,6 +38,9 @@ const respondSchema = z.object({
 const notPending = (status?: string) =>
   !status || status === "declined" ? notFoundResponse("Message request not found") : errorResponse(`This request has already been ${status}`)
 
+/** The request was answered elsewhere while this accept opened its conversation. Thrown, so all of the accept rolls back. */
+class AnsweredElsewhereError extends Error {}
+
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const authUser = await getAuthenticatedUser(request)
@@ -144,8 +147,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         }
         // Last: an account deletion locks the person before their requests, so this row is not held while the conversation waits for them.
         // Still pending, or it throws and all of this rolls back: a decline or a block from another phone may have come first.
-        await tx.message_requests.update({ where: { id: requestId, status: "pending" }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        const { count } = await tx.message_requests.updateMany({
+          where: { id: requestId, status: "pending" },
+          data: { status: newStatus, responded_at: now, updated_at: now },
+        })
+        if (count === 0) throw new AnsweredElsewhereError()
         return opened
+      }).catch(async (e: unknown) => {
+        if (!(e instanceof AnsweredElsewhereError)) throw e
+        // Read after the rollback: what a later try would be told.
+        return notPending((await db.message_requests.findUnique({ where: { id: requestId }, select: { status: true } }))?.status)
       })
       if (typeof outcome !== "string") return outcome
       conversationId = outcome

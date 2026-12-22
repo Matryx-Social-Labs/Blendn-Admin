@@ -557,11 +557,17 @@ npm start
 The chat sweeper hard-deletes room and Lobby content 180 days after a room
 closes, on every pass from boot (`lib/lobby-retention.ts`, `docs/RETENTION.md`).
 There is no environment variable that makes it a dry run or turns it off, so a
-deploy that carries it deletes. Production takes it only once the privacy
-policy's retention section is live (SCRUM-1138). To stop it in an emergency,
-roll back to a deployment from before it: there the purge is a dry run, unless
-the service has `LOBBY_PURGE=delete` set. A pass that has already started
-finishes its batch.
+deploy that carries it deletes. The order with the privacy policy's retention
+section (SCRUM-1138) depends on the database:
+
+- **Rebuilt empty:** there is nothing to delete. Deploy first, and merge the
+  retention page as soon as the deployment reads SUCCESS, the same day.
+- **Any rows kept:** the page goes live first, after a count of what the first
+  pass would delete and the owner's yes.
+
+To stop it in an emergency, roll back to a deployment from before it: there the
+purge is a dry run, unless the service has `LOBBY_PURGE=delete` set. A pass that
+has already started finishes its batch.
 
 ## Operating production
 

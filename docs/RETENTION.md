@@ -165,8 +165,9 @@ room. A storage delete that fails keeps its row for the next pass.
 the sweeper's pass hard-deletes what is past its time and logs the counts
 ("Lobby purge"). The windows are decided (register D-029, 2026-11-26): room and
 Lobby content 180 days after the room closes, the holds above unchanged. The
-privacy policy's retention section states them (SCRUM-1138), and production
-takes this purge only once that section is live. Owed, not a gate: a lawyer's read on DPDP Rule 8(3)
+privacy policy's retention section states them (SCRUM-1138); which of the two
+goes live first in production is in `DEPLOYMENT.md` § Retention purges have no
+switch. Owed, not a gate: a lawyer's read on DPDP Rule 8(3)
 before 13 May 2027, which may ask one year for "personal data, traffic data and
 logs"; if it covers message content, `RETENTION_DAYS` goes up.
 

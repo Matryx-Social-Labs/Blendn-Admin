@@ -208,7 +208,11 @@ export async function POST(request: NextRequest) {
     const friends = await knownToEachOther(authUser.userId, recipientId)
     const refusal = conflict ?? (existingConversation || friends ? "You already have a conversation with this user" : null)
 
-    if (refusal) {
+    // Somebody the recipient reported is answered as a stranger is, whoever they can see this is, and it reaches nobody (SCRUM-1630).
+    const reported =
+      !refusal && (await db.user_reports.findFirst({ where: { reporter_id: recipientId, reported_id: authUser.userId }, select: { id: true } }))
+
+    if (refusal || reported) {
       /*
        * Say so only to somebody who may already see who this is (SCRUM-371).
        *
@@ -242,7 +246,7 @@ export async function POST(request: NextRequest) {
       // too — never the 409. The 409 would say "a request or a DM already
       // exists" about an id the match's pseudonym is hiding. They are already in
       // your inbox, where the conversation is.
-      if ((await identityForRef(authUser.userId, ref)).identified) {
+      if (refusal && (await identityForRef(authUser.userId, ref)).identified) {
         /*
          * Leaving is permanent. A closed pair is told "not found", never the
          * 409, which described the old accepted request ("this user has already

@@ -2556,7 +2556,8 @@ room handle hides the pair: a friend DM would otherwise answer 409 and pick the
 friend out of a roster. To a caller for whom `identityVisible` is false they
 answer `201` with the created-request shape and a fresh id, write nothing and
 notify nobody. The 409s are unchanged for everyone else — the app can read the
-same facts from `GET /users/:userId`'s `connection`.
+same facts from `GET /users/:userId`'s `connection`. A request that would cross
+the recipient's own report is the same `201`, to any caller (SCRUM-1630).
 
 ### GET /message-requests: where you met (`metIn`)
 
