@@ -36,8 +36,8 @@ The addresses are in the script that defines each one:
 
 The four role personas were renamed in place from their persona-named
 addresses: same ids, same history. Also seeded by `scripts/seed-qa.ts`, same
-password, and listed in `SEED_PERSONAS` (`scripts/test-accounts.ts`): the named
-admins, the organizer with no org (the negative control), a sponsor whose org,
+password, and listed in `SEED_PERSONAS` (`scripts/test-accounts.ts`): the
+organizer with no org (the negative control), a sponsor whose org,
 Third Wave Coffee Roasters, has no brand (she filed the pending Third Wave
 claim, SCRUM-465), the under-18 control, and the attendees.
 

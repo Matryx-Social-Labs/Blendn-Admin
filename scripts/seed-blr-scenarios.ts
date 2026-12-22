@@ -71,7 +71,7 @@ import {
  *
  * ## Needs
  *
- * The accounts from `seed-qa.ts` (attendees, the three product owners) and
+ * The accounts from `seed-qa.ts` (the attendees) and
  * `test-accounts.ts` (the organiser and its organisation), and the category
  * taxonomy (`seed-categories.ts`). Missing people are skipped with a warning
  * rather than invented — an account nobody has the password for is not one a
@@ -154,9 +154,6 @@ const PEOPLE = {
   imran: "imran.q@blendn.app",
   sneha: "sneha.p@blendn.app",
   vikram: "vikram.s@blendn.app",
-  sagar: "sagar.kishore@blendn.app",
-  hemanth: "hemanth.ramesh@blendn.app",
-  likhith: "likhith.gowda@blendn.app",
 } as const
 type Person = keyof typeof PEOPLE
 
@@ -359,7 +356,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free from Wood Street", Toilets: "Accessible toilet on the ground floor", Seating: "Chairs with backs at every table" },
       extra: { "Dress code": "Smart casual", Parking: "Valet on Wood Street", Age: "All ages" },
     },
-    social: { going: ["rohan", "kavya", "ananya", "sneha"], maybe: ["imran"], favorites: ["ananya", "vikram", "hemanth", "sagar"] },
+    social: { going: ["rohan", "kavya", "ananya", "sneha"], maybe: ["imran"], favorites: ["ananya", "vikram"] },
   },
   {
     slug: "blr-founders-breakfast",
@@ -388,7 +385,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Two steps at the front door; staff can help", Toilets: "Standard" },
       extra: { Format: "Seats rotate every 30 minutes", Frequency: "Every other Tuesday" },
     },
-    social: { going: ["sagar", "likhith", "imran"], favorites: ["hemanth", "ananya"] },
+    social: { going: ["imran"], favorites: ["ananya"] },
   },
   {
     slug: "blr-standup-tonight",
@@ -451,7 +448,6 @@ export const EVENTS: EventSpec[] = [
     },
     social: {
       going: ["sneha", "imran", "rohan", "kavya", "ananya"],
-      favorites: ["hemanth"],
       room: "active",
       chat: [
         ["sneha", "first time at a cupping, any tips?"],
@@ -492,7 +488,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free from Kasturba Road gate", Surface: "Grass and paved bandstand" },
       extra: { Level: "All levels", "What to wear": "Comfortable clothes" },
     },
-    social: { going: ["kavya", "sneha", "ananya"], favorites: ["rohan", "likhith", "ananya", "vikram"] },
+    social: { going: ["kavya", "sneha", "ananya"], favorites: ["rohan", "ananya", "vikram"] },
   },
 
   /* ── happening now ─────────────────────────────────────────────────────── */
@@ -526,19 +522,17 @@ export const EVENTS: EventSpec[] = [
       extra: { Duration: "About 2.5 hours with no interval", Parking: "Free parking in the hall compound" },
     },
     social: {
-      going: ["sneha", "likhith", "kavya"],
-      checkedIn: ["sneha", "likhith"],
-      favorites: ["hemanth"],
+      going: ["sneha", "kavya"],
+      checkedIn: ["sneha"],
       room: "active",
       chat: [
         ["sneha", "the balcony really does sound better"],
-        ["likhith", "saving two seats in row C if anyone's still outside"],
       ],
     },
   },
   {
     slug: "blr-ai-in-production-meetup",
-    scenario: "LIVE, busy (halfway through). Six inside, active room with announcement, sponsor, match preferences.",
+    scenario: "LIVE, busy (halfway through). Five personas and a crowd inside, active room with announcement, sponsor, match preferences.",
     title: "AI in Production — Bangalore Tech Meetup #42",
     short: "Three talks on shipping LLM features that survive real users.",
     description:
@@ -569,9 +563,9 @@ export const EVENTS: EventSpec[] = [
       extra: { Parking: "Visitor parking at basement 2, ₹60/hour", Food: "Pizza after the talks (veg and non-veg)" },
     },
     social: {
-      going: ["rohan", "kavya", "imran", "sneha", "vikram", "sagar", "hemanth"],
-      checkedIn: ["rohan", "kavya", "imran", "sneha", "vikram", "sagar"],
-      favorites: ["ananya", "likhith"],
+      going: ["rohan", "kavya", "imran", "sneha", "vikram"],
+      checkedIn: ["rohan", "kavya", "imran", "sneha", "vikram"],
+      favorites: ["ananya"],
       room: "active",
       announcement: "Talk 3 is starting in 5 minutes in the main hall. Pizza is out in the pantry right after!",
       chat: [
@@ -580,7 +574,7 @@ export const EVENTS: EventSpec[] = [
         ["imran", "the 800 ms budget talk was 🔥"],
         ["sneha", "is there a slide link anywhere?"],
         ["vikram", "they said the deck goes up on the meetup page tonight"],
-        ["sagar", "grabbing coffee at the back, come say hi"],
+        ["imran", "grabbing coffee at the back, come say hi"],
         ["kavya", "the wifi password is on the pillar near reception btw"],
         ["rohan", "saving seats in row 3 for talk 3"],
       ],
@@ -657,7 +651,7 @@ export const EVENTS: EventSpec[] = [
       extra: { "Kick-off": "One hour after doors", Parking: "Paid parking on Old Airport Road" },
     },
     social: {
-      going: ["rohan", "vikram", "hemanth"],
+      going: ["rohan", "vikram"],
       checkedIn: ["rohan", "vikram"],
       room: "locked",
       announcement: "The room is read-only for the second half — see you at the next screening!",
@@ -698,14 +692,13 @@ export const EVENTS: EventSpec[] = [
       extra: { Parking: "Palace Grounds parking, ₹100 per day", Kids: "Kids' workshop tent near Gate 1" },
     },
     social: {
-      going: ["ananya", "kavya", "sneha", "likhith"],
-      checkedIn: ["kavya", "likhith"],
-      favorites: ["rohan", "hemanth"],
+      going: ["ananya", "kavya", "sneha"],
+      checkedIn: ["kavya"],
+      favorites: ["rohan"],
       room: "active",
       chat: [
         ["kavya", "the bamboo pavilion near gate 2 is stunning"],
-        ["likhith", "anyone going to the 3 PM studio talk?"],
-        ["kavya", "yes, meet at the info desk at 2:50"],
+        ["kavya", "going to the 3 PM studio talk? meet at the info desk at 2:50"],
       ],
     },
   },
@@ -791,16 +784,16 @@ export const EVENTS: EventSpec[] = [
       extra: { Distance: "70 km round trip", Pace: "22–25 km/h on the flat" },
     },
     social: {
-      going: ["vikram", "rohan", "sagar", "ananya"],
-      checkedOut: ["vikram", "rohan", "sagar", "ananya"],
+      going: ["vikram", "rohan", "ananya"],
+      checkedOut: ["vikram", "rohan", "ananya"],
       ratings: [
         ["vikram", 5, "That sunrise above the clouds was worth the 4 AM alarm."],
-        ["sagar", 4, "Great group. The descent was cold — bring a jacket."],
+        ["rohan", 4, "Great group. The descent was cold — bring a jacket."],
       ],
       room: "archived",
       chat: [
         ["vikram", "made it to the top 🙌"],
-        ["sagar", "clouds below us, unreal"],
+        ["ananya", "clouds below us, unreal"],
         ["rohan", "dosa place was perfect, thanks for organising"],
       ],
     },
@@ -860,7 +853,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free via the Domlur gate" },
       extra: { Language: "Kannada with English subtitles", Runtime: "2 hours 30 minutes" },
     },
-    social: { going: ["ananya", "rohan", "kavya", "hemanth"], favorites: ["sneha"] },
+    social: { going: ["ananya", "rohan", "kavya"], favorites: ["sneha"] },
   },
   {
     slug: "blr-pottery-workshop",
@@ -888,7 +881,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Ground-floor studio, one small step", Seating: "Wheel stools; standing option available" },
       extra: { Price: "₹2,800 including firing and glazing", Group: "Maximum 12" },
     },
-    social: { going: ["ananya", "kavya", "sneha", "imran", "rohan", "vikram", "likhith"], favorites: ["sagar"] },
+    social: { going: ["ananya", "kavya", "sneha", "imran", "rohan", "vikram"] },
   },
   {
     slug: "blr-chefs-table-lupa",
@@ -916,7 +909,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Lift to Level 1 of 1 MG Road Mall", Seating: "Counter stools; a lower table is available on request" },
       extra: { Price: "₹6,500 per person, pairing ₹3,000", "Dress code": "Smart casual" },
     },
-    social: { going: ["rohan", "kavya", "imran", "sneha", "sagar", "likhith"], waitlisted: ["ananya"], favorites: ["vikram"] },
+    social: { going: ["rohan", "kavya", "imran", "sneha"], waitlisted: ["ananya"], favorites: ["vikram"] },
   },
   {
     slug: "blr-techno-warehouse",
@@ -946,7 +939,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Via the Lalit Ashok lobby, lift to the club", Toilets: "Accessible toilet in the lobby" },
       extra: { Age: "21+ strictly", Door: "Guest list only", Lockers: "₹200 at the cloakroom" },
     },
-    social: { going: ["vikram", "rohan", "imran"], favorites: ["kavya", "hemanth"] },
+    social: { going: ["vikram", "rohan", "imran"], favorites: ["kavya"] },
   },
   {
     slug: "blr-singles-mixer",
@@ -1088,7 +1081,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Step-free, lift to all floors", Toilets: "Accessible toilets on each floor", "Quiet room": "Level 2" },
       extra: { Prizes: "₹5,00,000 across three tracks", "Team size": "1–4" },
     },
-    social: { going: ["imran", "vikram", "likhith", "hemanth"], favorites: ["rohan", "ananya", "sagar"], sponsor: "proposed" },
+    social: { going: ["imran", "vikram"], favorites: ["rohan", "ananya"], sponsor: "proposed" },
   },
   {
     slug: "blr-rooftop-sundowner",
@@ -1120,7 +1113,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Express lift from the WTC lobby", Toilets: "Accessible toilet on the 31st floor" },
       extra: { Age: "21+", Parking: "WTC basement parking" },
     },
-    social: { going: ["sneha", "kavya", "rohan"], favorites: ["ananya", "vikram", "imran", "hemanth", "likhith"] },
+    social: { going: ["sneha", "kavya", "rohan"], favorites: ["ananya", "vikram", "imran"] },
   },
   {
     slug: "blr-cubbon-10k-run-club",
@@ -1150,7 +1143,7 @@ export const EVENTS: EventSpec[] = [
       access: { Surface: "Paved inner roads, gentle slopes" },
       extra: { Distance: "5K or 10K", "After-run": "Breakfast at Airlines Hotel" },
     },
-    social: { going: ["sagar", "vikram"], favorites: ["kavya", "sneha", "rohan"] },
+    social: { going: ["vikram"], favorites: ["kavya", "sneha", "rohan"] },
   },
 
   /* ── must NOT reach an attendee ────────────────────────────────────────── */
@@ -1230,7 +1223,7 @@ export const EVENTS: EventSpec[] = [
       access: { Entrance: "Ground floor" },
       extra: { Visibility: "Link only" },
     },
-    social: { going: ["hemanth", "sagar", "likhith"] },
+    social: { going: ["ananya", "rohan", "kavya"] },
   },
   {
     slug: "blr-deleted-listing",
@@ -1279,7 +1272,8 @@ const CROWD: Record<string, NonNullable<Social["crowd"]>> = {
   "blr-nandi-sunrise-ride": { going: 16, attended: 14, rated: 8, chat: 2 },
   "blr-sunday-soul-sante": { going: 30, attended: 28, rated: 10 },
   "blr-open-air-cinema": { going: 25, interested: 10 },
-  "blr-chefs-table-lupa": { waitlisted: 2, interested: 6 },
+  "blr-pottery-workshop": { going: 1 },
+  "blr-chefs-table-lupa": { going: 2, waitlisted: 2, interested: 6 },
   "blr-techno-warehouse": { going: 35, interested: 12 },
   "blr-singles-mixer": { going: 30, interested: 15 },
   "blr-author-evening-atta-galatta": { going: 10, interested: 12 },

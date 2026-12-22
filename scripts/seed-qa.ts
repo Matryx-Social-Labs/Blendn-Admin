@@ -117,32 +117,6 @@ const PERSONA_ORGS = {
 } as const
 
 const ACCOUNTS = [
-  /*
-   * The three product owners, by name — their own admin accounts, so the audit
-   * log can say who did a thing. Seed data is attributed to `admin@`, not to
-   * them; testing is done as the role accounts in `test-accounts.ts`.
-   */
-  {
-    key: "sagar",
-    email: "sagar.kishore@blendn.app",
-    name: "Sagar Kishore",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
-  {
-    key: "hemanth",
-    email: "hemanth.ramesh@blendn.app",
-    name: "Hemanth Ramesh",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
-  {
-    key: "likhith",
-    email: "likhith.gowda@blendn.app",
-    name: "Likhith Gowda",
-    role: "app_admin" as user_role,
-    note: "Product owner. Full admin.",
-  },
   {
     key: "outsider",
     email: "daniel.weber@blendn.app",

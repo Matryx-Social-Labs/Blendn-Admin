@@ -1,7 +1,8 @@
 import bcrypt from "bcryptjs"
 
-import { actorFor } from "@/lib/org-membership"
+import { actorFor, sessionAccount } from "@/lib/org-membership"
 import { eventPermissionSelect, eventPermissions } from "@/lib/rbac"
+import { isRevoked } from "@/lib/session-revocation"
 import {
   ensureTestAccounts,
   environmentRefusal,
@@ -40,6 +41,7 @@ function worldFor(label: string): TestAccountsWorld {
     retired: [`${tag}-retired@itest.invalid`],
     personas: [`${tag}-attendee@itest.invalid`, `${tag}-absent@itest.invalid`],
     standingAttendees: { startsWith: `${tag}-qa.auditfx.`, endsWith: "@itest.invalid" },
+    staff: ["shared", "again", "own", "signedup", "absent"].map((who) => `${tag}-staff-${who}@itest.invalid`),
   }
 }
 
@@ -349,6 +351,103 @@ describe("ensureTestAccounts", () => {
     for (const email of [throwaway, otherDomain, organiser]) expect((await read(email)).password).toBe(old)
     // Creates nobody: fixtures are seed-audit-fixtures' to make.
     expect(await db.user.count({ where: { email: { startsWith } } })).toBe(before)
+  })
+
+  describe("a staff account that still has the shared password (SCRUM-1415)", () => {
+    const chosenAt = new Date("2026-12-01T12:00:00Z")
+    const read = (email: string) =>
+      db.user.findUniqueOrThrow({
+        where: { email },
+        select: {
+          id: true,
+          role: true,
+          suspended_at: true,
+          deletedAt: true,
+          password: true,
+          password_changed_at: true,
+          mobile_sessions_revoked_at: true,
+          mobile_refresh_tokens: { select: { revoked_at: true, revoked_reason: true } },
+          push_tokens: { select: { platform: true } },
+        },
+      })
+    /** Somebody signed in on a phone and on the dashboard. */
+    const signedIn = async (email: string, password: string, extra: { role?: "app_admin" | "attendee"; password_changed_at?: Date } = {}) => {
+      const { id } = await db.user.create({
+        data: { email, role: "app_admin", emailVerified: new Date(), password: await bcrypt.hash(password, 4), ...extra },
+      })
+      await db.push_tokens.create({ data: { user_id: id, token: `ExponentPushToken[${id}]`, platform: "ios" } })
+      await db.mobile_refresh_tokens.create({
+        data: { user_id: id, token_hash: `hash-${id}`, expires_at: new Date(Date.now() + 86_400_000) },
+      })
+      return { sub: id, signedInAt: Date.now() }
+    }
+
+    it("loses it once, with every session it opened, and is told apart by the password alone", async () => {
+      const world = worldFor("staff")
+      const [shared, again, own, signedUp, absent] = world.staff
+      const [persona] = world.personas
+      const guest = `${persona}-guest`
+      const { users } = await ensureTestAccounts(db, PASSWORD, world)
+      const dashboard = {
+        [shared]: await signedIn(shared, PASSWORD),
+        // Chose one once; a later deploy put the shared one back over it.
+        [again]: await signedIn(again, PASSWORD, { password_changed_at: chosenAt }),
+      }
+      const kept = [own, signedUp, persona, guest]
+      await signedIn(own, "a-password-of-their-own", { password_changed_at: chosenAt })
+      // A sign-up stamps nothing, so a missing stamp must not read as "never chose one".
+      await signedIn(signedUp, "chosen-when-they-signed-up")
+      // Not staff: one keeps the shared password on purpose, the other picked the same words.
+      await signedIn(persona, PASSWORD, { role: "attendee" })
+      await signedIn(guest, PASSWORD, { role: "attendee" })
+      const roleAccounts = () => db.user.findMany({ where: { id: { in: Object.values(users) } }, orderBy: { id: "asc" }, select: { password: true, password_changed_at: true, mobile_sessions_revoked_at: true } })
+      const before = { kept: await Promise.all(kept.map(read)), roles: await roleAccounts() }
+      const log = jest.spyOn(console, "log").mockImplementation(() => {})
+
+      await ensureTestAccounts(db, PASSWORD, world)
+
+      const printed = log.mock.calls.flat().join("\n")
+      log.mockRestore()
+      for (const email of [shared, again]) {
+        const after = await read(email)
+        // Still an admin, neither suspended nor deleted: they come back through a reset mail.
+        expect(after).toMatchObject({ role: "app_admin", suspended_at: null, deletedAt: null, password: null, push_tokens: [] })
+        expect(after.mobile_refresh_tokens).toEqual([{ revoked_at: after.mobile_sessions_revoked_at, revoked_reason: "password_reset" }])
+        expect(after.mobile_sessions_revoked_at).not.toBeNull()
+        // The rule every dashboard request goes through, on the row as it now is.
+        expect(isRevoked(dashboard[email], await sessionAccount(after.id))).toBe(true)
+      }
+      expect(await Promise.all(kept.map(read))).toEqual(before.kept)
+      expect(await roleAccounts()).toEqual(before.roles)
+      expect(await db.user.count({ where: { email: absent } })).toBe(0)
+      expect(printed).toContain("cleared on 2 staff account(s)")
+      expect(world.staff.filter((email) => printed.includes(email))).toEqual([])
+
+      // The next deploy: one row as it was left, stamp and all; the other with the password they set since.
+      await db.user.update({ where: { email: again }, data: { password: await bcrypt.hash("chosen-since", 4), password_changed_at: new Date() } })
+      const settled = await Promise.all([shared, again].map(read))
+      await ensureTestAccounts(db, PASSWORD, world)
+      expect(await Promise.all([shared, again].map(read))).toEqual(settled)
+    })
+
+    it("is left alone where the shared password is not set, and on production", async () => {
+      const world = worldFor("staffskip")
+      const [shared] = world.staff
+      await signedIn(shared, PASSWORD)
+      const before = await read(shared)
+
+      await expect(ensureTestAccounts(db, "", world)).rejects.toThrow(/SEED_PASSWORD/)
+      const saved = process.env.RAILWAY_ENVIRONMENT_NAME
+      process.env.RAILWAY_ENVIRONMENT_NAME = "production"
+      try {
+        await expect(ensureTestAccounts(db, PASSWORD, world)).rejects.toThrow(/REFUSING/)
+      } finally {
+        if (saved === undefined) delete process.env.RAILWAY_ENVIRONMENT_NAME
+        else process.env.RAILWAY_ENVIRONMENT_NAME = saved
+      }
+
+      expect(await read(shared)).toEqual(before)
+    })
   })
 
   it("moves every account to a new password when the variable changes", async () => {

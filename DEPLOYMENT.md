@@ -161,7 +161,9 @@ Staging's pre-deploy command is `npm run railway:predeploy`
 migrations, then `scripts/test-accounts.ts`. That creates or repairs one
 dashboard account per role — admin, organizer, venue owner and sponsor; the
 addresses are `TEST_ACCOUNTS` in that script — with their organisations and
-memberships, and sets their password to `SEED_PASSWORD`.
+memberships, and sets their password to `SEED_PASSWORD`. Staff members' own
+accounts (`STAFF_ACCOUNTS`) never have it: the step clears one a seed left there,
+and they set their own through "Forgot password".
 
 - **Staging only.** It writes nothing when `SEED_PASSWORD` is unset, and nothing
   on any Railway environment but `staging` even when it is set — production and
