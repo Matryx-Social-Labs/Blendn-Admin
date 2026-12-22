@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # seville's tree rule (lane README rule 8): the tree this run tested, for the merge gate to compare.
+      # the tree this run tested; the merge gate compares the tree squashed onto dev with it
       - name: Print the tested tree
         # Assigned first so a failed rev-parse fails the step (bash -e) instead of printing an empty tree.
         run: |
