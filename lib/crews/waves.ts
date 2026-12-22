@@ -122,5 +122,6 @@ export async function crewWavesWaiting(
     const waiting = (await crewWavesAt(viewerId, eventId)).filter((w) => !w.wavedBack)
     if (waiting.length > 0) out.push({ eventId, waiting: waiting.length, latest: waiting[0] })
   }
-  return out
+  // By the wave shown: the read above orders by every wave, the ones not shown too.
+  return out.sort((a, b) => b.latest.wavedAt.localeCompare(a.latest.wavedAt))
 }

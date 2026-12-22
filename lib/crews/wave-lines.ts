@@ -58,10 +58,11 @@ export async function hidersInRoom(crewId: string, chatGroupId: string): Promise
 
 /**
  * Which of these lines are `crew_waved` and whether `crewId`, whose chat they
- * are in, has answered: message id → answered; any other line is absent. A
- * line is only written for a wave nobody had met, so the crew's wave or like
- * back is what made a Mix of the pair that night: the Mix is the answer, open
- * or over. A line from before `occurrenceId` is matched by its event.
+ * are in, has answered: message id → answered; any other line is absent. The
+ * answer is the crew's own wave or like at the waver that night, whether or
+ * not a Mix came of it; one that made a Mix is kept as long as the Mix is
+ * (`purgeLapsedCrewLikes`). A line from before `occurrenceId` is matched by
+ * its event.
  */
 export async function answeredWaves(
   crewId: string | null,
@@ -73,22 +74,17 @@ export async function answeredWaves(
     return wave ? [{ id: l.id, wave }] : []
   })
   if (!crewId || waved.length === 0) return new Map()
-  const mixes = await db.blends.findMany({
-    where: {
-      OR: [{ a_crew_id: crewId }, { b_crew_id: crewId }],
-      occurrence: { event_id: { in: [...new Set(waved.map((w) => w.wave.eventId))] } },
-    },
-    select: { occurrence_id: true, a_crew_id: true, b_crew_id: true, b_user_id: true, occurrence: { select: { event_id: true } } },
+  const ours = await db.crew_likes.findMany({
+    where: { from_crew_id: crewId, occurrence: { event_id: { in: [...new Set(waved.map((w) => w.wave.eventId))] } } },
+    select: { occurrence_id: true, to_crew_id: true, to_user_id: true, occurrence: { select: { event_id: true } } },
   })
   return new Map(
     waved.map(({ id, wave }) => {
       const waverId = wave.fromUserId ? roomMemberFromRef(wave.eventId, wave.fromUserId, viewerId) : null
-      const answered = mixes.some(
-        (mix) =>
-          (wave.occurrenceId ? mix.occurrence_id === wave.occurrenceId : mix.occurrence.event_id === wave.eventId) &&
-          (wave.fromCrewId
-            ? mix.a_crew_id === wave.fromCrewId || mix.b_crew_id === wave.fromCrewId
-            : waverId !== null && mix.b_user_id === waverId)
+      const answered = ours.some(
+        (like) =>
+          (wave.occurrenceId ? like.occurrence_id === wave.occurrenceId : like.occurrence.event_id === wave.eventId) &&
+          (wave.fromCrewId ? like.to_crew_id === wave.fromCrewId : waverId !== null && like.to_user_id === waverId)
       )
       return [id, answered]
     })
