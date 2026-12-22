@@ -212,6 +212,8 @@ describe("a request that was waiting before the report", () => {
 
   it("stays held when the two swap names after it", async () => {
     const [ana, ben] = [await person("fr-held-a"), await person("fr-held-b")]
+    // A swap shows a photo, so it needs one.
+    await db.profiles.updateMany({ where: { id: { in: [ana.id, ben.id] } }, data: { photos: ["https://img.invalid/fr-held.jpg"] } })
     const chat = await matched(ana, ben, false)
     await ask(ana, { token: await linkOf(ben) })
     await report(ben, ana)
