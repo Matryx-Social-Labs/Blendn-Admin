@@ -164,7 +164,7 @@ export async function GET(request: Request, { params }: RouteContext) {
           })
         : [],
       bannedByIds.length > 0
-        ? db.user.findMany({ where: { id: { in: bannedByIds } }, select: { id: true, name: true } })
+        ? db.user.findMany({ where: { id: { in: bannedByIds } }, select: { id: true, role: true, org_memberships: { select: { org_id: true } } } })
         : [],
     ])
 
@@ -176,7 +176,14 @@ export async function GET(request: Request, { params }: RouteContext) {
       violationsByUser.set(v.user_id, existing)
     }
 
-    const bannedByMap = new Map(bannedByUsers.map((u) => [u.id, u.name]))
+    // The side a ban came from, never the person: a host does not name the venue's people, nor a venue the host's (SCRUM-1632).
+    const sideOf = (u: (typeof bannedByUsers)[number]): string | null => {
+      const isIn = (orgId: string | null | undefined) => u.org_memberships.some((m) => m.org_id === orgId)
+      if (u.role === "app_admin") return "Blend'n staff"
+      if (isIn(event.organizer_org_id)) return "the organizer"
+      return isIn(event.venue?.owner_org_id) ? "the venue" : null
+    }
+    const bannedByMap = new Map(bannedByUsers.map((u) => [u.id, sideOf(u)]))
 
     return NextResponse.json({
       chatGroupId: event.chat_group.id,
@@ -214,7 +221,7 @@ export async function GET(request: Request, { params }: RouteContext) {
         role: m.role,
         status: m.status,
         bannedAt: m.banned_at?.toISOString() ?? null,
-        bannedByName: m.banned_by ? bannedByMap.get(m.banned_by) ?? null : null,
+        bannedBy: m.banned_by ? bannedByMap.get(m.banned_by) ?? null : null,
         // `muted_at`, not `updated_at`: that column has `@default(now())` and no
         // `@updatedAt`, so it is the join time, and the Members tab read
         // "Muted <when they joined>" (SCRUM-154).
