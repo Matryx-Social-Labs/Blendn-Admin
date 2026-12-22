@@ -1447,6 +1447,13 @@
       "observed": "RED: 5 of 9 failing at origin/dev (the four refusal cases on the route and the poll's). M2270: 1 of 9 (the campaign sentence; the unknown-kind refusal still writes nothing). M2271: 1 of 9 (the poll refused as Forbidden, not by the campaign rule). M2272: 1 of 9. M2273: 2 of 9. M2274: 1 of 9. M2275: 3 of 9 (sponsored and the other kinds posted as announcements). Restored each (cmp against copies); 9 of 9 on trust14.",
       "date": "2026-11-27"
     },
+    "integration/refresh-limits.itest.ts": {
+      "guards": "SCRUM-1672: a hundred accounts behind one network address all refresh inside one window; one account on one network is refused with RATE_LIMITED after 20, whether it repeats a token or follows its own rotation, from any address of an IPv6 /64, with its session live and usable from another network and nobody else limited; a token we did not sign counts against no account; a used token that comes back from another network still ends its family; the address keeps a ceiling of its own",
+      "mutation": "(RED) lib and the refresh route at origin/dev 42637832. (A) the route's key made the token's id. (B) the key made the account without its network.",
+      "observed": "RED (CI run 51089714674, the first three cases and the ceiling): 3 of 4 failing, 80 of 100 phones answered 429. A (CI run 51092981431): 2 of 5 failing, the rotation case and the reuse case. B (CI run 51093004985): 3 of 5 failing, the repeated token, the rotation and the reuse case. Nothing else in 6,994 either time.",
+      "reverted": true,
+      "date": "2026-12-22"
+    },
     "integration/refresh-replay.itest.ts": {
       "guards": "that a refresh token replayed within 20 minutes of rotation, while its successor was never used, is re-issued (the idle-phone lost-response case, SCRUM-138); that a replay whose successor WAS used ends the family whatever the clock says; that a replay past the window ends the family",
       "mutation": "A: REFRESH_REUSE_GRACE_MS back to 60 * 1000. B: drop `revoked_at: null, replaced_by: null` from the successor-retiring updateMany",
@@ -1538,10 +1545,10 @@
       "date": "2026-09-17"
     },
     "event-claim-decision.test.ts": {
-      "guards": "deciding an event claim emails the address on the claim — even with no account — with the reason, and the audit row says emailSent (SCRUM-117)",
-      "mutation": "In lib/claim-decision-notify.ts make notifyClaimant return false before sending (`if (true)` in place of the configured check).",
-      "observed": "2 failing: the decline sends nothing and the audit row says emailSent false; the approval has no mail to read the event link from.",
-      "date": "2026-09-17"
+      "guards": "deciding an event claim emails the claimant — even with no account — with the reason (SCRUM-117). SCRUM-1638: only at an address somebody proved, as the venue queue does: the live account of whoever filed it signed in, or an application's confirmed address. With neither, the claim is still decided, nothing is sent, `notified` is false and the audit row says emailSkipped.",
+      "mutation": "In lib/claim-decision-notify.ts make notifyClaimant return false before sending (`if (true)` in place of the configured check). SCRUM-1638: lib/event-claim-actions.ts as on dev f75ce92c, before the change; and `deletedAt: null` removed from claimants(), with claimantAddresses taking any confirmed application for the claim's own (`confirmed.length` in place of `confirmed.some`).",
+      "observed": "2026-09-17: 2 failing, the decline sends nothing and the approval has no mail to read the event link from. SCRUM-1638 (CI run 51074533303 on 61bff267, the tests alone): the 3 new cases and the approval case failing, and nothing else in 8,537; integration, `records who filed it` in claim-from-app.itest.ts and nothing else in 6,980. The second mutation (CI run 51077729196): the deleted-account case failing, 1 of 8,539 unit, and the displaced-claimants case of claim-from-app.itest.ts.",
+      "date": "2026-12-22"
     },
     "sponsor-claim-decision.test.ts": {
       "guards": "deciding a brand claim emails the claimant with the reason; an approval tells the winner and the displaced claimant (SCRUM-117)",
