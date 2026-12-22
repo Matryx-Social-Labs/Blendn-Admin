@@ -11,7 +11,7 @@ const SCRIPTS = ["seed-blr-my-banter.ts", "seed-me-demo.ts"]
 const path = (script: string) => join(__dirname, "..", "scripts", script)
 
 /** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
-function run(script: string, email: string) {
+function run(script: string, email: string | undefined) {
   try {
     execFileSync("npx", ["tsx", path(script), "--apply"], {
       env: { ...process.env, RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none", SEED_ME_EMAIL: email },
@@ -27,8 +27,8 @@ function run(script: string, email: string) {
 }
 
 describe.each(SCRIPTS)("%s", (script) => {
-  it("refuses to run without SEED_ME_EMAIL, before it reaches the database", () => {
-    const { status, stdout, stderr } = run(script, " ")
+  it.each([undefined, " "])("refuses to run without SEED_ME_EMAIL (%p), before it reaches the database", (email) => {
+    const { status, stdout, stderr } = run(script, email)
     expect(status).toBe(1)
     expect(stderr).toContain("REFUSING: set SEED_ME_EMAIL to the account to seed")
     expect(stdout).not.toContain("database")
@@ -38,7 +38,7 @@ describe.each(SCRIPTS)("%s", (script) => {
     const { status, stdout, stderr } = run(script, "someone@example.com")
     expect(status).toBe(1)
     expect(stdout).toContain("database")
-    expect(stderr).not.toContain("SEED_ME_EMAIL")
+    expect(stderr).toContain("Can't reach database server")
   }, 70_000)
 
   it("holds no address but the example's", () => {
