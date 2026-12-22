@@ -130,20 +130,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           await tx.message_requests.update({ where: { id: requestId }, data: { status: "declined", responded_at: now, updated_at: now } })
           return notPending("declined")
         }
-        await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        let opened: string | ReturnType<typeof conflictResponse>
         try {
           // The shared helper sorts the pair, so one pair never has two rows.
-          return (await openConversation(messageRequest.sender_id, authUser.userId, undefined, tx)).id
+          opened = (await openConversation(messageRequest.sender_id, authUser.userId, undefined, tx)).id
         } catch (e) {
           // These two left each other before. Accepting a request cannot undo
           // that -- leaving is permanent -- and silently handing back the closed
           // row would give both sides a thread that is invisible in their inbox
           // and refuses every message.
-          if (e instanceof ConversationClosedError) {
-            return conflictResponse("This conversation was closed and cannot be reopened")
-          }
-          throw e
+          if (!(e instanceof ConversationClosedError)) throw e
+          opened = conflictResponse("This conversation was closed and cannot be reopened")
         }
+        // Last: an account deletion locks the person before their requests, so this row is not held while the conversation waits for them.
+        await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        return opened
       })
       if (typeof outcome !== "string") return outcome
       conversationId = outcome

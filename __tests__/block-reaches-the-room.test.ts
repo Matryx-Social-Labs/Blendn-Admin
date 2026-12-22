@@ -144,6 +144,8 @@ describe("blocking closes the conversation and cancels both request directions",
     // A request can sit pending for days; either party may have blocked the
     // other in between.
     const respond = read("app/api/mobile/message-requests/[requestId]/respond/route.ts")
+    // Both on the transaction: a lock taken on `db` is let go at once, and still queues like a real one.
+    expect(respond).toMatch(/lockPair\(tx, messageRequest\.sender_id, authUser\.userId\)/)
     expect(respond).toMatch(/blockedEitherWay\(messageRequest\.sender_id, authUser\.userId, tx\)/)
   })
 })

@@ -726,7 +726,7 @@ registry.registerPath({
     "Recipient only. A request that is not yours to answer is 404, the same as one that does not exist, so a sender cannot check which request ids are real (SCRUM-371). **Only `accept` notifies the sender** (a push and a bell row, naming the accepter). `decline` and `block` send nothing: the product has no declined state, and a no is silent (SCRUM-621). " +
     "`accept` from an account known to be under 18 is 403 `AGE_RESTRICTED` with `reasonCode` `AGE_RESTRICTED` and the participation sentence (SCRUM-1169); `decline` and `block` are open to everyone. " +
     "From a sender who is deleted, suspended or locked as known to be under 18, `accept` and `decline` are the same 404 as a request that does not exist; `block` is unchanged. " +
-    "`accept` with a report by either of the two about the other is that 404 too, as is any answer to a request already declined (SCRUM-1630).",
+    "Any answer to a request already closed or declined is that 404 too (SCRUM-1630).",
   security: bearerAuth,
   request: {
     params: z.object({ requestId: z.string().uuid() }),

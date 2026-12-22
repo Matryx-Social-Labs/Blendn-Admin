@@ -151,6 +151,14 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     await expectNothingOpened(w)
   })
 
+  it("a request declined while the accept waits answers as a request nobody has", async () => {
+    const w = await pending()
+    const res = await acceptDuring(w, () => db.message_requests.update({ where: { id: w.requestId }, data: { status: "declined" } }))
+    expect(res.status).toBe(404)
+    expect(await statusOf(w)).toBe("declined")
+    await expectNothingOpened(w)
+  })
+
   it("with a block between the two and the request still pending, it is refused and stays pending", async () => {
     const w = await pending()
     await db.blocked_users.create({ data: { blocker_id: w.sender, blocked_id: w.recipient } })
