@@ -244,7 +244,7 @@ describe("where onboarding stopped (SCRUM-1283)", () => {
     await starter("ob-signup", {}) // the name is sign-up's, not the basics step's
     await starter("ob-bare", null) // no profile row at all
     await starter("ob-basics", { date_of_birth: dob })
-    // The next one, ob-orientation and ob-show hold only an answer the app stopped asking for: no step's evidence.
+    // An answer the app stopped asking for is no step's evidence: this one, ob-orientation and ob-show sit where they would without it.
     await starter("ob-gender", { gender: "man" })
     await starter("ob-blank-bio", { date_of_birth: dob, bio: "  " }) // a cleared bio is not details
     await starter("ob-intent", { date_of_birth: dob, intent_default: ["networking"] })
