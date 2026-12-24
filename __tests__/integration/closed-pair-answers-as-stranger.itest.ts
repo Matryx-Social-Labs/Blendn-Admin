@@ -3,7 +3,7 @@ import { NextRequest } from "next/server"
 /*
  * A closed pair answers like a stranger on every route that takes a room
  * handle (SCRUM-1476). V and X matched in room A and one of them unmatched;
- * both are now in room B with a stranger S. Waves, likes and message requests
+ * both are now in room B with a stranger S. Waves and message requests
  * refused X's room-B handle (403 / 404) and served S's, so V could probe room
  * B's handles for the person from room A: the one refused was X. Room handles
  * exist to stop that link (SCRUM-371).
@@ -32,7 +32,6 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putIn
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
-const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const requestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const userRoute = require("@/app/api/mobile/users/[userId]/route") as typeof import("@/app/api/mobile/users/[userId]/route")
@@ -86,8 +85,6 @@ async function get(handler: unknown, path: string, as: Person, params: Record<st
 
 const wave = (from: Person, to: Person) =>
   post(wavesRoute.POST, `/api/mobile/events/${roomB}/waves`, from, { toUserId: roomHandle(roomB, to.id) }, { eventId: roomB })
-const like = (from: Person, to: Person) =>
-  post(likesRoute.POST, `/api/mobile/events/${roomB}/matches/likes`, from, { userId: roomHandle(roomB, to.id) }, { eventId: roomB })
 /** A like from an installed build, as its row: the app waves now, and a wave answers it (approval 11). */
 const oldLike = (from: Person, to: Person) => db.event_likes.create({ data: { event_id: roomB, liker_id: from.id, liked_id: to.id } })
 const ask = (from: Person, ref: string) => post(requestsRoute.POST, "/api/mobile/message-requests", from, { recipientId: ref, message: "coffee?" })
@@ -201,28 +198,6 @@ describe("waves: a closed pair's handle answers as a stranger's (SCRUM-1476)", (
     const pings = jest.spyOn(socketServer, "emitRoomWave")
     expect(await wave(v, c)).toEqual(await wave(v, s))
     expect(pings.mock.calls.map(([to]) => to)).toEqual([s.id])
-  })
-})
-
-describe("likes: a closed pair's handle answers as a stranger's", () => {
-  it("same answer, both stored; a like back opens nothing and pushes nothing", async () => {
-    const [v, x, s] = [await person("cpl-v"), await person("cpl-x"), await person("cpl-s")]
-    await closePair(v, x)
-    const matches = jest.spyOn(push, "sendPushNotification")
-
-    const toX = await like(v, x)
-    const toS = await like(v, s)
-    expect(toX).toEqual(toS)
-    expect(toS).toMatchObject({ status: 200, body: { success: true, data: { mutual: false } } })
-    const liked = await db.event_likes.findMany({ where: { liker_id: v.id }, select: { liked_id: true } })
-    expect(liked.map((r) => r.liked_id).sort()).toEqual([x.id, s.id].sort())
-
-    // X likes back: the reciprocal like is there, and the closed pair stays closed (`openIfMutual`: linked).
-    const matched = jest.spyOn(roomMatch, "announceRoomMatch")
-    expect((await like(x, v)).body).toEqual({ success: true, data: { mutual: false } })
-    expect(matched).not.toHaveBeenCalled()
-    expect(await pairRows(v, x)).toEqual([{ closed_at: expect.any(Date) }])
-    expect(matches).not.toHaveBeenCalled()
   })
 })
 

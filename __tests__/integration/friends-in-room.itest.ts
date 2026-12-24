@@ -16,16 +16,14 @@ import { cleanup, closeDb, db, makeUser, onboard, testId } from "./helpers"
 /**
  * Friends never meet as strangers in a room (the owner's rule, 2026-10-22,
  * plans/friends-in-room.md): a friend is never a card, a face, a row, an arrival,
- * a wave, a like or a message request to the other. To you a friend who is not
+ * a wave or a message request to the other. To you a friend who is not
  * in "Friends here" is exactly what someone with "Show online status" off already
  * is: counted, listed nowhere. This pins package B1 against real rows.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const matchesRoute = require("@/app/api/mobile/events/[eventId]/matches/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/route")
-const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
 const participantsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route")
 const requestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
@@ -106,7 +104,6 @@ const befriend = async (a: Person, b: Person) => {
   await db.friendships.create({ data: { user1_id, user2_id } })
 }
 
-const roster = (eventId: string, as: Person) => call(rosterRoute.GET, `/api/mobile/events/${eventId}/checkins`, as, { params: { eventId } })
 const deck = async (eventId: string, as: Person) =>
   ((await call(matchesRoute.GET, `/api/mobile/events/${eventId}/matches`, as, { params: { eventId } })).body.data.matches as { userId: string }[]).map((m) => m.userId)
 const participants = async (eventId: string, as: Person) => {
@@ -130,7 +127,7 @@ describe("a friend leaves every stranger surface, whatever their switch (B1)", (
   it.each([
     ["opted in to Friends here", true],
     ["not opted in", false],
-  ])("a friend %s is in no deck, roster page, roster count or participants list, while a stranger is in all of them", async (_n, optedIn) => {
+  ])("a friend %s is in no deck, participants list or its count, while a stranger is in all of them", async (_n, optedIn) => {
     const eventId = await liveEvent()
     const [viewer, friend, stranger, extra] = [
       await person(`fir-v-${optedIn}`),
@@ -146,19 +143,12 @@ describe("a friend leaves every stranger surface, whatever their switch (B1)", (
     expect(refs).toContain(hStranger)
     expect(refs).not.toContain(hFriend)
 
-    const page = await roster(eventId, viewer)
-    const listed = (page.body.data.attendees as { userId: string }[]).map((a) => a.userId)
-    expect(listed).toContain(hStranger)
-    expect(listed).not.toContain(hFriend)
-    expect(JSON.stringify(page.body)).not.toContain(friend.id)
-    // The count agrees with the list: viewer + stranger + extra, never the friend.
-    expect(page.body.data.pagination.totalCount).toBe(3)
-
     const members = await participants(eventId, viewer)
     const names = JSON.stringify(members)
     expect(names).toContain(hStranger)
     expect(names).not.toContain(hFriend)
     expect(names).not.toContain(friend.id)
+    // The count agrees with the list: viewer + stranger + extra, never the friend.
     expect(members.totalCount).toBe(3)
   })
 
@@ -230,8 +220,6 @@ describe("what a friend's handle answers, byte for byte as an unlisted stranger 
     await befriend(viewer, friend)
     return { eventId, viewer, friend, quiet, hFriend: roomHandle(eventId, friend.id), hQuiet: roomHandle(eventId, quiet.id) }
   }
-  const like = (eventId: string, as: Person, ref: string) =>
-    call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, as, { method: "POST", body: { userId: ref }, params: { eventId } })
   const wave = (eventId: string, as: Person, ref: string) =>
     call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, as, { method: "POST", body: { toUserId: ref }, params: { eventId } })
 
@@ -241,22 +229,6 @@ describe("what a friend's handle answers, byte for byte as an unlisted stranger 
     expect(toFriend.status).toBe(403)
     expect(toFriend).toEqual(toQuiet)
     expect(toFriend.body.errorCode).toBe("RECIPIENT_NOT_HERE")
-  })
-
-  it("a like at a friend is 200 { mutual: false } and writes nothing, either direction, so it can never match", async () => {
-    const { eventId, viewer, friend, hFriend } = await room()
-    const stranger = await person("fir-l-s")
-    await checkIn(eventId, stranger)
-    const control = await like(eventId, viewer, roomHandle(eventId, stranger.id))
-    const res = await like(eventId, viewer, hFriend)
-    expect(res).toEqual(control)
-    expect(res.body.data).toEqual({ mutual: false })
-    expect(await db.event_likes.count({ where: { liker_id: viewer.id, liked_id: friend.id } })).toBe(0)
-    // The friend likes back: still nothing, still no match.
-    const back = await like(eventId, friend, roomHandle(eventId, viewer.id))
-    expect(back.body.data).toEqual({ mutual: false })
-    expect(await db.event_likes.count({ where: { liker_id: friend.id, liked_id: viewer.id } })).toBe(0)
-    expect(await db.private_conversations.count({ where: { origin_event_id: eventId } })).toBe(0)
   })
 
   it("becoming friends deletes the likes between them for good; an unfriend cannot resurrect a match", async () => {

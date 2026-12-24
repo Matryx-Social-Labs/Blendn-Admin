@@ -36,13 +36,11 @@ import { cleanup, closeDb, db, makeUser, onboard, testId, establish } from "./he
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const eventChatRoute = require("@/app/api/mobile/events/[eventId]/chat/route") as typeof import("@/app/api/mobile/events/[eventId]/chat/route")
 const groupMessagesRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
 const participantsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route")
 const chatListRoute = require("@/app/api/mobile/chat/groups/route") as typeof import("@/app/api/mobile/chat/groups/route")
 const matchesRoute = require("@/app/api/mobile/events/[eventId]/matches/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/route")
-const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
 const userRoute = require("@/app/api/mobile/users/[userId]/route") as typeof import("@/app/api/mobile/users/[userId]/route")
 const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
@@ -52,7 +50,6 @@ const requestsRoute = require("@/app/api/mobile/message-requests/route") as type
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const friendRoute = require("@/app/api/mobile/friends/[userId]/route") as typeof import("@/app/api/mobile/friends/[userId]/route")
 const friendDmRoute = require("@/app/api/mobile/friends/[userId]/conversation/route") as typeof import("@/app/api/mobile/friends/[userId]/conversation/route")
-const conversationsRoute = require("@/app/api/mobile/conversations/route") as typeof import("@/app/api/mobile/conversations/route")
 const interestsRoute = require("@/app/api/mobile/profiles/[userId]/interests/route") as typeof import("@/app/api/mobile/profiles/[userId]/interests/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -217,7 +214,6 @@ describe("a friend who holds your real id reads the room and finds nothing", () 
 
   it("Ben's real id appears in none of the room surfaces Ana can read", async () => {
     const surfaces = {
-      roster: await call(rosterRoute.GET, `/api/mobile/events/${eventId}/checkins`, ana, { params: { eventId } }),
       eventChat: await call(eventChatRoute.GET, `/api/mobile/events/${eventId}/chat`, ana, { params: { eventId } }),
       groupHistory: await call(groupMessagesRoute.GET, `/api/mobile/chat/groups/${chatGroupId}/messages`, ana, {
         params: { chatGroupId },
@@ -314,11 +310,6 @@ describe("a friend who holds your real id reads the room and finds nothing", () 
 
     const answers = async (ref: string) => [
       await call(userRoute.GET, `/api/mobile/users/${ref}`, ana, { params: { userId: ref } }),
-      await call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, ana, {
-        method: "POST",
-        body: { userId: ref },
-        params: { eventId },
-      }),
       await call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, ana, {
         method: "POST",
         body: { toUserId: ref },
@@ -372,18 +363,13 @@ describe("a friend who holds your real id reads the room and finds nothing", () 
     }
   })
 
-  it("likes and waves take only this room's handles: a raw id or another room's handle is nobody", async () => {
+  it("a wave takes only this room's handles: a raw id or another room's handle is nobody", async () => {
     /*
-     * Cam is checked in and visible, so a raw-id like or wave used to answer
+     * Cam is checked in and visible, so a raw-id wave used to answer
      * "yes, that account is in this room right now". Now it is answered as an
      * id nobody has, and so is Cam's handle from another event.
      */
     const act = async (ref: string) => [
-      await call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, ana, {
-        method: "POST",
-        body: { userId: ref },
-        params: { eventId },
-      }),
       await call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, ana, {
         method: "POST",
         body: { toUserId: ref },
@@ -391,10 +377,10 @@ describe("a friend who holds your real id reads the room and finds nothing", () 
       }),
     ]
     const unknown = await act(testId("nobody"))
-    expect(unknown.map((r) => r.status)).toEqual([404, 403])
+    expect(unknown.map((r) => r.status)).toEqual([403])
     expect(await act(cam.id)).toEqual(unknown)
     expect(await act(roomHandle(randomUUID(), cam.id))).toEqual(unknown)
-    expect(await db.event_likes.count({ where: { liker_id: ana.id, liked_id: cam.id } })).toBe(0)
+    expect(await db.event_waves.count({ where: { from_id: ana.id, to_id: cam.id } })).toBe(0)
 
     // The too-soon finder is closed: the refused raw-id wave started no
     // window, so the first wave by the roster's handle goes through.
@@ -407,14 +393,6 @@ describe("a friend who holds your real id reads the room and finds nothing", () 
   })
 
   it("everything the room lets Ana do to Ben works with the roster's handle, and lands on Ben", async () => {
-    const like = await call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, ana, {
-      method: "POST",
-      body: { userId: hBen },
-      params: { eventId },
-    })
-    expect(like).toEqual({ status: 200, body: expect.objectContaining({ data: { mutual: false } }) })
-    expect(await db.event_likes.count({ where: { event_id: eventId, liker_id: ana.id, liked_id: ben.id } })).toBe(1)
-
     const wave = await call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, ana, {
       method: "POST",
       body: { toUserId: hBen },
@@ -539,20 +517,16 @@ describe("a response that differs for a friend is the id by another route (and a
     expect(await ask(synthetic)).toEqual(await ask(real))
   })
 
-  it("the friends routes and POST /conversations answer the friend's handle as a stranger's", async () => {
+  it("the friends routes answer the friend's handle as a stranger's", async () => {
     const byRef = async (ref: string) => [
       await call(friendRoute.GET, `/api/mobile/friends/${ref}`, ana, { params: { userId: ref } }),
       await call(friendDmRoute.POST, `/api/mobile/friends/${ref}/conversation`, ana, {
         method: "POST",
         params: { userId: ref },
       }),
-      await call(conversationsRoute.POST, "/api/mobile/conversations", ana, {
-        method: "POST",
-        body: { otherUserId: ref },
-      }),
     ]
     const [ben404, sam404] = [await byRef(hBen), await byRef(hSam)]
-    expect(ben404.map((r) => r.status)).toEqual([404, 404, 404])
+    expect(ben404.map((r) => r.status)).toEqual([404, 404])
     expect(ben404).toEqual(sam404)
     // The raw id still works for a friend who holds it — nothing new learned.
     expect((await call(friendRoute.GET, `/api/mobile/friends/${ben.id}`, ana, { params: { userId: ben.id } })).status).toBe(200)
@@ -581,18 +555,12 @@ describe("a response that differs for a friend is the id by another route (and a
       })
     })
 
-    it("his handle opens the friend DM through either route", async () => {
-      const viaFriends = await call(friendDmRoute.POST, `/api/mobile/friends/${hBen}/conversation`, ana, {
+    it("his handle opens the friend DM", async () => {
+      const opened = await call(friendDmRoute.POST, `/api/mobile/friends/${hBen}/conversation`, ana, {
         method: "POST",
         params: { userId: hBen },
       })
-      expect(viaFriends).toEqual({ status: 200, body: expect.objectContaining({ data: { conversationId: dmId } }) })
-      const viaConversations = await call(conversationsRoute.POST, "/api/mobile/conversations", ana, {
-        method: "POST",
-        body: { otherUserId: hBen },
-      })
-      expect(viaConversations.status).toBe(200)
-      expect(viaConversations.body.data.id).toBe(dmId)
+      expect(opened).toEqual({ status: 200, body: expect.objectContaining({ data: { conversationId: dmId } }) })
     })
 
     it("his handle opens the friend routes, and he leaves Ana's deck", async () => {
