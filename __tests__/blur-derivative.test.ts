@@ -18,7 +18,7 @@ describe("the unrevealed branch sends the derivative and nothing else", () => {
   it("serves blur_photo only when NOT identified", () => {
     const route = ROUTE()
     const block = route.slice(route.indexOf("...(identified"))
-    const branches = block.slice(0, block.indexOf("...(identified && p.show_orientation"))
+    const branches = block.slice(0, block.indexOf("// No `gender`"))
     const [ifIdentified, elseBranch] = branches.split(": {")
     expect(ifIdentified).not.toContain("blur_photo")
     expect(elseBranch).toContain("blurPhoto: p.blur_photo")

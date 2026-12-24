@@ -16,7 +16,7 @@ import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
 
 import { db } from "./helpers"
-import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, person, socketHarness, until, type Person } from "./crew-world"
+import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, oldLike, person, socketHarness, until, type Person } from "./crew-world"
 
 const sockets = socketHarness()
 beforeAll(() => sockets.start())
@@ -118,7 +118,7 @@ describe("Wave at a person for your crew", () => {
 
   it("a like from before is upgraded and told once; a crew's own refusals say so", async () => {
     const w = await world("cpwl")
-    await api.likePerson(w.orbit.people[0], w.eventId, w.handle, w.orbit.crewId)
+    await oldLike(w.occurrenceId, w.orbit.people[0], w.orbit.crewId, { to_user_id: w.solo.id })
     expect((await api.waves(w.solo, w.eventId)).body.data.crewTotal).toBe(0)
     await api.wave(w.orbit.people[1], w.eventId, w.handle, w.orbit.crewId)
     expect(await crewRows(w.orbit.crewId, w.solo.id)).toEqual([{ is_wave: true }])

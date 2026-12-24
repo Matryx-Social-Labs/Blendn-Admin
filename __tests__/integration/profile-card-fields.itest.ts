@@ -97,8 +97,9 @@ describe("stats.savedCount", () => {
 
 /*
  * A pending request names its sender to its recipient (SCRUM-975), and only by name and photo, as the request list
- * does: no bio and no orientation until the request is accepted (owner ruling A-32, 2026-11-01). A friend asked by
- * the same person still sees both, so the cut is the request, not the pair.
+ * does: no bio until the request is accepted (owner ruling A-32, 2026-11-01). A friend asked by the same person
+ * still sees it, so the cut is the request, not the pair. Orientation goes to neither, with the old switch on
+ * (SCRUM-1470).
  */
 describe("a sender named only by their pending request", () => {
   const profile = (ref: string, as: Awaited<ReturnType<typeof person>>) =>
@@ -120,13 +121,15 @@ describe("a sender named only by their pending request", () => {
     expect(profiles.profile).not.toHaveProperty("orientations")
   })
 
-  it("keeps bio and orientation for a friend who also has a request open", async () => {
+  it("keeps the bio for a friend who also has a request open, and still no orientation", async () => {
     const [sender, recipient] = [await person("pcf-rq-fs"), await person("pcf-rq-fr")]
     await open(sender.id)
     await befriend(sender, recipient)
     await db.message_requests.create({ data: { sender_id: sender.id, recipient_id: recipient.id, message: "hi" } })
 
     expect((await card(sender.id, recipient)).body.data.bio).toBe("Sunday potter")
-    expect((await profile(sender.id, recipient)).body.data.profile).toMatchObject({ bio: "Sunday potter", orientations: ["queer"] })
+    const profiles = (await profile(sender.id, recipient)).body.data.profile
+    expect(profiles.bio).toBe("Sunday potter")
+    for (const key of ["orientations", "show_orientation", "gender", "interested_in"]) expect(profiles).not.toHaveProperty(key)
   })
 })

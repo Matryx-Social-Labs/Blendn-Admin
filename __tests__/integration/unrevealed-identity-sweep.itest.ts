@@ -5,6 +5,7 @@ import { NextRequest } from "next/server"
 process.env.MOBILE_JWT_SECRET =
   process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
 
+import { tellCrewAtTheHold } from "@/lib/crews/presence"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { flushProductEvents } from "@/lib/product-events"
 
@@ -23,10 +24,10 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putIn
  * person's account id, real name, email and photo.
  *
  * The world is built through the real routes: both check in, set preferences,
- * like each other off the deck (so the match, its conversation and its
- * pseudonyms are written by the product), the viewer reveals and the other
- * does not, and the other then messages, chats in the room, posts on the
- * board and waves. Then the viewer reads everything — the recorded wave's
+ * wave at each other off the deck, the other first (so the match, its
+ * conversation and its pseudonyms are written by the product), the viewer
+ * reveals and the other does not, and the other then messages, chats in the
+ * room and posts on the board. Then the viewer reads everything — the recorded wave's
  * room list and Banter row included (SCRUM-1042), which a host must never
  * read a wave from.
  *
@@ -83,7 +84,7 @@ async function call(handler: Handler, path: string, as: Person, opts: { method?:
     { params: Promise.resolve(opts.params ?? {}) as Promise<never> }
   )
   const text = await res.text()
-  // Everything the viewer is answered, writes included: a like, a reveal or a reply goes back to them too.
+  // Everything the viewer is answered, writes included: a wave, a reveal or a reply goes back to them too.
   if (as === viewer) viewerAnswers.push({ what: `${opts.method ?? "GET"} ${path}`, text })
   return { status: res.status, text, body: text ? (JSON.parse(text) as any) : null } // eslint-disable-line @typescript-eslint/no-explicit-any
 }
@@ -185,7 +186,6 @@ beforeAll(async () => {
   await ok(call(prefs.PUT, `/api/mobile/events/${eventId}/matches/preferences`, other, { method: "PUT", body: { tonightAnswer: TONIGHT_ANSWER, workIntent: "build" }, params: { eventId } }), "tonight's answer")
 
   const deck = route("events/[eventId]/matches")
-  const likes = route("events/[eventId]/matches/likes")
   const handleIn = async (as: Person, of: Person) => {
     const body = await ok(call(deck.GET, `/api/mobile/events/${eventId}/matches`, as, { params: { eventId } }), "deck")
     const all = (body.data?.matches ?? []) as { userId: string; name?: string }[]
@@ -196,24 +196,27 @@ beforeAll(async () => {
   const roomHandle = await handleIn(viewer, other)
   refs.room = [roomHandle]
   const viewerHandle = await handleIn(other, viewer)
-  await ok(call(likes.POST, `/api/mobile/events/${eventId}/matches/likes`, viewer, { method: "POST", body: { userId: roomHandle }, params: { eventId } }), "like 1")
-  const liked = await ok(call(likes.POST, `/api/mobile/events/${eventId}/matches/likes`, other, { method: "POST", body: { userId: viewerHandle }, params: { eventId } }), "like 2")
-  conversationId = liked.data?.conversationId
-  if (!liked.data?.mutual || !conversationId) throw new Error(`expected a mutual like, got ${JSON.stringify(liked)}`)
+  const wave = (as: Person, toUserId: string) =>
+    ok(call(route("events/[eventId]/waves").POST, `/api/mobile/events/${eventId}/waves`, as, { method: "POST", body: { toUserId }, params: { eventId } }), "wave")
+  await wave(other, viewerHandle)
+  const back = await wave(viewer, roomHandle)
+  conversationId = back.data?.conversationId
+  if (!back.data?.mutual || !conversationId) throw new Error(`expected a wave back to match, got ${JSON.stringify(back)}`)
 
   // The viewer taps Swap names; the other does not tap back (a one-sided tap names nobody).
   await ok(call(route("conversations/[conversationId]/reveal").POST, `/api/mobile/conversations/${conversationId}/reveal`, viewer, { method: "POST", body: {}, params: { conversationId } }), "reveal")
 
-  // The other talks: a DM, the room chat, a board post, a wave.
+  // The other talks: a DM, the room chat, a board post.
   await ok(call(route("conversations/[conversationId]/messages").POST, `/api/mobile/conversations/${conversationId}/messages`, other, { method: "POST", body: { text: "hey from heron" }, params: { conversationId } }), "dm")
   await ok(call(route("conversations/[conversationId]/messages").POST, `/api/mobile/conversations/${conversationId}/messages`, viewer, { method: "POST", body: { text: "hi heron" }, params: { conversationId } }), "dm reply")
-  await ok(call(route("events/[eventId]/chat").POST, `/api/mobile/events/${eventId}/chat`, other, { method: "POST", body: { content: "hello room" }, params: { eventId } }), "room chat")
-  // The viewer opens the room, which is what makes them a member of its chat group.
-  await ok(call(route("events/[eventId]/chat").GET, `/api/mobile/events/${eventId}/chat`, viewer, { params: { eventId } }), "open room")
+  // Opening the room is what makes each of them a member of its chat group.
+  const openRoom = (as: Person) => ok(call(route("events/[eventId]/chat").GET, `/api/mobile/events/${eventId}/chat`, as, { params: { eventId } }), "open room")
+  const { chatGroupId } = (await openRoom(other)).data
+  await ok(call(route("chat/groups/[chatGroupId]/messages").POST, `/api/mobile/chat/groups/${chatGroupId}/messages`, other, { method: "POST", body: { content: "hello room" }, params: { chatGroupId } }), "room chat")
+  await openRoom(viewer)
   // The board is read-only once doors open, so the post is one they left in the Lobby before.
   const post = await db.board_posts.create({ data: { event_id: eventId, author_id: other.id, kind: "chat", body: "anyone for a drink" } })
   refs.postId = [post.id]
-  await ok(call(route("events/[eventId]/waves").POST, `/api/mobile/events/${eventId}/waves`, other, { method: "POST", body: { toUserId: viewerHandle }, params: { eventId } }), "wave")
 
   // The other came in with their crew, and so did its other member (crews S1–S2): the viewer, a
   // stranger open to crews, may see its card — counts, never who — and its strip is the members' only.
@@ -228,7 +231,7 @@ beforeAll(async () => {
   await ok(call(route("crews/[crewId]/members/[userId]").PATCH, `/api/mobile/crews/${crewId}/members/${other.id}`, other, { method: "PATCH", body: { keepMeAnonymous: true }, params: { crewId, userId: other.id } }), "keep me anonymous")
   await putInRoom({ eventId, occurrenceId, userId: mate.id })
   for (const p of [other, mate]) {
-    await ok(call(route("crews/[crewId]/here").POST, `/api/mobile/crews/${crewId}/here`, p, { method: "POST", body: { eventId }, params: { crewId } }), "crew here")
+    if (!(await tellCrewAtTheHold(p.id, crewId, eventId))) throw new Error("the crew was not told")
   }
   await ok(call(prefs.PUT, `/api/mobile/events/${eventId}/matches/preferences`, viewer, { method: "PUT", body: { openToCrews: true }, params: { eventId } }), "open to crews")
   // Their crew planned the night (crews S4): its members see it on the event; the viewer and a host never.
@@ -331,7 +334,7 @@ describe("an unrevealed match is nobody, on every mobile GET and every socket em
     expect(found).toEqual([])
   }, 120_000)
 
-  it("answered none of the viewer's own writes with it: the like, the reveal, the reply", () => {
+  it("answered none of the viewer's own writes with it: the wave, the reveal, the reply", () => {
     const writes = viewerAnswers.filter((a) => !a.what.startsWith("GET"))
     expect(writes.length).toBeGreaterThanOrEqual(4)
     expect(viewerAnswers.filter((a) => leaksIn(a.text).length).map((a) => a.what)).toEqual([])
@@ -390,7 +393,7 @@ describe("an unrevealed match is nobody, on every mobile GET and every socket em
   it("reached the viewer with the other's recorded wave, on the room's list, Banter's row and the deck, by handle beside no identity (SCRUM-1042)", async () => {
     const list = await call(route("events/[eventId]/waves").GET, `/api/mobile/events/${eventId}/waves`, viewer, { params: { eventId } })
     expect(list.body.data.waves.map((w: { userId: string }) => w.userId)).toEqual([refs.room[0]])
-    // Answered already: the viewer's like was the answer (an old like is a hidden wave), so Banter has nothing waiting.
+    // Answered already: the viewer waved back, so Banter has nothing waiting.
     expect(list.body.data.waves[0].wavedBack).toBe(true)
     const banter = await call(route("waves").GET, "/api/mobile/waves", viewer)
     expect(banter.body.data.rooms).toEqual([])

@@ -24,7 +24,7 @@ jest.mock("@/lib/tigris", () => ({
 
 import { signAccessToken } from "@/lib/mobile-auth"
 import { purgeDeletedAccountRecords, recordDeletedAccount } from "@/lib/deleted-account-records"
-import { cleanup, closeDb, db, makeEvent, makeUser } from "./helpers"
+import { cleanup, closeDb, db, makeEvent, makeUser, onboard, refusingWrites } from "./helpers"
 import { randomUUID } from "crypto"
 
 import { deleteFile, deletePrefix } from "@/lib/tigris"
@@ -145,12 +145,15 @@ it("keeps a board post moderation took down, and deletes the rest of theirs", as
 })
 
 it("leaves no copy when the deletion fails", async () => {
-  // No profile row, so `profiles.update` throws and the batch rolls back.
+  // The database refuses the profile's scrub, which comes after the copy, so the batch rolls back.
   const id = await makeUser("dar-fails")
   users.push(id)
+  await onboard(id)
   const { email } = await db.user.findUniqueOrThrow({ where: { id } })
 
-  expect((await deleteAccount(id)).status).toBe(500)
+  await refusingWrites("profiles", "UPDATE", `NEW.id = '${id}'`, async () => {
+    expect((await deleteAccount(id)).status).toBe(500)
+  })
 
   expect(await db.deleted_account_records.count({ where: { user_id: id } })).toBe(0)
   expect(await db.user.findUniqueOrThrow({ where: { id } })).toMatchObject({ email, deletedAt: null })

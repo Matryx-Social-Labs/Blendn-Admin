@@ -4,14 +4,15 @@ import { NextRequest } from "next/server"
  * App Review accounts (lib/review-accounts.ts), OFF unless REVIEW_ACCOUNT_IDS
  * names somebody, by user id. For a listed account only: the geofence is skipped at an
  * event marked `review_demo` (at the door and in the presence ping that keeps
- * them in), and Blendn+ reads as gated. Everybody else, every event not marked,
- * and everybody with the list empty: unchanged. The sandbox purchase half is in
- * revenuecat-webhook.itest.ts. Real routes, real rows.
+ * them in). Everybody else, every event not marked, and everybody with the list
+ * empty: unchanged. It opens nothing else (STORE-14): Blendn+ is in
+ * plus-gates.itest.ts, a sandbox purchase in revenuecat-webhook.itest.ts.
+ * Real routes, real rows.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
 import { signAccessToken } from "@/lib/mobile-auth"
-import { lockedNights, plusGatedForPerson, plusRequired } from "@/lib/plus"
+import { isReviewAccount, recordReviewBypass } from "@/lib/review-accounts"
 import { closeDb, db, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -136,29 +137,22 @@ describe("check-in geofence", () => {
     expect(await db.event_check_ins.count({ where: { user_id: { in: [reviewer.id, other.id] } } })).toBe(0)
     expect(await bypassAudits(other.id)).toEqual([])
   })
+
+  it("audits each reviewer at each event once: a second reviewer or event is not hidden by the first", async () => {
+    const [a, b] = [(await person("rv-aud-a")).id, (await person("rv-aud-b")).id]
+    const [one, two] = [testId("rv-one"), testId("rv-two")]
+    for (const [userId, eventId] of [[a, one], [a, one], [a, two], [b, one]]) recordReviewBypass(userId, "geofence", { eventId, at: "presence" })
+
+    const audited = async () =>
+      (await db.audit_logs.findMany({ where: { resource_id: { in: [a, b] }, action: "review.bypass" } }))
+        .map((r) => `${r.resource_id} ${(r.details as { eventId: string }).eventId}`)
+        .sort()
+    for (let i = 0; i < 100 && (await audited()).length < 3; i++) await new Promise((r) => setTimeout(r, 50))
+    expect(await audited()).toEqual([`${a} ${one}`, `${a} ${two}`, `${b} ${one}`].sort())
+  })
 })
 
-describe("Blendn+ gating", () => {
-  it("reads as gated for a listed review account with PLUS_GATING unset, with no trial", async () => {
-    delete process.env.PLUS_GATING
-    const reviewer = await person("rv-plus")
-    const other = await person("rv-plus-other")
-
-    expect(await plusGatedForPerson(reviewer.id)).toBe(false)
-    expect(await plusRequired(reviewer.id, "Bengaluru")).toBe(false)
-
-    process.env.REVIEW_ACCOUNT_IDS = reviewer.id
-    expect(await plusGatedForPerson(reviewer.id)).toBe(true)
-    expect(await plusRequired(reviewer.id, "Bengaluru")).toBe(true)
-    expect(await plusRequired(reviewer.id, null)).toBe(true)
-    expect(await lockedNights(reviewer.id)).toBe(0)
-    expect(await bypassAudits(reviewer.id)).toEqual([expect.objectContaining({ bypass: "plus_gating" })])
-
-    // Nobody else: still launch season.
-    expect(await plusGatedForPerson(other.id)).toBe(false)
-    expect(await plusRequired(other.id, "Bengaluru")).toBe(false)
-  })
-
+describe("whose account it is", () => {
   it("binds to the id, not the email: nobody else can sign up into the bypass", async () => {
     const reviewer = await person("rv-bound")
     process.env.REVIEW_ACCOUNT_IDS = reviewer.id
@@ -181,16 +175,17 @@ describe("Blendn+ gating", () => {
     const newcomer = await db.user.findUniqueOrThrow({ where: { email: reviewer.email }, select: { id: true } })
     users.push(newcomer.id)
     expect(newcomer.id).not.toBe(reviewer.id)
-    expect(await plusGatedForPerson(newcomer.id)).toBe(false)
-    expect(await plusGatedForPerson(reviewer.id)).toBe(false)
+    expect(await isReviewAccount(newcomer.id)).toBe(false)
+    expect(await isReviewAccount(reviewer.id)).toBe(false)
     // And nothing in the answer says what a review account is.
     expect(JSON.stringify(await res.json())).not.toMatch(/review/i)
   })
 
   it("leaves a deleted review account alone", async () => {
     const reviewer = await person("rv-deleted")
-    await db.user.update({ where: { id: reviewer.id }, data: { deletedAt: new Date() } })
     process.env.REVIEW_ACCOUNT_IDS = reviewer.id
-    expect(await plusGatedForPerson(reviewer.id)).toBe(false)
+    expect(await isReviewAccount(reviewer.id)).toBe(true)
+    await db.user.update({ where: { id: reviewer.id }, data: { deletedAt: new Date() } })
+    expect(await isReviewAccount(reviewer.id)).toBe(false)
   })
 })

@@ -8,7 +8,7 @@ import { db } from "./fixtures/db"
  * Which hidden lines are strikes toward the automatic mute, through the real
  * server and database, with the moderation model answering from its recorded
  * scores (`e2e/fixtures/moderation-stub.mjs`). Two guests in one live room,
- * through `POST /events/:id/chat`:
+ * through the room's own send:
  *
  * - `swearing` sends three lines hidden for a listed swear word that the model
  *   scores as harassment and nothing else, under `SWEAR_LINE_STRIKE_SCORE`:
@@ -102,9 +102,9 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
   const insults = await guest("insults", baseURL)
 
   const send = async (who: { app: APIRequestContext }, content: string) => {
-    const res = await who.app.post(`/api/mobile/events/${eventId}/chat`, { data: { content, type: "text" } })
+    const res = await who.app.post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content, type: "text" } })
     const body = await res.json()
-    console.log(`[drive] ${JSON.stringify(content)} -> ${res.status()} ${JSON.stringify({ hidden: body.data?.message?.moderation_hidden, errorCode: body.errorCode })}`)
+    console.log(`[drive] ${JSON.stringify(content)} -> ${res.status()} ${JSON.stringify({ hidden: body.data?.moderation_hidden, errorCode: body.errorCode })}`)
     return { status: res.status(), body }
   }
 
@@ -112,7 +112,7 @@ test("a swear word the model scores as harassment alone is hidden and flagged an
   for (const [i, line] of SWEARING.entries()) {
     const { status, body } = await send(swearing, line)
     expect(status).toBe(200)
-    expect(body.data.message).toMatchObject({ content: null, moderation_hidden: true })
+    expect(body.data).toMatchObject({ content: null, moderation_hidden: true })
     await expect.poll(() => hiddenFlags(swearing.id), { timeout: 15_000 }).toBe(2 * (i + 1))
   }
   // Every line judged (`markJudged` runs just before the mute check), then time for a mute that was coming to land.

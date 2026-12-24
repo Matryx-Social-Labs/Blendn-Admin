@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client"
 
 import { db } from "./db"
-import { lockPair } from "./friends"
+import { holdRequestsBetween, lockPair } from "./friends"
 import { logger } from "./logger"
 
 /**
@@ -9,10 +9,13 @@ import { logger } from "./logger"
  * Lobby ask and its accept) read the pair's reports under that lock, so a report comes before one or after it, never
  * inside.
  *
- * The lock never costs a report: not had within 2 s, the report is written without it.
+ * A friend request waiting between the two is held with it, and reads from then on as one taken back (SCRUM-1635).
+ * That too is under the lock: an ask already on its way would otherwise be written after it.
+ *
+ * Neither ever costs a report: a wait of over 2 s for either, and the report is written alone.
  *
  * Every report about a person goes through here, except one filed on leaving a conversation, whose transaction holds
- * the lock already (`leaveConversationIn`).
+ * the lock already (`leaveConversationIn`); a waiting request it leaves alone, as leaving without a report does.
  */
 export async function fileUserReport(report: Prisma.user_reportsUncheckedCreateInput): Promise<void> {
   try {
@@ -20,6 +23,7 @@ export async function fileUserReport(report: Prisma.user_reportsUncheckedCreateI
       await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`
       await lockPair(tx, report.reporter_id, report.reported_id)
       await tx.user_reports.create({ data: report })
+      await holdRequestsBetween(tx, report.reporter_id, report.reported_id)
     })
   } catch (error) {
     logger.warn("Filing a report without the pair's lock", { error: error instanceof Error ? error.message : String(error) })

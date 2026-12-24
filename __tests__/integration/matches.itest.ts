@@ -1,6 +1,7 @@
-import { likeAtEvent, matchesForEvent } from "@/lib/matches"
+import { matchesForEvent, openIfMutual } from "@/lib/matches"
 import { mayConverse } from "@/lib/conversations"
 import { resolveUserRef, roomHandle } from "@/lib/room-handle"
+import { recordWave } from "@/lib/waves"
 
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf } from "./helpers"
 
@@ -9,7 +10,7 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf } from "./helpe
  *
  * The unit tests cover the ranking judgment. These cover the things only a real
  * database can get wrong: who is eligible to appear at all, whether a block
- * actually hides someone, and whether a mutual like opens exactly one
+ * actually hides someone, and whether two waves open exactly one
  * conversation.
  */
 
@@ -281,7 +282,8 @@ describe("the card", () => {
     await attend(me, eventId)
     await attend(them, eventId)
 
-    await likeAtEvent(eventId, them, me)
+    // A like from an installed build, as its row: the app waves now.
+    await db.event_likes.create({ data: { event_id: eventId, liker_id: them, liked_id: me } })
 
     const matches = await matchesForEvent(eventId, me)
     expect(matches![0].youLiked).toBe(false)
@@ -290,23 +292,29 @@ describe("the card", () => {
   })
 })
 
-describe("likes", () => {
+describe("waves", () => {
+  /** What `POST /events/:id/waves` does once it has let the wave through. */
+  const wave = async (eventId: string, from: string, to: string) => {
+    await recordWave(eventId, from, to)
+    return openIfMutual(eventId, from, to)
+  }
+
   it("is not mutual on its own", async () => {
     const eventId = await room()
     const [me, them] = await Promise.all([makeUser("mx-l"), makeUser("mx-m")])
     users.push(me, them)
 
-    expect(await likeAtEvent(eventId, me, them)).toEqual({ mutual: false })
+    expect(await wave(eventId, me, them)).toEqual({ mutual: false })
   })
 
-  it("liking twice is the same as liking once", async () => {
+  it("waving twice is the same as waving once", async () => {
     const eventId = await room()
     const [me, them] = await Promise.all([makeUser("mx-n"), makeUser("mx-o")])
     users.push(me, them)
 
-    await likeAtEvent(eventId, me, them)
-    await likeAtEvent(eventId, me, them)
-    expect(await db.event_likes.count({ where: { event_id: eventId, liker_id: me } })).toBe(1)
+    await wave(eventId, me, them)
+    await wave(eventId, me, them)
+    expect(await db.event_waves.count({ where: { event_id: eventId, from_id: me } })).toBe(1)
   })
 
   it("opens exactly one conversation when it becomes mutual", async () => {
@@ -314,8 +322,8 @@ describe("likes", () => {
     const [me, them] = await Promise.all([makeUser("mx-p"), makeUser("mx-q")])
     users.push(me, them)
 
-    await likeAtEvent(eventId, me, them)
-    const back = await likeAtEvent(eventId, them, me)
+    await wave(eventId, me, them)
+    const back = await wave(eventId, them, me)
 
     expect(back.mutual).toBe(true)
     expect(back.conversationId).toBeDefined()
@@ -327,7 +335,7 @@ describe("likes", () => {
   })
 
   it("makes the pair able to converse, through the same gate as a request", async () => {
-    // A mutual like is two people agreeing to talk, which is what a message
+    // Two waves are two people agreeing to talk, which is what a message
     // request establishes. `mayConverse` accepts it for that reason rather than
     // through a special case.
     const eventId = await room()
@@ -335,19 +343,19 @@ describe("likes", () => {
     users.push(me, them)
 
     expect(await mayConverse(me, them)).toBe(false)
-    await likeAtEvent(eventId, me, them)
-    await likeAtEvent(eventId, them, me)
+    await wave(eventId, me, them)
+    await wave(eventId, them, me)
     expect(await mayConverse(me, them)).toBe(true)
   })
 
   it("is scoped to the event", async () => {
-    // A like is about a person in a particular room on a particular night.
+    // A wave is about a person in a particular room on a particular night.
     // Carrying it across events would make a room into a follower graph.
     const [eventA, eventB] = await Promise.all([room(), room()])
     const [me, them] = await Promise.all([makeUser("mx-t"), makeUser("mx-u")])
     users.push(me, them)
 
-    await likeAtEvent(eventA, me, them)
-    expect(await likeAtEvent(eventB, them, me)).toEqual({ mutual: false })
+    await wave(eventA, me, them)
+    expect(await wave(eventB, them, me)).toEqual({ mutual: false })
   })
 })

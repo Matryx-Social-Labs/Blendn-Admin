@@ -72,9 +72,6 @@ const ALLOWED_ORIGINS = [
   process.env.NEXTAUTH_URL,
 ].filter(Boolean) as string[]
 
-// Room types for organizing subscriptions
-export type RoomType = "event" | "chat" | "user"
-
 // Socket events
 export interface ServerToClientEvents {
   /**

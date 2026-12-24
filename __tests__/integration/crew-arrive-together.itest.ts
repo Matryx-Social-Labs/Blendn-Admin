@@ -99,6 +99,9 @@ describe("With {crew} at the hold (S1)", () => {
     // A second hold the same night: already told, nobody pushed twice.
     expect((await hold(eventId, priya, crewId)).body.data.crewTold).toBe(true)
     expect(await pushesTo(arjun.id)).toHaveLength(1)
+    const inside = await db.event_check_ins.findMany({ where: { event_id: eventId }, select: { user_id: true, status: true } })
+    expect(inside).toEqual([{ user_id: priya.id, status: "checked_in" }])
+    console.log(`SCRUM-663 read back: event_check_ins after "with my crew" ${inside.length} (${inside[0].status}); crew chat lines ${lines.length} (crew_here); crew pushes to each crewmate 1`)
   })
 
   it("names everyone in, and leaves the hold line off for a crewmate already in", async () => {

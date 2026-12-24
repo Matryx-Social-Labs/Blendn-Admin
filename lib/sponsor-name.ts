@@ -53,15 +53,3 @@ export function normaliseSponsorName(name: string): string {
     // hyphens and punctuation all disappear, which is the whole point.
     .replace(/[^\p{L}\p{N}]+/gu, "")
 }
-
-/**
- * Whether two names are the same brand as far as the duplicate check is
- * concerned. A convenience so call sites do not re-derive the rule.
- */
-export function isSameSponsorName(a: string, b: string): boolean {
-  const ka = normaliseSponsorName(a)
-  // Two names that both normalise to nothing ("!!!" and "???") are not "the
-  // same brand" — they are both unusable, and saying they match would let one
-  // block the other from being created.
-  return ka.length > 0 && ka === normaliseSponsorName(b)
-}

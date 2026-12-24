@@ -73,35 +73,19 @@ const CALLER_FILES = [
 ]
 
 /**
- * Built, tested, and reachable by nobody. Each line is a missing screen or a
- * missing wire, not a decision to leave the code dead — so each says which.
- *
- * Deleting one of these is usually the wrong move: most are the half of a
- * feature that makes the other half honest, and dropping them would quietly
- * ratify a false docblock rather than fix it.
+ * Reachable by nobody and kept on purpose; each line says why. Superseded code
+ * is not listed here, it is deleted (SCRUM-1236).
  */
 const KNOWN_UNREACHABLE = new Map<string, string>([
-  // --- Surfaced only by the merged tree, and owned by another workstream -----
-  //
-  // Both were dead on their own branch too; nothing there could see it, because
-  // the ratchet that finds them (#269) and the code that contains them (#264)
-  // never sat in one tree until now. R32 says dead code is deleted by the
-  // workstream that owns its area, reviewed next to whatever replaces it -- so
-  // they are recorded here rather than removed blind by a merge.
-  ["placesAtEventBulk", "the bulk sibling of a per-event check nothing batches yet; H-section item"],
-  ["isSameSponsorName", "re-exported by lib/sponsor-merge.ts and called through neither path; H-section item"],
   ["maySeeIdentity", "the one-person wrapper over maySeeIdentityFor, kept for its five test files; routes ask identityForRef, which also needs askedOnly (SCRUM-975, A-32)"],
 
-  // --- Venues: rows can be created and then never corrected -----------------
+  // --- Dating is not offered in 1.0 (SCRUM-1470) ----------------------------
+  ["deriveInterestedIn", "dating is not offered in 1.0; lib/dating.ts and its unit test are kept for the later removal step, SCRUM-1470 step 2"],
+  ["orientationsAreCoherent", "same: goes with lib/dating.ts in step 2"],
+  ["matchCompatibleForDating", "same: goes with lib/dating.ts in step 2"],
 
   // --- Safety and moderation: built, documented, never on screen ------------
-  ["fencesOverlap", "the two-events-one-building warning; the geofence editor never asks for it"],
   ["contactInfoWarning", "CLIENT-BLOCKED: it is a *pre-send* confirm — \"everyone here sees it. Send anyway?\" — so it needs the API to return a warning and the client to offer a second step. Both server paths flag silently today, which is correct until that exists"],
-  ["canSendSystemMessages", "named in CLAUDE.md as caller-less; kept as the written rule until something needs it"],
-  ["canSendPushNotifications", "same — the rule exists, the caller does not"],
-
-
-  // --- Half-wired flows ------------------------------------------------------
 
   // --- Presence sessions: the folds, shipped ahead of their readers ---------
   //

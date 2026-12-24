@@ -11,7 +11,7 @@ import { db } from "./fixtures/db"
  * SCRUM-1458 driven through the real server and database: who muted a guest,
  * as the app reads it. Four guests in one live room:
  *
- * - `auto` sends three lines with a slur through `POST /events/:id/chat`; the
+ * - `auto` sends three lines with a slur through the room's own send; the
  *   keyword filter hides each and the third mutes them, the room's own path
  *   (`checkAndAutoMute`, `muted_by` NULL). No model is called.
  * - `host` is muted by the seeded organizer, through the dashboard's member
@@ -140,7 +140,7 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
 
   // The room's own path: three slurs, each hidden by the keyword filter; the third mutes.
   for (let i = 1; i <= 3; i++) {
-    const res = await apps.auto.post(`/api/mobile/events/${eventId}/chat`, { data: { content: `probe ${i}: you are a retard`, type: "text" } })
+    const res = await apps.auto.post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content: `probe ${i}: you are a retard`, type: "text" } })
     expect(res.status(), await res.text()).toBe(200)
   }
   await expect.poll(async () => (await readBack(people.auto.id, "auto (polling)"))?.status, { timeout: 15_000 }).toBe("muted")
@@ -221,7 +221,7 @@ test("a guest reads who muted them, as one word, on both room reads and on the r
 
   // The words, pinned: the host's and the filter's are unchanged; staff's blames nobody.
   const sentence = async (key: "auto" | "host" | "staff") =>
-    (await (await apps[key].post(`/api/mobile/events/${eventId}/chat`, { data: { content: "hello once more", type: "text" } })).json()).error
+    (await (await apps[key].post(`/api/mobile/chat/groups/${roomId}/messages`, { data: { content: "hello once more", type: "text" } })).json()).error
   expect(await sentence("host")).toBe("The host has muted you in this room.")
   expect(await sentence("auto")).toBe("You are muted in this room. Your messages have been flagged for policy violations.")
   expect(await sentence("staff")).toBe("You are muted in this room.")

@@ -152,7 +152,6 @@ const CHAT_LISTS = [
   "app/api/mobile/board/requests/[requestId]/route.ts",
   "app/api/mobile/events/[eventId]/board/summary/route.ts",
   "lib/board-access.ts",
-  "lib/lobby.ts",
 ]
 const ASKS_THE_CHAT_LIST = /\b(keptApartIn|keptApartFrom)\(/
 

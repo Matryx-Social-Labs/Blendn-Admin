@@ -2,7 +2,7 @@
 // __tests__/server-import-boundary.test.ts.
 import { Prisma, type board_request_status } from "@prisma/client"
 
-import { ageFrom } from "./age"
+import { ageFrom, stripDating } from "./age"
 import { preferredPseudonymFor, pseudonymSchemeAt, pseudonymSchemeFor } from "./anonymous-names"
 import {
   mayPostToBoard,
@@ -250,7 +250,7 @@ export async function boardWriteDenial(
       // Derived, never the stored column — see lib/age.ts.
       age: ageFrom(profile ?? null),
       interestCount: interests,
-      intentCount: profile?.intent_default?.length ?? 0,
+      intentCount: stripDating(profile?.intent_default ?? []).length,
     },
     { outstandingRequests: outstanding, requestsThisWeek: thisWeek }
   )
@@ -523,8 +523,8 @@ const ROOM_NAME_MAX = 60
  * post's row lock, so two accepts at once count each other and make one room.
  *
  * **Nobody is seated beside somebody they are kept apart from** (step 10
- * review H2): a block either way, or a closed conversation — an unmatch is
- * permanent, the same "kept apart" crews use (`blocksBetween`). In accept
+ * review H2): a block or a report either way, or a closed conversation — an
+ * unmatch is permanent (`strangersApartBetween`). In accept
  * order, an asker kept apart from anyone already in the room or seated before
  * them is not seated, silently: their accept still stands and their 1:1
  * conversation still opens, and nothing tells either of them why there is no

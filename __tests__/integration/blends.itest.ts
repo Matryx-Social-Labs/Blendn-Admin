@@ -20,6 +20,7 @@ import { sweepExpiredChats } from "@/lib/chat-lifecycle"
 import { CREW } from "@/lib/constants"
 import { conversationPair } from "@/lib/conversations"
 import { purgeLapsedCrewLikes } from "@/lib/crews/sweep"
+import { SYSTEM_USER_ID } from "@/lib/event-kind"
 import { chatJoinDenial } from "@/lib/socket-auth"
 import { roomHandle } from "@/lib/room-handle"
 import { db, testId } from "./helpers"
@@ -97,33 +98,33 @@ describe("the database holds the shape", () => {
   })
 })
 
-describe("crew ↔ crew: any present member likes for the crew; mutual is one Blend (CR-I06, CR-I07)", () => {
-  it("one like is told to nobody outside the crew; the like back makes one Blend whose room is the people here", async () => {
+describe("crew ↔ crew: any present member waves for the crew; mutual is one Blend (CR-I06, CR-I07)", () => {
+  it("one wave rings no Blend bell; the wave back makes one Blend whose room is the people here", async () => {
     const w = await twoCrews("cc")
     const [a1, a2, a3] = w.a
     const [b1, b2, b3] = w.b
     // a3 is a member of Crew Two but not here; b3 neither.
 
-    const first = await api.likeCrew(a2, w.eventId, w.B.crewId, w.A.crewId)
+    const first = await api.waveCrew(a2, w.eventId, w.B.crewId, w.A.crewId)
     expect(first.status).toBe(200)
-    expect(first.body.data).toEqual({ liked: true, blend: null })
-    // The crew chat says who liked, for the crew: transparency, not a vote.
+    expect(first.body.data).toEqual({ liked: true, waved: true, blend: null })
+    // The crew chat says who waved, for the crew: transparency, not a vote.
     const line = await db.chat_messages.findFirstOrThrow({ where: { chat_group_id: w.A.roomId, type: "system" }, select: { user_id: true, content: true } })
-    expect(line).toEqual({ user_id: a2.id, content: "liked Crew Five for the crew" })
-    // The chat list previews it as the room's line, not a2's (S-7): `type` says so, for the liker too.
+    expect(line).toEqual({ user_id: a2.id, content: "waved at Crew Five for the crew" })
+    // The chat list previews it as the room's line, not a2's (S-7): `type` says so, for the waver too.
     for (const p of [a1, a2]) {
       const crewRow = (await api.chatGroups(p)).body.data.rooms.find((r: { id: string }) => r.id === w.A.roomId)
-      expect(crewRow.lastMessage).toMatchObject({ type: "system", content: "liked Crew Five for the crew" })
+      expect(crewRow.lastMessage).toMatchObject({ type: "system", content: "waved at Crew Five for the crew" })
     }
-    // Nobody on the other side learns of it: no bell row, and their card says nothing.
+    // The other side is told in their chat only (crew-waves.itest.ts): no bell row, and their card says they have not waved back.
     expect(await db.notifications.count({ where: { user_id: { in: [b1.id, b2.id, b3.id] } , kind: "blend" } })).toBe(0)
     const theirCard = (await api.atEvent(b1, w.eventId)).body.data.crews.find((c: { crewId: string }) => c.crewId === w.A.crewId)
     expect(theirCard.youLiked).toBe(false)
     const ourCard = (await api.atEvent(a1, w.eventId)).body.data.crews.find((c: { crewId: string }) => c.crewId === w.B.crewId)
     expect(ourCard.youLiked).toBe(true)
 
-    // Any member of the other crew likes back.
-    const back = await api.likeCrew(b2, w.eventId, w.A.crewId, w.B.crewId)
+    // Any member of the other crew waves back.
+    const back = await api.waveCrew(b2, w.eventId, w.A.crewId, w.B.crewId)
     expect(back.status).toBe(200)
     expect(back.body.data.blend).toEqual({ blendId: expect.any(String), chatGroupId: expect.any(String) })
     const rows = await blendRows(w.occurrenceId)
@@ -143,10 +144,10 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     )
     expect(await chatJoinDenial(a3.id, roomId)).not.toBeNull()
     expect((await api.read(b3, roomId)).status).toBe(403)
-    // "It's a Blend" to everyone let in but the person whose like made it; naming nobody.
+    // "It's a Blend" to everyone let in but the person whose wave made it; naming the crews, never a person.
     const told = await db.notifications.findMany({ where: { kind: "blend", user_id: { in: [a1, a2, a3, b1, b2, b3].map((p) => p.id) } }, select: { user_id: true, body: true } })
     expect(told.map((t) => t.user_id).sort()).toEqual([a1.id, a2.id, b1.id].sort())
-    expect(told.every((t) => !/Ananya|Vikram|Crew/.test(t.body))).toBe(true)
+    expect(told.every((t) => !/Ananya|Vikram/.test(t.body))).toBe(true)
 
     // The room is a snapshot of who was here when it matched (C3): a3 checks
     // in later and has no row — not let in, not on the roster.
@@ -157,12 +158,12 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     expect((await api.roster(a1, roomId)).body.data.participants).toHaveLength(4)
   })
 
-  it("two crews liking each other at the same instant make exactly one Blend, every time (the race)", async () => {
+  it("two crews waving at each other at the same instant make exactly one Blend, every time (the race)", async () => {
     for (let i = 0; i < 5; i++) {
       const w = await twoCrews(`race${i}`)
       const [x, y] = await Promise.all([
-        api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId),
-        api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId),
+        api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId),
+        api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId),
       ])
       expect([x.status, y.status]).toEqual([200, 200])
       const rows = await blendRows(w.occurrenceId)
@@ -175,7 +176,7 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     }
   })
 
-  it("two full crews of 25 Mix: no size guard crew to crew, one room of all 50, everyone but the liker told (owner 2026-11-14)", async () => {
+  it("two full crews of 25 Mix: no size guard crew to crew, one room of all 50, everyone but the waver told (owner 2026-11-14)", async () => {
     const host = await person("mix50-host")
     const { eventId, occurrenceId } = await liveEvent(host.id)
     const side = (s: string) => Promise.all(Array.from({ length: CREW.MAX_MEMBERS }, (_, i) => person(`mix50-${s}${i}`)))
@@ -184,8 +185,8 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     const B = await crewOf(b[0], b.slice(1), "Big B")
     for (const p of [...a, ...b]) await arrive(eventId, occurrenceId, p)
 
-    expect((await api.likeCrew(a[5], eventId, B.crewId, A.crewId)).body.data).toEqual({ liked: true, blend: null })
-    const back = await api.likeCrew(b[7], eventId, A.crewId, B.crewId)
+    expect((await api.waveCrew(a[5], eventId, B.crewId, A.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
+    const back = await api.waveCrew(b[7], eventId, A.crewId, B.crewId)
     expect(back.status).toBe(200)
     const roomId = back.body.data.blend.chatGroupId as string
     expect(await db.chat_group_members.count({ where: { chat_group_id: roomId } })).toBe(2 * CREW.MAX_MEMBERS)
@@ -195,13 +196,13 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     expect(told).toBe(2 * CREW.MAX_MEMBERS - 1)
   })
 
-  it("refuses a like from a crew that is not here, on a crew that is not here, and across a block (CR-I09)", async () => {
+  it("refuses a wave from a crew that is not here, at a crew that is not here, and across a block (CR-I09)", async () => {
     const w = await twoCrews("cg")
     const host = await person("cg-host2")
     const other = await liveEvent(host.id)
     // Crew Five is at the other event too; of Crew Two only a1 is, so Crew Two is not "here" there.
     for (const p of [w.a[0], w.b[0], w.b[1]]) await arrive(other.eventId, other.occurrenceId, p)
-    expect((await api.likeCrew(w.a[0], other.eventId, w.B.crewId, w.A.crewId)).status).toBe(403)
+    expect((await api.waveCrew(w.a[0], other.eventId, w.B.crewId, w.A.crewId)).status).toBe(403)
     // Back in the first room: arriving at the other event moved them (one open check-in per person, SCRUM-705).
     for (const p of [w.a[0], w.b[0], w.b[1]]) {
       await db.event_check_ins.updateMany({ where: { event_id: other.eventId, user_id: p.id }, data: { status: "checked_out", check_out_time: new Date() } })
@@ -209,109 +210,112 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
     }
     // A crew with one member here is no crew here.
     await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: w.b[1].id }, data: { status: "checked_out", check_out_time: new Date() } })
-    expect((await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).status).toBe(404)
+    expect((await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).status).toBe(404)
     await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: w.b[1].id }, data: { status: "checked_in", check_out_time: null } })
-    // A block between two members neither of whom is liking: the same 404 as no crew.
+    // A block between two members neither of whom is waving: the same 404 as no crew.
     await db.blocked_users.create({ data: { blocker_id: w.b[2].id, blocked_id: w.a[2].id } })
-    const res = await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
+    const res = await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
     expect(res).toEqual({ status: 404, body: expect.objectContaining({ error: "Crew not found" }) })
     expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
   })
 })
 
-describe("crew ↔ person: the person opts in, the crew has room for one more, dating only if both chose it (CR-I08)", () => {
-  async function soloWorld(label: string, opts: { crewSize?: number; crewIntent?: ("dating" | "friendship")[] } = {}) {
+describe("crew ↔ person: the person opts in, the crew has room for one more (CR-I08)", () => {
+  async function soloWorld(label: string, opts: { crewSize?: number } = {}) {
     const host = await person(`${label}-host`)
     const { eventId, occurrenceId } = await liveEvent(host.id)
     const solo = await person(`${label}-solo`, "Meera Iyer")
     const crew = await Promise.all(Array.from({ length: opts.crewSize ?? 3 }, (_, i) => person(`${label}-c${i}`)))
     const C = await crewOf(crew[0], crew.slice(1), "Room For One")
-    await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: opts.crewIntent ?? ["friendship"] } })
+    await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     const soloPseudonym = await arrive(eventId, occurrenceId, solo)
     for (const p of crew.slice(0, 2)) await arrive(eventId, occurrenceId, p)
     return { eventId, occurrenceId, solo, crew, C, soloPseudonym }
   }
 
-  it("a person who opted in likes a crew, a member likes them back for the crew: one Blend, the crew and the person", async () => {
+  it("a person who opted in waves at a crew, a member waves back for the crew: one Blend, the crew and the person", async () => {
     const w = await soloWorld("cp")
     // Not opted in yet: refused, and told why — it is their own switch.
-    const early = await api.likeCrew(w.solo, w.eventId, w.C.crewId)
+    const early = await api.waveCrew(w.solo, w.eventId, w.C.crewId)
     expect(early.status).toBe(403)
     expect(early.body.error).toMatch(/Open to joining a crew tonight/)
     expect((await api.prefs(w.solo, w.eventId, { openToCrews: true })).body.data).toMatchObject({ openToCrews: true })
-    expect((await api.likeCrew(w.solo, w.eventId, w.C.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(w.solo, w.eventId, w.C.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
 
-    // The crew member likes the person by their handle in the event's room.
+    // The crew member waves at the person by their handle in the event's room.
     const handle = roomHandle(w.eventId, w.solo.id)
-    const back = await api.likePerson(w.crew[1], w.eventId, handle, w.C.crewId)
+    const back = await api.wave(w.crew[1], w.eventId, handle, w.C.crewId)
     expect(back.status).toBe(200)
     expect(back.body.data.blend).toEqual({ blendId: expect.any(String), chatGroupId: expect.any(String) })
     const blend = await db.blends.findFirstOrThrow({ where: { occurrence_id: w.occurrenceId }, select: { a_crew_id: true, b_crew_id: true, b_user_id: true } })
     expect(blend).toEqual({ a_crew_id: w.C.crewId, b_crew_id: null, b_user_id: w.solo.id })
     const roster = await api.roster(w.solo, back.body.data.blend.chatGroupId)
     expect(roster.body.data.participants).toHaveLength(3)
-    // No line in the crew chat for a like of a person: a line only for a like
+    // No line in the crew chat for a wave at a person: a line only for a wave
     // that stood would tell the crew what the answer hides (step 8 follow-up).
-    expect(await db.chat_messages.count({ where: { chat_group_id: w.C.roomId, type: "system" } })).toBe(0)
+    // The one line there is the person's own wave, told by the system user.
+    const lines = await db.chat_messages.findMany({ where: { chat_group_id: w.C.roomId, type: "system" }, select: { user_id: true, metadata: true } })
+    expect(lines).toEqual([{ user_id: SYSTEM_USER_ID, metadata: expect.objectContaining({ kind: "crew_waved", fromUserId: handle }) }])
     void w.soloPseudonym
   })
 
-  it("refuses each guardrail: a crew without room for one more, a crew of seven, dating one-sided, a person who did not opt in", async () => {
-    // A refusal about the PERSON answers as a like that stood, and stores nothing (C7).
-    const nothingTold = { status: 200, body: expect.objectContaining({ data: { liked: true, blend: null } }) }
+  it("refuses each guardrail: a crew without room for one more, a crew of seven, a person who did not opt in", async () => {
+    // A refusal about the PERSON answers as a wave that stood, and stores nothing (C7).
+    const nothingTold = { status: 200, body: expect.objectContaining({ data: { sent: true, mutual: false } }) }
 
     const closed = await soloWorld("g1")
     await db.crews.update({ where: { id: closed.C.crewId }, data: { open_to_solo: false } })
     await api.prefs(closed.solo, closed.eventId, { openToCrews: true })
-    expect((await api.likeCrew(closed.solo, closed.eventId, closed.C.crewId)).status).toBe(404)
-    // About the liker's own crew: said (403), it is theirs to change.
-    expect((await api.likePerson(closed.crew[0], closed.eventId, roomHandle(closed.eventId, closed.solo.id), closed.C.crewId)).status).toBe(403)
+    expect((await api.waveCrew(closed.solo, closed.eventId, closed.C.crewId)).status).toBe(404)
+    // About the waver's own crew: said (403), it is theirs to change.
+    expect((await api.wave(closed.crew[0], closed.eventId, roomHandle(closed.eventId, closed.solo.id), closed.C.crewId)).status).toBe(403)
 
     const big = await soloWorld("g2", { crewSize: 7 })
     await api.prefs(big.solo, big.eventId, { openToCrews: true })
-    expect((await api.likeCrew(big.solo, big.eventId, big.C.crewId)).status).toBe(404)
-    expect((await api.likePerson(big.crew[0], big.eventId, roomHandle(big.eventId, big.solo.id), big.C.crewId)).status).toBe(403)
+    expect((await api.waveCrew(big.solo, big.eventId, big.C.crewId)).status).toBe(404)
+    expect((await api.wave(big.crew[0], big.eventId, roomHandle(big.eventId, big.solo.id), big.C.crewId)).status).toBe(403)
 
-    const dating = await soloWorld("g3", { crewIntent: ["dating"] })
-    await api.prefs(dating.solo, dating.eventId, { openToCrews: true, intent: ["friendship"] })
-    expect((await api.likeCrew(dating.solo, dating.eventId, dating.C.crewId)).status).toBe(404)
-    expect(await api.likePerson(dating.crew[0], dating.eventId, roomHandle(dating.eventId, dating.solo.id), dating.C.crewId)).toEqual(nothingTold)
-    expect(await db.crew_likes.count({ where: { occurrence_id: dating.occurrenceId, to_user_id: dating.solo.id } })).toBe(0)
-    // Both chose it: allowed.
-    await api.prefs(dating.solo, dating.eventId, { intent: ["dating"] })
-    expect((await api.likeCrew(dating.solo, dating.eventId, dating.C.crewId)).status).toBe(200)
+    // Dating is no guardrail any more (SCRUM-1470): a crew whose row still holds it meets a person who is out for friends.
+    const old = await soloWorld("g3")
+    await db.crews.update({ where: { id: old.C.crewId }, data: { intent: ["dating"] } })
+    await api.prefs(old.solo, old.eventId, { openToCrews: true, intent: ["friendship"] })
+    expect((await api.waveCrew(old.solo, old.eventId, old.C.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
+    expect((await api.wave(old.crew[0], old.eventId, roomHandle(old.eventId, old.solo.id), old.C.crewId)).body.data.blend).toMatchObject({ blendId: expect.any(String) })
 
-    // Not opted in, kept apart (a closed conversation), not here: each the same answer as a like that stood.
+    // Not opted in, kept apart (a closed conversation), not here: each the same answer as a wave that stood.
     const shy = await soloWorld("g4")
-    expect(await api.likePerson(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
+    expect(await api.wave(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
     await api.prefs(shy.solo, shy.eventId, { openToCrews: true })
     const [user1_id, user2_id] = conversationPair(shy.crew[2].id, shy.solo.id)
     await db.private_conversations.create({ data: { user1_id, user2_id, closed_at: new Date(), closed_by: shy.solo.id, closed_reason: "unmatch" } })
-    expect(await api.likePerson(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
+    expect(await api.wave(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
     await db.private_conversations.deleteMany({ where: { user1_id, user2_id } })
     await db.event_check_ins.updateMany({ where: { event_id: shy.eventId, user_id: shy.solo.id }, data: { status: "checked_out", check_out_time: new Date() } })
-    expect(await api.likePerson(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
-    // "Show online status" off: not listed, so not likeable by a crew either — the same answer, nothing written (SCRUM-669).
+    expect(await api.wave(shy.crew[0], shy.eventId, roomHandle(shy.eventId, shy.solo.id), shy.C.crewId)).toEqual(nothingTold)
+    // "Show online status" off: not listed, so no crew can wave at them either — the same answer, nothing written (SCRUM-669).
     const hid = await soloWorld("g5")
     await api.prefs(hid.solo, hid.eventId, { openToCrews: true })
     await db.profiles.update({ where: { id: hid.solo.id }, data: { show_online: false } })
-    expect(await api.likePerson(hid.crew[0], hid.eventId, roomHandle(hid.eventId, hid.solo.id), hid.C.crewId)).toEqual(nothingTold)
+    expect(await api.wave(hid.crew[0], hid.eventId, roomHandle(hid.eventId, hid.solo.id), hid.C.crewId)).toEqual(nothingTold)
     expect(await db.crew_likes.count({ where: { occurrence_id: hid.occurrenceId } })).toBe(0)
     await db.profiles.update({ where: { id: hid.solo.id }, data: { show_online: true } })
-    // A like that stood answers the same; only the row tells.
-    await api.likePerson(hid.crew[0], hid.eventId, roomHandle(hid.eventId, hid.solo.id), hid.C.crewId)
+    // A wave that stood answers the same; only the row tells.
+    await api.wave(hid.crew[0], hid.eventId, roomHandle(hid.eventId, hid.solo.id), hid.C.crewId)
     expect(await db.crew_likes.count({ where: { occurrence_id: hid.occurrenceId } })).toBe(1)
     expect(await db.crew_likes.count({ where: { occurrence_id: { in: [closed.occurrenceId, big.occurrenceId, shy.occurrenceId] } } })).toBe(0)
-    // And the liker's crew chat is as silent after a refused like as after one that stood.
-    expect(await db.chat_messages.count({ where: { chat_group_id: { in: [shy.C.roomId, dating.C.roomId] }, type: "system" } })).toBe(0)
+    // And the waver's crew chat is as silent after a refused wave as after one that stood; the one line is the person's own wave.
+    const systemLines = (roomId: string) => db.chat_messages.findMany({ where: { chat_group_id: roomId, type: "system" }, select: { user_id: true } })
+    expect(await systemLines(shy.C.roomId)).toEqual([])
+    expect(await systemLines(hid.C.roomId)).toEqual([])
+    expect(await systemLines(old.C.roomId)).toEqual([{ user_id: SYSTEM_USER_ID }])
   })
 })
 
 describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving alone, a block, the clock", () => {
   async function blended(label: string) {
     const w = await twoCrews(label)
-    await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
-    const back = await api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
+    await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
+    const back = await api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
     return { ...w, roomId: back.body.data.blend.chatGroupId as string, blendId: back.body.data.blend.blendId as string }
   }
 
@@ -333,8 +337,9 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     const line = history.body.data.messages.find((m: { content: string }) => m.content === "hello crew five")
     expect(line.user.name).toBe(w.pseudonyms.get(a1.id))
     expect(JSON.stringify(history.body)).not.toMatch(/Ananya|Bhat/)
-    // A Blend handle names nobody at the event (CR-I12): the event's like route answers it as nobody.
-    expect((await api.likePerson(b1, w.eventId, line.user.id)).status).toBe(404)
+    // A Blend handle names nobody at the event (CR-I12): the event's wave route answers it as nobody, and its own handle as somebody.
+    expect((await api.wave(b1, w.eventId, line.user.id)).body.errorCode).toBe("RECIPIENT_NOT_HERE")
+    expect((await api.wave(b1, w.eventId, roomHandle(w.eventId, a1.id))).status).toBe(200)
   })
 
   it("one tap reveals the crew IN THIS BLEND — everyone here who consented, never somebody keeping themselves anonymous (CR-I11, C2, D-10)", async () => {
@@ -369,9 +374,10 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     expect(byPseudonym.get(w.pseudonyms.get(a2.id))).toBeNull()
     expect(JSON.stringify(seen)).not.toMatch(/Bhat/)
     // The bystander at the event sees nobody named: the event's roster is its own rule, untouched.
-    const roster = await api.checkins(bystander, w.eventId)
+    const eventRoom = await db.chat_groups.findUniqueOrThrow({ where: { event_id: w.eventId }, select: { id: true } })
+    const roster = await api.roster(bystander, eventRoom.id)
     expect(roster.status).toBe(200)
-    expect(roster.body.data.attendees.length).toBeGreaterThanOrEqual(4)
+    expect(roster.body.data.participants.length).toBeGreaterThanOrEqual(4)
     expect(JSON.stringify(roster.body)).not.toMatch(/Ananya|Bhat/)
     // Nowhere else either: no bell row carries a name.
     const rows = await db.notifications.findMany({ where: { user_id: { in: [b1.id, w.b[1].id] } }, select: { title: true, body: true } })
@@ -394,8 +400,8 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     const [c1, c2] = await Promise.all(["c1", "c2"].map((l) => person(`rev2-${l}`)))
     const C = await crewOf(c1, [c2], "Crew Nine")
     for (const p of [c1, c2]) await arrive(w.eventId, w.occurrenceId, p)
-    await api.likeCrew(a1, w.eventId, C.crewId, w.A.crewId)
-    const other = await api.likeCrew(c1, w.eventId, w.A.crewId, C.crewId)
+    await api.waveCrew(a1, w.eventId, C.crewId, w.A.crewId)
+    const other = await api.waveCrew(c1, w.eventId, w.A.crewId, C.crewId)
     const otherBlend = other.body.data.blend.blendId as string
     expect((await api.reveal(a1, w.blendId)).body.data).toEqual({ revealed: true })
     expect(await db.blend_reveals.count({ where: { blend_id: w.blendId, user_id: a1.id } })).toBe(1)
@@ -413,8 +419,8 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     for (const p of [solo, ...crew]) await arrive(eventId, occurrenceId, p)
     await api.prefs(solo, eventId, { openToCrews: true })
-    await api.likeCrew(solo, eventId, C.crewId)
-    const back = await api.likePerson(crew[0], eventId, roomHandle(eventId, solo.id), C.crewId)
+    await api.waveCrew(solo, eventId, C.crewId)
+    const back = await api.wave(crew[0], eventId, roomHandle(eventId, solo.id), C.crewId)
     const blendId = back.body.data.blend.blendId as string
     expect((await api.reveal(solo, blendId)).body.data).toEqual({ revealed: true })
     expect((await db.blend_reveals.findMany({ where: { blend_id: blendId }, select: { user_id: true } })).map((r) => r.user_id)).toEqual([solo.id])
@@ -524,9 +530,9 @@ describe("in the Blend: pseudonyms, the crew reveal with its opt-out, leaving al
     expect((await db.chat_groups.findUniqueOrThrow({ where: { id: w.roomId }, select: { status: true } })).status).toBe("archived")
     // Closed on its clock, so the open-only index no longer holds it.
     expect((await db.blends.findUniqueOrThrow({ where: { id: w.blendId }, select: { closed_at: true } })).closed_at).toBeInstanceOf(Date)
-    // One Blend per pair per occurrence: liking again finds the closed one and answers null.
-    const again = await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
-    expect(again.body.data).toEqual({ liked: true, blend: null })
+    // One Blend per pair per occurrence: waving again finds the closed one and answers null.
+    const again = await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
+    expect(again.body.data).toEqual({ liked: true, waved: true, blend: null })
     expect(await db.chat_group_members.count({ where: { chat_group_id: w.roomId, status: "active" } })).toBe(0)
     expect((await api.send(w.a[0], w.roomId)).status).toBe(403)
     expect((await api.blends(w.a[0])).body.data.blends.map((b: { blendId: string }) => b.blendId)).not.toContain(w.blendId)
@@ -549,7 +555,7 @@ describe("a friend between the crews", () => {
     await befriend(y, z)
     const Y = await crewOf(y, [z, both], "Y crew")
     for (const p of [x, y, z, both]) await arrive(eventId, occurrenceId, p, testId("Heron"))
-    expect((await api.likeCrew(x, eventId, Y.crewId, X.crewId)).status).toBe(404)
+    expect((await api.waveCrew(x, eventId, Y.crewId, X.crewId)).status).toBe(404)
   })
 })
 
@@ -566,8 +572,8 @@ async function blendedPair(label: string) {
   const A = await crewOf(a1, [a2, a3], "Crew Two")
   const B = await crewOf(b1, [b2], "Crew Five")
   for (const p of [a1, a2, a3, b1, b2]) await arrive(eventId, occurrenceId, p)
-  await api.likeCrew(a1, eventId, B.crewId, A.crewId)
-  const back = await api.likeCrew(b1, eventId, A.crewId, B.crewId)
+  await api.waveCrew(a1, eventId, B.crewId, A.crewId)
+  const back = await api.waveCrew(b1, eventId, A.crewId, B.crewId)
   return {
     eventId,
     occurrenceId,
@@ -581,14 +587,14 @@ async function blendedPair(label: string) {
 }
 
 describe("the host's switch, the person's opt-in, and size counted on active members", () => {
-  it("refuses every crew like at an event whose host turned crews off (403)", async () => {
+  it("refuses every crew wave at an event whose host turned crews off (403)", async () => {
     const w = await twoCrews("off")
     await db.events.update({ where: { id: w.eventId }, data: { crews_enabled: false } })
-    expect((await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).status).toBe(403)
+    expect((await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).status).toBe(403)
     expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
   })
 
-  it("a person who turns the opt-in off between two likes makes no Blend, and is told nothing different", async () => {
+  it("a person who turns the opt-in off between two waves makes no Blend, and is told nothing different", async () => {
     const host = await person("opt-host")
     const { eventId, occurrenceId } = await liveEvent(host.id)
     const solo = await person("opt-solo")
@@ -604,10 +610,10 @@ describe("the host's switch, the person's opt-in, and size counted on active mem
     })
     const occurrence = await db.event_occurrences.findUniqueOrThrow({ where: { id: occurrenceId }, select: { end_time: true } })
     expect(until_.open_to_crews_until?.getTime()).toBe(occurrence.end_time.getTime())
-    expect((await api.likeCrew(solo, eventId, C.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(solo, eventId, C.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
     expect((await api.prefs(solo, eventId, { openToCrews: false })).body.data.openToCrews).toBe(false)
-    const back = await api.likePerson(crew[0], eventId, roomHandle(eventId, solo.id), C.crewId)
-    expect(back).toEqual({ status: 200, body: expect.objectContaining({ data: { liked: true, blend: null } }) })
+    const back = await api.wave(crew[0], eventId, roomHandle(eventId, solo.id), C.crewId)
+    expect(back).toEqual({ status: 200, body: expect.objectContaining({ data: { sent: true, mutual: false } }) })
     expect(await db.blends.count({ where: { occurrence_id: occurrenceId } })).toBe(0)
   })
 
@@ -620,9 +626,9 @@ describe("the host's switch, the person's opt-in, and size counted on active mem
     await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     for (const p of [solo, crew[0], crew[1]]) await arrive(eventId, occurrenceId, p)
     await api.prefs(solo, eventId, { openToCrews: true })
-    expect((await api.likeCrew(solo, eventId, C.crewId)).status).toBe(404)
+    expect((await api.waveCrew(solo, eventId, C.crewId)).status).toBe(404)
     await db.user.update({ where: { id: crew[6].id }, data: { suspended_at: new Date() } })
-    expect((await api.likeCrew(solo, eventId, C.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(solo, eventId, C.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
   })
 })
 
@@ -639,7 +645,7 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
     expect(await chatJoinDenial(w.a[0].id, w.roomId)).not.toBeNull()
   })
 
-  it("a moderator hiding a side closes its Blend at once, and the hidden crew can be liked by nobody", async () => {
+  it("a moderator hiding a side closes its Blend at once, and the hidden crew can be waved at by nobody", async () => {
     const w = await blendedPair("hide")
     const listener = await sockets.online(w.b[0])
     expect(await sockets.joins(listener, w.roomId)).toBe(true)
@@ -655,8 +661,8 @@ describe("a crew that ends, or is hidden, takes its Blends with it", () => {
     expect((await db.blends.findUniqueOrThrow({ where: { id: w.blendId }, select: { closed_at: true } })).closed_at).toBeInstanceOf(Date)
     expect((await db.chat_groups.findUniqueOrThrow({ where: { id: w.roomId }, select: { status: true } })).status).toBe("archived")
     expect(await until(async () => !(await sockets.inRoom(w.roomId, w.b[0].id)))).toBe(true)
-    // Hidden: not here for anybody's like, though its members keep their crew.
-    expect((await api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)).status).toBe(404)
+    // Hidden: not here for anybody's wave, though its members keep their crew.
+    expect((await api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)).status).toBe(404)
     expect((await api.detail(w.a[0], w.A.crewId)).status).toBe(200)
     await db.audit_logs.deleteMany({ where: { user_id: admin.id } })
   })
@@ -768,8 +774,8 @@ describe("crew and Blend rooms in the chat list (step 9 review, S5)", () => {
   /** Crew Two (a3 not here) and Crew Five (b3 not here) in one Blend. */
   async function blendNow(label: string) {
     const w = await twoCrews(label)
-    await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
-    const back = (await api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)).body.data.blend
+    await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)
+    const back = (await api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)).body.data.blend
     const lists = async (p: Person, id: string) => pick(await rooms(p), id) !== undefined
     expect(await lists(w.a[0], back.chatGroupId)).toBe(true)
     return { ...w, roomId: back.chatGroupId as string, blendId: back.blendId as string, lists }
@@ -878,14 +884,14 @@ describe("crew and Blend rooms in the chat list (step 9 review, S5)", () => {
   })
 })
 
-describe("crew likes that never made a Blend go after their night (MUST)", () => {
-  it("purges a lapsed like 12 hours after the occurrence ends, and keeps one that made a Blend", async () => {
+describe("crew waves that never made a Blend go after their night (MUST)", () => {
+  it("purges a lapsed wave 12 hours after the occurrence ends, and keeps one that made a Blend", async () => {
     const w = await blendedPair("pg")
     const [c1, c2] = await Promise.all(["c1", "c2"].map((l) => person(`pg-${l}`)))
     const C = await crewOf(c1, [c2], "Crew Nine")
     for (const p of [c1, c2]) await arrive(w.eventId, w.occurrenceId, p)
-    // Crew Two likes Crew Nine, which never likes back.
-    await api.likeCrew(w.a[0], w.eventId, C.crewId, w.A.crewId)
+    // Crew Two waves at Crew Nine, which never waves back.
+    await api.waveCrew(w.a[0], w.eventId, C.crewId, w.A.crewId)
     expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(3)
     // Not yet: the night is not 12 hours over.
     await purgeLapsedCrewLikes()

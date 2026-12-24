@@ -35,13 +35,11 @@ import { signPairRefusal, updateProfileSchema } from "@/lib/validations/profile"
  * `lib/overlaps.ts`, budgeted by `orderLabels`.
  */
 
-const NONE = { gender: null, interestedIn: [] }
 const viewer = (interestIds: string[]): MatchViewer => ({
   userId: "me",
   interestIds,
   intents: ["friendship"],
   workField: null,
-  dating: NONE,
 })
 const candidate = (userId: string, interestIds: string[], minutesAgo: number, over: Partial<MatchCandidate> = {}): MatchCandidate => ({
   userId,
@@ -49,7 +47,6 @@ const candidate = (userId: string, interestIds: string[], minutesAgo: number, ov
   interestIds,
   intents: ["friendship"],
   workField: null,
-  dating: NONE,
   insideNow: true,
   checkedInAt: new Date(Date.UTC(2026, 9, 10, 20, 0) - minutesAgo * 60_000),
   revealed: false,

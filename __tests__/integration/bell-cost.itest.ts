@@ -128,11 +128,12 @@ afterAll(async () => {
  * waiting message requests and Lobby asks, `lib/badge-count.ts`); the decoration reads, one per kind (friend
  * requests, memberships, message and board requests, conversations, events, crews: 7), the friend request's sender
  * and profile (2) and the message request's sender (1); everybody kept apart from the reader, read once for every door (2); the crew
- * invite door (the invites, their crews' members, the friends: 4, plus a crew Prisma loads for the relation); and
+ * invite door (the invites, their crews' members, the friends: 4, plus a crew Prisma loads for the relation, and the
+ * reports between the reader and those members since SCRUM-1631: 1); and
  * the Blend door (the Blends, their rooms, crews, members and the reader's check-ins: 5). Each once per page, never
  * per row: the 10-row and 50-row pages below cost the same, and no statement is sent twice.
  */
-const MOST_STATEMENTS = 26
+const MOST_STATEMENTS = 27
 
 it("a 50-row page costs the statements a 10-row page does, once each, and no more than the cap", async () => {
   const small = await person("bc-small")

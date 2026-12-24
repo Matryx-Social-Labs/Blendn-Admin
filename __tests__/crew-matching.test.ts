@@ -47,18 +47,10 @@ describe("blocks across any member exclude the sides (CR-U04)", () => {
 })
 
 describe("who a crew may meet alone (§8.3)", () => {
-  const crew = (open: boolean, intent: string[] = ["friendship"]) => ({ open_to_solo: open, intent })
   it("only with room for one more, and six or fewer", () => {
-    expect(crewMayMeetSolo(crew(true), 6, ["friendship"])).toBe(true)
-    expect(crewMayMeetSolo(crew(true), 7, ["friendship"])).toBe(false)
-    expect(crewMayMeetSolo(crew(false), 3, ["friendship"])).toBe(false)
-  })
-  it("dating only when both chose it", () => {
-    expect(crewMayMeetSolo(crew(true, ["dating"]), 3, ["friendship"])).toBe(false)
-    expect(crewMayMeetSolo(crew(true, ["dating", "friendship"]), 3, ["networking"])).toBe(false)
-    expect(crewMayMeetSolo(crew(true, ["dating"]), 3, ["dating"])).toBe(true)
-    // A person out for dating meeting a crew that is not: not a romantic approach.
-    expect(crewMayMeetSolo(crew(true, ["friendship"]), 3, ["dating"])).toBe(true)
+    expect(crewMayMeetSolo({ open_to_solo: true }, 6)).toBe(true)
+    expect(crewMayMeetSolo({ open_to_solo: true }, 7)).toBe(false)
+    expect(crewMayMeetSolo({ open_to_solo: false }, 3)).toBe(false)
   })
 })
 
@@ -124,9 +116,13 @@ describe("one writer (CR-G03)", () => {
     const like = SOURCES.find((s) => s.file === "lib/crews/like.ts")!.src
     const tx = like.slice(like.indexOf("db.$transaction(async (tx) =>"))
     // Blocks, closed pairs AND friendships (`strangersApartBetween`, lib/room-people.ts).
-    const recheck = tx.indexOf("strangersApartBetween(sides.a, sides.b, tx)")
+    const recheck = tx.indexOf("strangersApartBetween(sides.a, sides.b, tx,")
     expect(recheck).toBeGreaterThan(0)
     expect(recheck).toBeLessThan(tx.indexOf("crew_likes.createMany("))
+    // Reports, asked under the same lock: what they answer is in crews-across-a-report.itest.ts (SCRUM-1631).
+    const reports = tx.indexOf("reportsBetween(sides.a, sides.b, tx)")
+    expect(reports).toBeGreaterThan(recheck)
+    expect(reports).toBeLessThan(tx.indexOf("blends.create("))
     // And both crews still standing and not hidden, under a share lock, so a
     // dissolve or a moderator's hide in flight is seen (step 8 follow-up).
     const standing = tx.indexOf("hidden_at IS NULL FOR SHARE")

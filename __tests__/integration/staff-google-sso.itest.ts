@@ -33,6 +33,19 @@ jest.mock("../../node_modules/next-auth/core/lib/oauth/callback", () => ({
     }
   },
 }))
+/*
+ * The real writer, counted. It is not awaited, so a sign-in's row lands after the handler has answered; but the write is
+ * started before (in `authorize`, or in `events.signIn`, which NextAuth awaits), so this says how many rows to wait for.
+ */
+const mockStarted: string[] = []
+jest.mock("@/lib/audit-log", () => {
+  const actual = jest.requireActual<typeof import("@/lib/audit-log")>("@/lib/audit-log")
+  const auditLog: typeof actual.auditLog = (entry) => {
+    if (entry.action === "auth.dashboard_signin") mockStarted.push(String(entry.userId))
+    actual.auditLog(entry)
+  }
+  return { ...actual, auditLog }
+})
 jest.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-real-ip": "198.51.100.44" }),
   cookies: async () => ({ get: () => undefined, set: () => undefined }),
@@ -109,7 +122,31 @@ async function written(sub: string, addresses: string[]) {
   return { users: users.length, links, sessions, signins }
 }
 
-const settled = () => new Promise((r) => setTimeout(r, 100))
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Every sign-in row started so far is in the table: a second one too, however late it lands, so "exactly one" is read after both. */
+async function landed() {
+  const deadline = Date.now() + 5_000
+  for (;;) {
+    const rows = await db.audit_logs.count({ where: { action: "auth.dashboard_signin", user_id: { in: mockStarted } } })
+    if (rows >= mockStarted.length) return
+    if (Date.now() > deadline) {
+      // Emptied, so the tests after this one are not red for the same row.
+      const started = mockStarted.splice(0).length
+      throw new Error(`${rows} of the ${started} sign-in rows started are in the table after 5 s`)
+    }
+    await pause(25)
+  }
+}
+
+/** The pause gives a write that starts after the answer time to start, and is all there is for one to another table. */
+async function settled() {
+  await pause(100)
+  await landed()
+}
+
+// So that a row of one test does not land between two counts of the next.
+afterEach(landed)
 
 describe("the right person: a live admin on the staff domain, verified, on the Workspace", () => {
   it("signs in, is linked to their own row with no Google token kept, and leaves the sign-in row with provider google", async () => {
@@ -126,6 +163,7 @@ describe("the right person: a live admin on the staff domain, verified, on the W
     ])
 
     await settled()
+    expect(mockStarted).toContain(admin.id) // or the wait above waits for nothing
     const rows = await db.audit_logs.findMany({ where: { user_id: admin.id, action: "auth.dashboard_signin" } })
     expect(rows).toEqual([expect.objectContaining({ resource: "user", resource_id: admin.id, details: { provider: "google" }, ip_address: "198.51.100.44" })])
 
@@ -162,6 +200,7 @@ describe("a password sign-in through the same handler", () => {
     })
     expect(String(res.redirect)).not.toContain("error=")
     await settled()
+    expect(mockStarted).toContain(admin.id) // or the wait above waits for nothing
     const rows = await db.audit_logs.findMany({ where: { user_id: admin.id, action: "auth.dashboard_signin" } })
     expect(rows).toEqual([expect.objectContaining({ details: { provider: "credentials" } })])
   })
@@ -170,10 +209,13 @@ describe("a password sign-in through the same handler", () => {
 describe("every refusal answers AccessDenied and writes nothing", () => {
   const refused = async (profile: Record<string, unknown>, addresses: string[]) => {
     const before = (await written(String(profile.sub), addresses)).signins
+    const started = mockStarted.length
     const res = await callback(profile)
     expect(res.redirect).toMatch(/\/api\/auth\/error\?error=AccessDenied$/)
     expect(res.sessionSet).toBe(false)
     await settled()
+    // There is no row to wait for, so absence is read at the source: the refusal started none.
+    expect(mockStarted).toHaveLength(started)
     const { signins, ...rest } = await written(String(profile.sub), addresses)
     expect(signins).toBe(before)
     return rest

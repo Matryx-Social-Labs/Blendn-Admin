@@ -2,11 +2,11 @@
 import { CREW } from "../constants"
 import { db } from "../db"
 import { publicSiteOrigin } from "../env"
-import { befriendIn, firstName, INVITE_TOKEN, lockPair, newInviteToken, personCard, personSelect } from "../friends"
+import { befriendIn, firstName, INVITE_TOKEN, lockPair, mayConnect, newInviteToken, personCard, personSelect } from "../friends"
 import { logger } from "../logger"
 import { notifyFriendshipChanged } from "../room-friends"
 import { getAccessibleMediaUrl } from "../tigris"
-import { blocksBetween } from "./blocks"
+import { blocksBetween, crewApartBetween } from "./blocks"
 import { ADULTS, admitLocked, isRefusal, mayJoinCrews, tagView, type CrewRefusal } from "./crews"
 import { lockCrew } from "./sweep"
 
@@ -158,23 +158,28 @@ function previewOf(found: NonNullable<Awaited<ReturnType<typeof openLink>>>): Cr
   }
 }
 
+/** Does the join refuse this person for somebody in the crew (`crewApartBetween`; for a member, a block alone) or, unless they are in it, for the sharer (`mayConnect`)? */
+async function keptApart(viewerId: string, { link, members }: NonNullable<Awaited<ReturnType<typeof openLink>>>): Promise<boolean> {
+  if (members.includes(viewerId)) return (await blocksBetween([viewerId], members)).size > 0
+  return (await crewApartBetween([viewerId], members)).size > 0 || !(await mayConnect(viewerId, link.created_by))
+}
+
 /**
  * For somebody not signed in yet (the link may have been forwarded): the
  * crew's name, emblem and size and who shared it. No members, bio or tags. A
- * signed-in caller gets the block rule too, so the public door shows nothing
- * the signed-in one hides.
+ * signed-in caller gets the join's rule too.
  */
 export async function crewLinkPreview(token: string, viewerId: string | null): Promise<CrewLinkPreview | null> {
   const found = await openLink(token)
   if (!found) return null
-  if (viewerId && (await blocksBetween([viewerId], found.members)).size > 0) return null
+  if (viewerId && (await keptApart(viewerId, found))) return null
   return previewOf(found)
 }
 
 /** The invite card for a signed-in holder: the preview, its line and tags, when it lapses, and whether you are in. */
 export async function crewLinkFor(viewerId: string, token: string) {
   const found = await openLink(token)
-  if (!found || (await blocksBetween([viewerId], found.members)).size > 0) return null
+  if (!found || (await keptApart(viewerId, found))) return null
   const removed = await removedFor(db, found.link.crew_id, found.link.created_by, viewerId)
   if (removed && !removed.liftable) return null
   return {
@@ -225,11 +230,13 @@ export async function joinByLink(
         const room = await tx.chat_groups.findUniqueOrThrow({ where: { crew_id: crewId }, select: { id: true } })
         return { chatGroupId: room.id, befriended: false }
       }
-      if ((await blocksBetween([userId], active, tx)).size > 0) return NO_LINK
+      if ((await crewApartBetween([userId], active, tx)).size > 0) return NO_LINK
       const removed = await removedFor(tx, crewId, sharerId, userId)
       if (removed && !removed.liftable) return NO_LINK
 
       await lockPair(tx, userId, sharerId)
+      // Before the seats and the holder's own crews: their 409 is only for a link that would let this person in.
+      if (!(await mayConnect(userId, sharerId, tx))) return NO_LINK
       const admitted = await admitLocked(tx, crewId, userId, members.length, opts, now)
       if (isRefusal(admitted)) return admitted
       // Not connectable (blocked, a closed match) or still pseudonymous to each other: nothing is written.

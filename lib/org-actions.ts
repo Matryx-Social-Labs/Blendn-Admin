@@ -34,6 +34,7 @@ import {
 } from "@/lib/email"
 import type { org_role } from "@prisma/client"
 import { activeMembership } from "@/lib/org-membership"
+import { endMembership } from "@/lib/membership-end"
 import { hit } from "@/lib/rate-limit-store"
 
 /**
@@ -486,10 +487,11 @@ export async function setMemberRole(orgId: string, memberId: string, role: org_r
 
 export async function removeMember(orgId: string, memberId: string): Promise<void> {
   const { user, role: myRole } = await requireOrgRole(orgId, (p) => p.canManageMembers)
+  if (!isUuid(memberId)) throw new Refusal("Not a member of this organisation")
 
   const member = await db.organisation_members.findFirst({
     where: { id: memberId, org_id: orgId },
-    select: { role: true, user_id: true },
+    select: { id: true, org_id: true, role: true, user_id: true },
   })
   if (!member) throw new Refusal("Not a member of this organisation")
 
@@ -499,18 +501,10 @@ export async function removeMember(orgId: string, memberId: string): Promise<voi
     if (owners <= 1) throw new Refusal("This is the last owner. Promote someone else first.")
   }
 
-  await db.organisation_members.delete({ where: { id: memberId } })
+  await db.$transaction((tx) => endMembership(tx, member, user.id))
   // Their live-operations tab authorised once, at join, and the 5 s tick does not
   // ask again: drop the dashboard sockets and let the reconnect re-authorise (SCRUM-939).
   evictUserSockets(member.user_id, "dashboard")
-
-  auditLog({
-    userId: user.id,
-    action: "org.member.removed",
-    resource: "organisation",
-    resourceId: orgId,
-    details: { userId: member.user_id, role: member.role },
-  })
   revalidatePath("/dashboard/organisation")
 }
 

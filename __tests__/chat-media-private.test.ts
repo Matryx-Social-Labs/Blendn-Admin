@@ -140,20 +140,4 @@ describe("the paths that do not go through a response", () => {
     expect(emit.mock.calls[1][1].message).toMatchObject({ id: "d2", text: "hi", mediaUrl: null })
     delete (globalThis as { __blendnSocketIo?: unknown }).__blendnSocketIo
   })
-
-  it("the image the moderator scans is fetched through a signed URL", async () => {
-    jest.resetModules()
-    const checkImageContent = jest.fn().mockResolvedValue({ checked: true, result: { action: "allow" } })
-    jest.doMock("@/lib/moderation/openai-moderation", () => ({
-      checkTextContent: jest.fn().mockResolvedValue({ checked: true, result: { action: "allow" } }),
-      checkImageContent,
-    }))
-    jest.doMock("@/lib/moderation/actions", () => ({
-      hideMessage: jest.fn(), flagForReview: jest.fn(), checkAndAutoMute: jest.fn(), recordExamined: jest.fn(),
-    }))
-    const { moderateMessage } = await import("@/lib/moderation")
-    await moderateMessage("m1", "look", "image", USER, "g1", privateUrl)
-    expect(checkImageContent).toHaveBeenCalledTimes(1)
-    expect(signed(checkImageContent.mock.calls[0][0])).toBe(true)
-  })
 })

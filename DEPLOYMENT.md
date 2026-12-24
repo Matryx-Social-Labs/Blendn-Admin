@@ -303,21 +303,14 @@ fresh account, since this one is deliberately already onboarded.
 #### App Review aid (`REVIEW_ACCOUNT_IDS`) — OFF by default, the owner's call
 
 The review event is in Bengaluru and check-in is GPS-validated, so a reviewer
-in Cupertino cannot reach the Room; with `PLUS_GATING` unset the plans never
-show; and production refuses sandbox purchases, which is what App Review buys
-with. `REVIEW_ACCOUNT_IDS` is a server-side aid for exactly those three, for
-the listed accounts only (`lib/review-accounts.ts`):
-
-- **Geofence:** check-in, and the presence ping that keeps them in, skip the
-  fence at an event marked `review_demo`. The time window still applies, so the
-  event must be on when the reviewer checks in.
-- **Blendn+:** treated as gated for them (as if `PLUS_GATING` were on, with no
-  trial), so the plans show and a purchase visibly unlocks something.
-- **Sandbox purchases:** a RevenueCat `SANDBOX` purchase is credited in
-  production. Purchases only; a transfer is still held to the environment.
+in Cupertino cannot reach the Room. `REVIEW_ACCOUNT_IDS` is a server-side aid
+for exactly that, for the listed accounts only (`lib/review-accounts.ts`):
+check-in, and the presence ping that keeps them in, skip the fence at an event
+marked `review_demo`. The time window still applies, so the event must be on
+when the reviewer checks in. It opens nothing else.
 
 Every bypass is logged and written to `audit_logs` as `review.bypass` (at most
-once per account, bypass and event every ten minutes; the log line is every
+once per account and event every ten minutes; the log line is every
 time). Unset or empty: nothing changes and no query runs. Nothing in any API
 response says an account is a review account.
 
@@ -354,7 +347,7 @@ went public, at which point twenty-five accounts on a reachable host had a
 password anyone could read. Re-running rotates it, so that is also how you
 recover if it leaks again.
 
-Matching, the roster, the dating tag, the small-room work-field floor and the
+Matching, the roster, the small-room work-field floor and the
 `just_here` damping are all invisible in an empty room, and an empty room is
 what every environment has by default. This creates one event running thirty
 days with twenty-five people in it, shaped so each of those behaviours shows up

@@ -77,10 +77,7 @@ export function crowdRows(layout: Layout, portraits: Portraits, now: Date, leafC
       photos: [photoUrl(photoId)],
       blur_photo: blurUrl(photoId),
       onboarded: true,
-      intent_default: p.intents as ("friendship" | "networking" | "dating" | "just_here")[],
-      gender: p.gender,
-      interested_in: ["woman", "man"],
-      orientations: ["bisexual"],
+      intent_default: p.intents as ("friendship" | "networking" | "just_here")[],
       show_online: true,
       // Only the people Friends here may list. Everyone else is a friend who did not opt in (or a stranger).
       friends_see_me_in_rooms: listable.has(p.index),

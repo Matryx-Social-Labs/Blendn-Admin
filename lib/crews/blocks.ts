@@ -2,7 +2,9 @@
 // sweeper both reach this.
 import type { Prisma } from "@prisma/client"
 
+import { reportsBetween } from "../conversations"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 
 /**
  * Who is kept apart, for every crew surface (plan v2 §6 Safety).
@@ -27,12 +29,12 @@ export async function blocksBetween(
 ): Promise<Set<string>> {
   if (as.length === 0 || bs.length === 0) return new Set()
   const [A, B] = [[...as], [...bs]]
-  const [blocks, closed] = await Promise.all([
-    client.blocked_users.findMany({
+  const [blocks, closed] = await readAll(client, [
+    () => client.blocked_users.findMany({
       where: { OR: [{ blocker_id: { in: A }, blocked_id: { in: B } }, { blocker_id: { in: B }, blocked_id: { in: A } }] },
       select: { blocker_id: true, blocked_id: true },
     }),
-    client.private_conversations.findMany({
+    () => client.private_conversations.findMany({
       where: {
         closed_at: { not: null },
         OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }],
@@ -42,6 +44,30 @@ export async function blocksBetween(
   ])
   const pairs = [...blocks.map((r) => [r.blocker_id, r.blocked_id]), ...closed.map((c) => [c.user1_id, c.user2_id])]
   return new Set(pairs.flatMap(([x, y]) => [`${x}|${y}`, `${y}|${x}`]))
+}
+
+/**
+ * Pairs who may not come to share a crew, by an invite or a link: `blocksBetween`,
+ * and a report by either about the other between two who are not friends (two who
+ * are stay so, SCRUM-1635). Asked of somebody coming in, never of two who are in
+ * the crew already.
+ */
+export async function crewApartBetween(
+  as: readonly string[],
+  bs: readonly string[],
+  client: Reader & Pick<Prisma.TransactionClient, "friendships" | "user_reports"> = db
+): Promise<Set<string>> {
+  const [A, B] = [[...as], [...bs]]
+  const [blocks, reports, friendships] = await readAll(client, [
+    () => blocksBetween(A, B, client),
+    () => reportsBetween(A, B, client),
+    () => client.friendships.findMany({
+      where: { OR: [{ user1_id: { in: A }, user2_id: { in: B } }, { user1_id: { in: B }, user2_id: { in: A } }] },
+      select: { user1_id: true, user2_id: true },
+    }),
+  ])
+  const friends = new Set(friendships.flatMap((f) => [`${f.user1_id}|${f.user2_id}`, `${f.user2_id}|${f.user1_id}`]))
+  return new Set([...blocks, ...[...reports].filter((pair) => !friends.has(pair))])
 }
 
 /**

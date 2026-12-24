@@ -136,6 +136,7 @@ describe("GET /venues/:id carries the venue page's facts", () => {
     expect(a.data.venue).toMatchObject({ dayResetHour: 6, timezone: "UTC" })
     // The shared vocabulary, in its display order, without a retired amenity.
     expect(a.data.venue.amenities).toEqual(["Zed Music", "Zed Outdoor"])
+    console.log(`SCRUM-663 read back: venue_amenities rows ${await db.venue_amenities.count({ where: { venue_id: full } })}, one of them retired; GET /venues/:id amenities ${a.data.venue.amenities.join(", ")}`)
     const b = await body(await get(detail, `/api/mobile/venues/${bare}`, viewer, { venueId: bare }))
     expect(b.data.venue).toMatchObject({ capacity: null, hours: null, description: null, amenities: [] })
     // A value that is not the documented shape reads as not given, never a broken page.

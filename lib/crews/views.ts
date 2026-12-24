@@ -1,5 +1,7 @@
 // Relative imports throughout — see lib/conversations.ts.
+import { stripDating } from "../age"
 import { firstName, UNNAMED } from "../conversation-identity"
+import { reportsBetween } from "../conversations"
 import { db } from "../db"
 import { idForViewer } from "../room-handle"
 import { friendIdsOf } from "../friends"
@@ -126,7 +128,7 @@ function crewView(
     crewId: crew.id,
     name: crew.name,
     bio: crew.bio,
-    intent: crew.intent,
+    intent: stripDating(crew.intent),
     tags: tagView(crew.tags),
     emblemSeed: crew.emblem_seed,
     openToSolo: crew.open_to_solo,
@@ -161,7 +163,9 @@ const ACTIVE_MEMBERS = { where: { user: REACHABLE }, select: { user_id: true } }
 /**
  * Would the accept take this invite (`acceptCrewInvite`, step 9 review H4)?
  * Whoever sent it is still in the crew and still the invitee's friend, and
- * nobody in it is kept apart from them (`apart`: `blocksBetween` keys). The
+ * nobody in it is kept apart from them (`apart`: `blocksBetween` keys;
+ * `reported`: `reportsBetween` keys, which count between two who are not
+ * friends, as in `crewApartBetween`). The
  * one rule for every surface that shows an invite: the Crews screen lists
  * only these, and the bell names only these (S-2 review H1). One the accept
  * would refuse is shown nowhere, or it tells the invitee a block is there.
@@ -172,10 +176,12 @@ export function inviteAcceptable(
   userId: string,
   invite: { invited_by: string; crew: { members: { user_id: string }[] } },
   apart: Set<string>,
+  reported: Set<string>,
   friends: Set<string>
 ): boolean {
   const active = invite.crew.members.map((m) => m.user_id)
-  return active.includes(invite.invited_by) && friends.has(invite.invited_by) && !active.some((id) => apart.has(`${userId}|${id}`))
+  const keptApart = (id: string) => apart.has(`${userId}|${id}`) || (reported.has(`${userId}|${id}`) && !friends.has(id))
+  return active.includes(invite.invited_by) && friends.has(invite.invited_by) && !active.some(keptApart)
 }
 
 /**
@@ -184,7 +190,8 @@ export function inviteAcceptable(
  * Set-based: one read of the invites, then the blocks and the friends once.
  * `apart`, when the caller already holds it, is everybody kept apart from
  * `userId` (a block either way or a closed conversation, `blocksBetween`'s
- * rule from their side), so the blocks are not read a second time.
+ * rule from their side), so the blocks are not read a second time. Reports are
+ * read here, for the invites alone: a caller's `apart` answers for more than them.
  */
 export async function acceptableInviteCrewIds(
   userId: string,
@@ -199,11 +206,12 @@ export async function acceptableInviteCrewIds(
   })
   if (invites.length === 0) return new Set()
   const people = [...new Set(invites.flatMap((i) => [i.invited_by, ...i.crew.members.map((m) => m.user_id)]))]
-  const [pairs, friends] = await Promise.all([
+  const [pairs, reported, friends] = await Promise.all([
     apart ? Promise.resolve(apart).then((ids) => new Set([...ids].map((id) => `${userId}|${id}`))) : blocksBetween([userId], people),
+    reportsBetween([userId], people),
     friendIdsOf(userId).then((ids) => new Set(ids)),
   ])
-  return new Set(invites.filter((i) => inviteAcceptable(userId, i, pairs, friends)).map((i) => i.crew_id))
+  return new Set(invites.filter((i) => inviteAcceptable(userId, i, pairs, reported, friends)).map((i) => i.crew_id))
 }
 
 /** The most open invites one read looks at, newest first. Nobody has this many waiting; the cap is what keeps the read bounded. */
@@ -246,22 +254,17 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
       take: INVITES_READ_CAP,
     }),
   ])
-  const [apart, friends, blockedByMe, extras] = await Promise.all([
-    blocksBetween(
-      [userId],
-      [
-        ...new Set([
-          ...crews.flatMap((c) => c.members.map((m) => m.user_id)),
-          ...invites.flatMap((i) => [i.invited_by, ...i.crew.members.map((m) => m.user_id)]),
-        ]),
-      ]
-    ),
+  const inviting = invites.flatMap((i) => [i.invited_by, ...i.crew.members.map((m) => m.user_id)])
+  const [apart, reported, friends, blockedByMe, extras] = await Promise.all([
+    blocksBetween([userId], [...new Set([...crews.flatMap((c) => c.members.map((m) => m.user_id)), ...inviting])]),
+    // For the invites alone: two who are in a crew already stay in it as they were.
+    reportsBetween([userId], [...new Set(inviting)]),
     friendIdsOf(userId).then((ids) => new Set(ids)),
     blockedByViewer(userId, crews),
     crewExtras(crews),
   ])
   // Only an invite the accept would take (`inviteAcceptable`): listed and then refused, it told you a block was there.
-  const acceptable = invites.filter((i) => inviteAcceptable(userId, i, apart, friends))
+  const acceptable = invites.filter((i) => inviteAcceptable(userId, i, apart, reported, friends))
   const { limit, after } = invitesQuery
   const rest = after ? acceptable.filter((i) => isAfter(i, after)) : acceptable
   const page = keysetPage(rest.slice(0, limit + 1), limit, (i) => ({ at: i.created_at, id: i.id }))
