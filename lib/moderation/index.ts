@@ -1,11 +1,10 @@
 import { logger } from "@/lib/logger"
 import { checkKeywords } from "./keyword-filter"
-import { checkTextContent, checkImageContent, type ModerationCheck } from "./openai-moderation"
+import { checkTextContent, type ModerationCheck } from "./openai-moderation"
 import { hideMessage, flagForReview, checkAndAutoMute, recordExamined, markJudged } from "./actions"
 import { SEVERE_CATEGORY_PREFIXES, UNJUDGED_KEY } from "./config"
 import { checkContactInfo } from "./contact-info"
 import { forcedHide, textCheckFor } from "./staging-override"
-import { readableUrl } from "@/lib/tigris"
 import type { ModerationResult } from "./types"
 
 /**
@@ -118,8 +117,10 @@ export function inlineFlags(...results: (ModerationResult | null)[]): Moderation
  * Pipeline:
  * 1. Keyword filter (sync, <1ms)
  * 2. OpenAI text moderation (async, 50-200ms)
- * 3. If image: OpenAI image moderation (async, 500-1500ms)
- * 4. Take action based on highest-severity result
+ * 3. Take action based on highest-severity result
+ *
+ * Words only: a room takes no media (`roomMessageWords`, SCRUM-626). Profile
+ * and Lobby photos go to `checkImageContent` from their own modules.
  *
  * Never throws — safe for fire-and-forget usage.
  *
@@ -131,10 +132,8 @@ export function inlineFlags(...results: (ModerationResult | null)[]): Moderation
 export async function moderateMessage(
   messageId: string,
   content: string,
-  type: string, // "text" | "image" | "video" etc.
   userId: string,
   chatGroupId: string,
-  mediaUrl?: string | null,
   textCheck?: Promise<ModerationCheck>
 ): Promise<void> {
   try {
@@ -147,7 +146,7 @@ export async function moderateMessage(
      * "add me on whatsapp 9876543210" posted to a live room raised no flag.
      *
      * It runs *before* the checks that can end the pipeline. A first attempt
-     * placed it after them, so a message the model or the image check hid
+     * placed it after them, so a message the model hid
      * returned early and its contact details went unrecorded -- the pattern
      * "this person keeps trying to move people off-platform" disappearing
      * exactly when they also did something worse. Two reasons on one message
@@ -180,7 +179,7 @@ export async function moderateMessage(
     // Staging's QA accounts, through the path a real verdict takes (lib/moderation/staging-override.ts).
     const forced = forcedHide(userId)
     if (forced?.checked && forced.result) {
-      const result = { ...forced.result, source: mediaUrl ? ("openai_image" as const) : ("openai_text" as const) }
+      const result = { ...forced.result, source: "openai_text" as const }
       await hideMessage(messageId, chatGroupId, userId, result)
       await flagForReview(messageId, chatGroupId, userId, result)
       await checkAndAutoMute(userId, chatGroupId)
@@ -213,35 +212,7 @@ export async function moderateMessage(
       return
     }
 
-    /*
-     * 4. The media, whatever `type` says (SCRUM-444).
-     *
-     * This looked only when `type` was "image" or "gif", and the type is the
-     * client's word: `type: "text"` with a `metadata.mediaUrl` stored an image
-     * nobody screened, and `type: "video"` over a JPEG was recorded clean. A
-     * file the check can't read (a clip, a voice note) comes back unchecked,
-     * which is what it is.
-     */
-    let imageExamined = true
-    if (mediaUrl) {
-      // The vendor fetches the image: a private one needs a signed URL, or it scores a 403 (SCRUM-427).
-      const imageCheck = await checkImageContent(await readableUrl(mediaUrl))
-      imageExamined = imageCheck.checked
-      const imageResult = imageCheck.checked ? imageCheck.result : null
-      if (imageResult && imageResult.action === "hide") {
-        await hideMessage(messageId, chatGroupId, userId, imageResult)
-        await flagForReview(messageId, chatGroupId, userId, imageResult)
-        await checkAndAutoMute(userId, chatGroupId)
-        return
-      }
-      // Flag image for review even at lower confidence
-      if (imageResult && imageResult.action === "flag") {
-        await flagForReview(messageId, chatGroupId, userId, imageResult)
-        return
-      }
-    }
-
-    // 5. Flag anything caught by keyword or text moderation at lower confidence
+    // 4. Flag anything caught by keyword or text moderation at lower confidence
     const flagResult = keywordResult || textResult
     if (flagResult && flagResult.action === "flag") {
       await flagForReview(messageId, chatGroupId, userId, flagResult)
@@ -266,7 +237,7 @@ export async function moderateMessage(
     if (contactResult) return
 
     /*
-     * 6. Nothing was caught. Whether that means "clean" depends on whether
+     * 5. Nothing was caught. Whether that means "clean" depends on whether
      *    anybody actually looked.
      *
      * This wrote `clean` unconditionally, so with `OPENAI_API_KEY` unset -- the
@@ -276,7 +247,7 @@ export async function moderateMessage(
      * The keyword filter's 130 hard-coded strings were the whole pipeline, and
      * nothing said so.
      */
-    await recordExamined(messageId, text.checked && imageExamined)
+    await recordExamined(messageId, text.checked)
   } catch (error) {
     // Never let moderation errors propagate — log and move on
     logger.error("Moderation pipeline error", {
