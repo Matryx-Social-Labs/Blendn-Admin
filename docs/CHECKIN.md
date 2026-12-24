@@ -216,8 +216,7 @@ tests, not by review.
 
 If one sweeper pass would check out **at least five people and more than 25% of a
 room**, it checks out none of them and **holds them for fifteen minutes**
-(`DEPARTURE_HOLD_MS`, three passes). The trip is logged; the host is not told yet
-that the count may be high.
+(`DEPARTURE_HOLD_MS`, three passes). The trip is logged.
 
 A venue whose wifi dies produces readings identical to everyone leaving at once.
 Emptying the room on the organizer's screen would read as an evacuation.

@@ -36,8 +36,7 @@ export const SWEEP_INTERVAL_MS = 5 * 60 * 1000
  * evacuation.
  *
  * So past this share, the pass checks out **none of them** and holds them for
- * `DEPARTURE_HOLD_MS`. The trip is logged and nothing else: the host is not
- * told yet that the count may be high.
+ * `DEPARTURE_HOLD_MS`. The trip is logged.
  *
  * 25% is a starting point, not a finding. Every trip is logged so the first
  * real event tells us the right number.
