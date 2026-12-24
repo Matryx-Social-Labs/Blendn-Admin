@@ -208,7 +208,7 @@ const STEP_LABELS = {
 type Step = keyof typeof STEP_LABELS
 
 /** What each step of the app sends (its STEP_FIELDS), in order. */
-const BASICS = { name: "Onboarding Tester", gender: "woman", dateOfBirth: "1996-04-12" }
+const BASICS = { name: "Onboarding Tester", dateOfBirth: "1996-04-12" }
 const PREFERENCES = { intent_default: ["networking"], reveal_by_default: false }
 const DETAILS = { interests: ["Board games"], bio: "Ask me about trains" }
 
@@ -234,8 +234,8 @@ async function onboardThrough(baseURL: string, label: string, bodies: object[]) 
 
 /** The cohort's profiles: what the panel reads, and only whether each field is filled where it is personal. */
 type Filled = {
-  id: string; onboarded: boolean | null; name: string | null; bio: string | null; dob_filled: boolean; gender: string | null
-  intents: number | null; orientations: number | null; show_orientation: boolean | null; reveal_by_default: boolean | null
+  id: string; onboarded: boolean | null; name: string | null; bio: string | null; dob_filled: boolean
+  intents: number | null; reveal_by_default: boolean | null
   interests: number | null; graph: boolean; photos: number | null; share_location: boolean | null
 }
 
@@ -245,8 +245,8 @@ function furthest(r: Filled): Step {
   if (r.share_location === false) return "location"
   if ((r.photos ?? 0) > 0) return "media"
   if ((r.interests ?? 0) > 0 || (r.bio ?? "").trim() !== "" || r.graph) return "details"
-  if ((r.intents ?? 0) > 0 || (r.orientations ?? 0) > 0 || r.show_orientation || r.reveal_by_default) return "preferences"
-  if (r.dob_filled || r.gender !== null) return "basics"
+  if ((r.intents ?? 0) > 0 || r.reveal_by_default) return "preferences"
+  if (r.dob_filled) return "basics"
   return "none"
 }
 
@@ -261,9 +261,8 @@ test("where onboarding stopped: accounts stopped through the API sit at their st
   // The task's SELECT (id, onboarded, name, bio), extended with the columns the mapping reads, over the panel's cohort:
   // the last 8 India weeks, deleted accounts and the system user out.
   const cohort = await db.$queryRaw<Filled[]>`
-    SELECT u.id, p.onboarded, p.name, p.bio, p.date_of_birth IS NOT NULL AS dob_filled, p.gender,
-           cardinality(p.intent_default) AS intents, cardinality(p.orientations) AS orientations, p.show_orientation,
-           p.reveal_by_default, cardinality(p.interests) AS interests,
+    SELECT u.id, p.onboarded, p.name, p.bio, p.date_of_birth IS NOT NULL AS dob_filled,
+           cardinality(p.intent_default) AS intents, p.reveal_by_default, cardinality(p.interests) AS interests,
            EXISTS (SELECT 1 FROM user_interests ui WHERE ui.user_id = u.id) AS graph,
            cardinality(p.photos) AS photos, p.share_location
     FROM "User" u LEFT JOIN profiles p ON p.id = u.id
@@ -293,13 +292,15 @@ test("where onboarding stopped: accounts stopped through the API sit at their st
     )
     console.log(`READBACK onboarding-panel ${JSON.stringify({ width, shown })}`)
     expect(shown).toEqual(expected)
+    await expect(table).not.toContainText(/gender|orientation/i)
     // The total is named only when no row is "a few" (it would give that row away).
     const named = expected.every(([, count]) => count !== "a few")
     // While the page streams, React keeps a hidden copy beside the live one (SCRUM-1598).
     await expect(page.getByText(`Together the rows are the${named ? ` ${formatNumber(cohort.length)}` : ""} sign-ups above.`).filter({ visible: true })).toBeVisible()
     expect(await overflow(page), `overflow at ${width}`).toBeLessThanOrEqual(0)
     await table.scrollIntoViewIfNeeded()
-    await test.info().attach(`onboarding-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" })
+    // Kept on a green run too (the `e2e-screens` artifact). The viewport, not the page: the table stays readable at 375.
+    await page.screenshot({ path: `test-results/screens/onboarding-${width}.png` })
     await ctx.close()
   }
 })
