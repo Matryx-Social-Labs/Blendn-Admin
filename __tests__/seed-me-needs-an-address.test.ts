@@ -5,16 +5,17 @@ import { join } from "path"
 /**
  * The two seeds that fill one account with a life take that account from
  * SEED_ME_EMAIL and from nowhere else: with none given they stop before the
- * first query, and neither names a person (SCRUM-1641).
+ * first query, and neither names a person (SCRUM-1641). Nor does either run
+ * a query on a database that is not staging or local, whatever the mode (SCRUM-1694).
  */
 const SCRIPTS = ["seed-blr-my-banter.ts", "seed-me-demo.ts"]
 const path = (script: string) => join(__dirname, "..", "scripts", script)
 
 /** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
-function run(script: string, email: string | undefined) {
+function run(script: string, email: string | undefined, environment = "staging", flag = "--apply") {
   try {
-    execFileSync("npx", ["tsx", path(script), "--apply"], {
-      env: { ...process.env, RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none", SEED_ME_EMAIL: email },
+    execFileSync("npx", ["tsx", path(script), flag], {
+      env: { ...process.env, RAILWAY_ENVIRONMENT_NAME: environment, DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none", SEED_ME_EMAIL: email },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 60_000,
@@ -39,6 +40,14 @@ describe.each(SCRIPTS)("%s", (script) => {
     expect(status).toBe(1)
     expect(stdout).toContain("database")
     expect(stderr).toContain("Can't reach database server")
+  }, 70_000)
+
+  // "--dry-run" is no flag of theirs: any run without --apply is one.
+  it.each(["--dry-run", "--apply", "--undo"])("refuses a database that is not staging or local (%s), before the first query", (flag) => {
+    const { status, stderr } = run(script, "someone@example.com", "production", flag)
+    expect(status).toBe(1)
+    expect(stderr).toContain('REFUSING: Railway environment "production" is neither staging nor a local database.')
+    expect(stderr).not.toContain("Can't reach database server")
   }, 70_000)
 
   it("holds no address but the example's", () => {
