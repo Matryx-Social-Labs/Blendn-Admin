@@ -145,6 +145,11 @@ not `attendee`, checked after the password so the route is not an oracle:
 A staff session that existed before this rule ends at its next refresh — at
 most one access-token lifetime (15 minutes) after deploy.
 
+A removal that takes somebody's last organisation membership makes them an
+`attendee` again (an admin stays an admin), and these routes then answer them as
+one. A membership of any other organisation, a suspended one too, keeps the role
+and the 403.
+
 ### A suspended account
 
 Every route that issues a token — `signin`, `google`, `apple`, `refresh` and

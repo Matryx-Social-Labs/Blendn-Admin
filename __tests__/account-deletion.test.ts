@@ -21,7 +21,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 
 const mockDb = {
   user: { update: jest.fn().mockReturnValue({ op: "user.update" }) },
-  profiles: { update: jest.fn() },
+  profiles: { updateMany: jest.fn() },
   user_interests: { deleteMany: jest.fn() },
   this_or_that_answers: { deleteMany: jest.fn() },
   // Two open RSVPs on future events, read before the transaction; both go.
@@ -141,11 +141,16 @@ beforeEach(() => {
 const del = () =>
   DELETE(new NextRequest("https://api.blendn.app/api/mobile/account", { method: "DELETE" }))
 
-/** The `data` object the route hands `profiles.update`. */
+/** The `data` object the route hands `profiles.updateMany`. */
 async function scrubPayload(): Promise<Record<string, unknown>> {
   await del()
-  return mockDb.profiles.update.mock.calls[0][0].data
+  return mockDb.profiles.updateMany.mock.calls[0][0].data
 }
+
+it("scrubs this person's profile and nobody else's: `updateMany` would take a missing `where`", async () => {
+  await del()
+  expect(mockDb.profiles.updateMany.mock.calls.map(([args]) => args.where)).toEqual([{ id: USER }])
+})
 
 describe("deleting an account scrubs the matching inputs", () => {
   it("clears gender, orientation and interested_in", async () => {
