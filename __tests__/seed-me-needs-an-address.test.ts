@@ -2,20 +2,32 @@ import { execFileSync } from "child_process"
 import { readFileSync } from "fs"
 import { join } from "path"
 
+import { environmentRefusal } from "../scripts/test-accounts"
+
 /**
  * The two seeds that fill one account with a life take that account from
  * SEED_ME_EMAIL and from nowhere else: with none given they stop before the
  * first query, and neither names a person (SCRUM-1641). Nor does either run
- * a query on a database that is not staging or local, whatever the mode (SCRUM-1694).
+ * a query on a database that is not staging or local, whatever the mode (SCRUM-1694),
+ * nor do the two that fill a database or a room (SCRUM-1741).
  */
 const SCRIPTS = ["seed-blr-my-banter.ts", "seed-me-demo.ts"]
+/** What a run that tried its first query says. */
+const REACHED = /Can't reach database server|ECONNREFUSED/
 const path = (script: string) => join(__dirname, "..", "scripts", script)
 
 /** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
 function run(script: string, email: string | undefined, environment = "staging", flag = "--apply") {
   try {
     execFileSync("npx", ["tsx", path(script), flag], {
-      env: { ...process.env, RAILWAY_ENVIRONMENT_NAME: environment, DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none", SEED_ME_EMAIL: email },
+      env: {
+        ...process.env,
+        RAILWAY_ENVIRONMENT_NAME: environment,
+        DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none",
+        SEED_ME_EMAIL: email,
+        SEED_ROOM: "yes",
+        SEED_ROOM_PASSWORD: "not-a-real-password",
+      },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 60_000,
@@ -53,5 +65,31 @@ describe.each(SCRIPTS)("%s", (script) => {
   it("holds no address but the example's", () => {
     const addresses = readFileSync(path(script), "utf8").match(/[\w.%+-]+@[\w-]+(\.[\w-]+)+/g) ?? []
     expect(addresses.filter((a) => !a.endsWith("@example.com"))).toEqual([])
+  })
+})
+
+describe.each(["seed-volume.ts", "seed-room.ts"])("%s", (script) => {
+  // "--seed" is no flag of theirs: any run without --clean writes.
+  it.each(["--seed", "--clean"])("refuses a database that is not staging or local (%s), before the first query", (flag) => {
+    const { status, stderr } = run(script, undefined, "production", flag)
+    expect(status).toBe(1)
+    expect(stderr).toContain('REFUSING: Railway environment "production" is neither staging nor a local database.')
+    expect(stderr).not.toMatch(REACHED)
+  }, 70_000)
+
+  it("names its target and goes on to the database on staging", () => {
+    const { status, stdout, stderr } = run(script, undefined, "staging", "--seed")
+    expect(status).toBe(1)
+    expect(stdout).toContain("target: 127.0.0.1")
+    expect(stderr).toMatch(REACHED)
+  }, 70_000)
+})
+
+describe("environmentRefusal", () => {
+  it("reads every host the URL names", () => {
+    const local = "postgresql://u:p@localhost:5432/x"
+    expect(environmentRefusal({ DATABASE_URL: local })).toBeNull()
+    expect(environmentRefusal({ DATABASE_URL: `${local}?host=db.example.com` })).toContain("db.example.com")
+    expect(environmentRefusal({ DATABASE_URL: `${local}?host=localhost&host=db.example.com` })).toContain("db.example.com")
   })
 })

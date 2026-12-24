@@ -45,6 +45,10 @@ describe("environmentRefusal", () => {
     expect(environmentRefusal(LAPTOP_TO_PROD, { production: false })).toMatch(/shuttle\.proxy\.rlwy\.net/)
   })
 
+  it("reads every host the URL names", () => {
+    expect(environmentRefusal({ DATABASE_URL: `${LOCAL.DATABASE_URL}?host=db.example.com` }, { production: false })).toContain("db.example.com")
+  })
+
   it("allows production with --production", () => {
     expect(environmentRefusal(PRODUCTION, { production: true })).toBeNull()
     expect(environmentRefusal(LAPTOP_TO_PROD, { production: true })).toBeNull()
