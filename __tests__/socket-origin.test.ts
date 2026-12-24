@@ -2,14 +2,14 @@ import { socketOriginAllowed } from "@/lib/socket-origin"
 
 /*
  * SCRUM-946. The dashboard socket authenticates with the session cookie, and a
- * WebSocket upgrade is not bound by CORS: any page in a sibling same-site
- * origin could open it as the signed-in user. A browser always sends Origin;
- * the native app sends none.
+ * browser does not hold a WebSocket to CORS: without this rule any page in a
+ * sibling same-site origin could open it as the signed-in user. What the server
+ * answers with it, on both transports: socket-origin-transports.test.ts.
  */
 const allowed = ["https://api.blendn.app", "https://blendn.app"]
 
 describe("socketOriginAllowed", () => {
-  it("lets a client with no Origin through (the native app)", () => {
+  it("lets a client with no Origin through (the native app's plain requests)", () => {
     expect(socketOriginAllowed(undefined, "api.blendn.app", allowed)).toBe(true)
   })
   it("lets the allow-list through", () => {
