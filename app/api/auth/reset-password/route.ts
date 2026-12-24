@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     dashboardSessionsEnded(row.user.id)
     phoneSessionsEnded(row.user.id, phonesEndedAt)
     // The mailbox is proven: a lockout a stranger spent against this address ends (audit WEB M5).
-    await clearSigninCounters(row.user.email)
+    await clearSigninCounters(row.user.email, clientNetworkFrom(req.headers))
 
     auditLog({
       userId: row.user.id,

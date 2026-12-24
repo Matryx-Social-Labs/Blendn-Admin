@@ -34,7 +34,7 @@ export const SigninRequestSchema = z
     email: z.string().email(),
     password: z.string().min(1),
     deviceInfo: DeviceInfoSchema.optional(),
-    knownDevice: z.string().max(200).optional().describe("The knownDevice proof an earlier sign-in from this installation returned: counted in the phone's own window, not the account's (per-IP still applies)."),
+    knownDevice: z.string().max(200).optional().describe("The knownDevice proof an earlier sign-in from this installation returned: counted in the phone's own window, not the account's (the per-IP limits still apply)."),
   })
   .openapi("SigninRequest")
 
