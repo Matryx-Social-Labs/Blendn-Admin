@@ -264,6 +264,7 @@ describe("a pair who already know each other never match again (M2, L4)", () => 
     // The route turns a friend away earlier (403, not here); the shared write path must hold the same line.
     if (kind === "friendship") {
       await db.event_waves.create({ data: { event_id: eventId, from_id: ben.id, to_id: ana.id } })
+      expect((await wave(ana, eventId, ben)).status).toBe(403)
       expect(await openIfMutual(eventId, ana.id, ben.id)).toEqual({ mutual: false })
     } else {
       expect((await wave(ben, eventId, ana)).status).toBe(200)

@@ -183,7 +183,9 @@ describe("a viewer with a closed pair and a report: every room list names the sa
   })
 
   it("a closed pair is closed both ways; a report tells the reported person nothing", async () => {
-    expect((await lists(eventId, b)).participants).not.toContain(h(v))
+    const closed = await lists(eventId, b)
+    expect(closed.participants).toContain(h(s))
+    expect(closed.participants).not.toContain(h(v))
     const reported = await lists(eventId, c)
     expect(reported.roster).toContain(h(v))
     expect(reported.participants).toContain(h(v))

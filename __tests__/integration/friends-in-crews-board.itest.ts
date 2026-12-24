@@ -74,16 +74,26 @@ describe("crews and Blends: a friendship across the two sides keeps them apart, 
   })
 
   it("a crew-to-person wave across a friendship answers as one across a block, and writes nothing", async () => {
-    const w = await twoCrews("fp")
-    await befriend(w.a[0], w.b[0])
-    const w2 = await twoCrews("fpb")
-    await db.blocked_users.create({ data: { blocker_id: w2.a[0].id, blocked_id: w2.b[0].id } })
-    const [viaFriend, viaBlock] = [
-      await api.wave(w.a[1], w.eventId, roomHandle(w.eventId, w.b[1].id), w.A.crewId),
-      await api.wave(w2.a[1], w2.eventId, roomHandle(w2.eventId, w2.b[1].id), w2.A.crewId),
-    ]
-    expect({ status: viaFriend.status, body: viaFriend.body }).toEqual({ status: viaBlock.status, body: viaBlock.body })
-    expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
+    // A crew with room for one more, and a person open to crews: the wave gets as far as who is kept apart from whom.
+    const open = async (label: string) => {
+      const w = await twoCrews(label)
+      await db.crews.update({ where: { id: w.A.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
+      await api.prefs(w.b[1], w.eventId, { openToCrews: true })
+      return w
+    }
+    const waveAtOne = async (w: Awaited<ReturnType<typeof open>>) => {
+      const { status, body } = await api.wave(w.a[1], w.eventId, roomHandle(w.eventId, w.b[1].id), w.A.crewId)
+      return { status, body, stored: await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } }) }
+    }
+    const [friend, block, stranger] = [await open("fp"), await open("fpb"), await open("fpc")]
+    // Of the crewmate who did not wave.
+    await befriend(friend.a[0], friend.b[1])
+    await db.blocked_users.create({ data: { blocker_id: block.a[0].id, blocked_id: block.b[1].id } })
+    const viaBlock = await waveAtOne(block)
+    expect(viaBlock).toMatchObject({ status: 200, body: { data: { sent: true, mutual: false } }, stored: 0 })
+    expect(await waveAtOne(friend)).toEqual(viaBlock)
+    // Control: with nobody kept apart the same wave is kept.
+    expect(await waveAtOne(stranger)).toEqual({ ...viaBlock, stored: 1 })
   })
 
   it("a friendship made between two mutual crew waves produces no Blend (the in-lock re-check)", async () => {
