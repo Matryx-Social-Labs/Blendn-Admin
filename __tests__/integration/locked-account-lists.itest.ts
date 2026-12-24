@@ -854,7 +854,7 @@ describe("a crew's lists hold nobody who is locked", () => {
   it("who of it is at an event, and its size there", async () => {
     const c = await cast("ll-at")
     const guest = await person("ll-at-g")
-    const { crewId } = await openCrew(c.viewer, [c.adult, c.minor])
+    await openCrew(c.viewer, [c.adult, c.minor])
     const { eventId } = await liveRoom("ll-at", c.viewer, c.adult, c.minor, guest)
     await api.prefs(guest, eventId, { openToCrews: true })
     const card = async () => (await api.atEvent(guest, eventId)).body.data.crews.map((crew: { size: number; presentCount: number }) => [crew.size, crew.presentCount])
