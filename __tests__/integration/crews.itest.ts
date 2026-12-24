@@ -37,6 +37,7 @@ import { chatJoinDenial } from "@/lib/socket-auth"
 import { conversationPair } from "@/lib/conversations"
 import { CREW } from "@/lib/constants"
 import { CREW_TAG_IDEAS } from "@/lib/crews/crews"
+import { tellCrewAtTheHold } from "@/lib/crews/presence"
 import { crewsToRepair, repairCrews, settleCrew } from "@/lib/crews/sweep"
 import { applySuspension, liftSuspension } from "@/lib/suspension"
 import { resolveReport } from "@/app/dashboard/moderation/reports/actions"
@@ -48,7 +49,6 @@ const crewRoute = require("@/app/api/mobile/crews/[crewId]/route") as typeof imp
 const invitesRoute = require("@/app/api/mobile/crews/[crewId]/invites/route") as typeof import("@/app/api/mobile/crews/[crewId]/invites/route")
 const joinRoute = require("@/app/api/mobile/crews/[crewId]/join/route") as typeof import("@/app/api/mobile/crews/[crewId]/join/route")
 const memberRoute = require("@/app/api/mobile/crews/[crewId]/members/[userId]/route") as typeof import("@/app/api/mobile/crews/[crewId]/members/[userId]/route")
-const hereRoute = require("@/app/api/mobile/crews/[crewId]/here/route") as typeof import("@/app/api/mobile/crews/[crewId]/here/route")
 const eventCrewsRoute = require("@/app/api/mobile/events/[eventId]/crews/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/route")
 const messagesRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/messages/route")
 const participantsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route")
@@ -56,7 +56,7 @@ const accountRoute = require("@/app/api/mobile/account/route") as typeof import(
 const reportRoute = require("@/app/api/mobile/crews/[crewId]/report/route") as typeof import("@/app/api/mobile/crews/[crewId]/report/route")
 const blockRoute = require("@/app/api/mobile/users/[userId]/block/route") as typeof import("@/app/api/mobile/users/[userId]/block/route")
 const friendRoute = require("@/app/api/mobile/friends/[userId]/route") as typeof import("@/app/api/mobile/friends/[userId]/route")
-const conversationRoute = require("@/app/api/mobile/conversations/[conversationId]/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/route")
+const leaveRoute = require("@/app/api/mobile/conversations/[conversationId]/leave/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/leave/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type Handler = (req: NextRequest, ctx: { params: Promise<never> }) => Promise<Response>
@@ -114,8 +114,8 @@ const api = {
     call(joinRoute.POST, `/api/mobile/crews/${crewId}/join`, as, { method: "POST", body, params: { crewId } }),
   remove: (as: Person, crewId: string, userId: string) =>
     call(memberRoute.DELETE, `/api/mobile/crews/${crewId}/members/${userId}`, as, { method: "DELETE", params: { crewId, userId } }),
-  here: (as: Person, crewId: string, eventId: string) =>
-    call(hereRoute.POST, `/api/mobile/crews/${crewId}/here`, as, { method: "POST", body: { eventId }, params: { crewId } }),
+  /** What the check-in with a crew runs once it stands (crew-arrive-together.itest.ts goes through its door): whether the crew knows. */
+  here: (as: Person, crewId: string, eventId: string) => tellCrewAtTheHold(as.id, crewId, eventId),
   atEvent: (as: Person, eventId: string, query = "") =>
     call(eventCrewsRoute.GET, `/api/mobile/events/${eventId}/crews${query}`, as, { params: { eventId } }),
   decline: (as: Person, crewId: string) =>
@@ -125,7 +125,7 @@ const api = {
   block: (as: Person, userId: string) =>
     call(blockRoute.POST, `/api/mobile/users/${userId}/block`, as, { method: "POST", params: { userId } }),
   unmatch: (as: Person, conversationId: string) =>
-    call(conversationRoute.DELETE, `/api/mobile/conversations/${conversationId}`, as, { method: "DELETE", params: { conversationId } }),
+    call(leaveRoute.POST, `/api/mobile/conversations/${conversationId}/leave`, as, { method: "POST", params: { conversationId } }),
   unfriend: (as: Person, userId: string) =>
     call(friendRoute.DELETE, `/api/mobile/friends/${userId}`, as, { method: "DELETE", params: { userId } }),
   read: (as: Person, g: string) => call(messagesRoute.GET, `/api/mobile/chat/groups/${g}/messages`, as, { params: { chatGroupId: g } }),
@@ -571,14 +571,12 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
     })
     const { eventId, occurrenceId } = await liveEvent(owner.id)
 
-    // Not checked in: refused, nothing sent.
-    expect((await api.here(owner, crewId, eventId)).status).toBe(403)
+    // Not checked in: nothing sent.
+    expect(await api.here(owner, crewId, eventId)).toBe(false)
     await putInRoom({ eventId, occurrenceId, userId: owner.id })
     const checkInsBefore = await db.event_check_ins.count({ where: { user_id: { in: [a.id, muted.id] } } })
 
-    const first = await api.here(owner, crewId, eventId)
-    expect(first.status).toBe(200)
-    expect(first.body.data).toEqual({ notified: 1, repeated: false })
+    expect(await api.here(owner, crewId, eventId)).toBe(true)
     const told = await db.notifications.findMany({ where: { kind: "crew_here", user_id: { in: [owner.id, a.id, muted.id] } }, select: { user_id: true, body: true } })
     expect(told.map((t) => t.user_id)).toEqual([a.id])
     // The push names who is in by first name only, and no place (S3, owner 1a).
@@ -593,13 +591,15 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
 
     // Again — and again with the crew's id in capitals, which is the same
     // crew: nobody is told twice, and no second line is written.
-    expect((await api.here(owner, crewId, eventId)).body.data).toEqual({ notified: 0, repeated: true })
-    expect((await api.here(owner, crewId.toUpperCase(), eventId)).body.data).toEqual({ notified: 0, repeated: true })
+    expect(await api.here(owner, crewId, eventId)).toBe(true)
+    expect(await api.here(owner, crewId.toUpperCase(), eventId)).toBe(true)
     expect(await db.notifications.count({ where: { kind: "crew_here", user_id: a.id } })).toBe(1)
     expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(1)
-    // A crew it is not: the same 404.
+    // A crew it is not, by somebody who is here: nothing said.
     const stranger = await person("here-stranger")
-    expect((await api.here(stranger, crewId, eventId)).status).toBe(404)
+    await putInRoom({ eventId, occurrenceId, userId: stranger.id })
+    expect(await api.here(stranger, crewId, eventId)).toBe(false)
+    expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(1)
   })
 
   it("lists a crew once two of its members are checked in, and writes nothing to say so (derived)", async () => {
@@ -702,7 +702,7 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
     const { crewId } = await crewOf(a, [b])
     await putInRoom({ eventId, occurrenceId, userId: a.id })
     expect((await api.atEvent(a, eventId)).body.data).toEqual({ crewsEnabled: false, crews: [], myCrews: [], total: 0, hasMore: false })
-    expect((await api.here(a, crewId, eventId)).status).toBe(403)
+    expect(await api.here(a, crewId, eventId)).toBe(false)
   })
 })
 
@@ -751,13 +751,17 @@ describe("\"We’re here\" once per person per crew per occurrence, kept in the 
     const { eventId, occurrenceId } = await liveEvent(owner.id)
     for (const p of [owner, a]) await putInRoom({ eventId, occurrenceId, userId: p.id })
 
-    expect((await api.here(owner, crewId, eventId)).body.data).toEqual({ notified: 2, repeated: false })
-    expect(await db.notifications.count({ where: { kind: "crew_here", user_id: quiet.id } })).toBe(1)
+    const bells = (p: Person) => db.notifications.count({ where: { kind: "crew_here", user_id: p.id } })
+    expect(await api.here(owner, crewId, eventId)).toBe(true)
+    expect([await bells(owner), await bells(a), await bells(quiet)]).toEqual([0, 1, 1])
     // A second member's own "We're here" is theirs, once.
-    expect((await api.here(a, crewId, eventId)).body.data).toEqual({ notified: 2, repeated: false })
-    expect((await api.here(a, crewId, eventId)).body.data.repeated).toBe(true)
+    expect(await api.here(a, crewId, eventId)).toBe(true)
+    expect([await bells(owner), await bells(a), await bells(quiet)]).toEqual([1, 1, 1])
+    expect(await api.here(a, crewId, eventId)).toBe(true)
+    expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system", user_id: a.id } })).toBe(1)
     // The same tapper in another crew of theirs: that crew's own line.
-    expect((await api.here(owner, second.crewId, eventId)).body.data).toEqual({ notified: 1, repeated: false })
+    expect(await api.here(owner, second.crewId, eventId)).toBe(true)
+    expect(await bells(other)).toBe(1)
 
     // The next night: a new occurrence, a new check-in — a new "We're here".
     const start = new Date(Date.now() - 30 * 60 * 1000)
@@ -767,7 +771,9 @@ describe("\"We’re here\" once per person per crew per occurrence, kept in the 
     })
     await db.event_check_ins.updateMany({ where: { event_id: eventId, user_id: owner.id }, data: { check_out_time: new Date(), status: "checked_out" } })
     await putInRoom({ eventId, occurrenceId: next.id, userId: owner.id })
-    expect((await api.here(owner, crewId, eventId)).body.data).toEqual({ notified: 2, repeated: false })
+    expect(await api.here(owner, crewId, eventId)).toBe(true)
+    // One bell row a night for each of the others.
+    expect([await bells(a), await bells(quiet)]).toEqual([2, 2])
     expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system", user_id: owner.id } })).toBe(2)
   })
 })

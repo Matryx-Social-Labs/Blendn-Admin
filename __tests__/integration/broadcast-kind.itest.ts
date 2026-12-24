@@ -4,6 +4,8 @@ process.env.MOBILE_JWT_SECRET =
   process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
 
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+const mockGetAuth = jest.fn()
+jest.mock("@/lib/auth", () => ({ getAuth: () => mockGetAuth() }))
 
 import { signAccessToken } from "@/lib/mobile-auth"
 
@@ -47,8 +49,8 @@ import { attended, db, closeDb, makeUser, testId } from "./helpers"
  */
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const announceRoute = require("@/app/api/mobile/events/[eventId]/announce/route") as
-  typeof import("@/app/api/mobile/events/[eventId]/announce/route")
+const announceRoute = require("@/app/api/events/[id]/announcements/route") as
+  typeof import("@/app/api/events/[id]/announcements/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const groupsRoute = require("@/app/api/mobile/chat/groups/route") as
   typeof import("@/app/api/mobile/chat/groups/route")
@@ -122,29 +124,27 @@ async function liveRoom() {
     data: { event_id: event.id, name: "room", status: "active" },
   })
 
-  const u = await db.user.findUniqueOrThrow({
-    where: { id: organiser },
-    select: { email: true },
-  })
-  return { eventId: event.id, groupId: group.id, organiser, token: signAccessToken(organiser, u.email) }
+  return { eventId: event.id, groupId: group.id, organiser }
 }
 
-const announce = (eventId: string, token: string, content: string) =>
-  announceRoute.POST(
-    new NextRequest(`http://localhost/api/mobile/events/${eventId}/announce`, {
+const announce = (eventId: string, organiser: string, content: string) => {
+  mockGetAuth.mockResolvedValue({ user: { id: organiser, role: "organizer" } })
+  return announceRoute.POST(
+    new NextRequest(`http://localhost/api/events/${eventId}/announcements`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ content }),
     }),
-    { params: Promise.resolve({ eventId }) }
+    { params: Promise.resolve({ id: eventId }) }
   )
+}
 
 describe("an announcement carries its kind", () => {
   it("is stored as `announcement`, not as text", async () => {
     const room = await liveRoom()
 
-    const res = await announce(room.eventId, room.token, "Doors close at eleven")
-    expect(res.status).toBeLessThan(400)
+    const res = await announce(room.eventId, room.organiser, "Doors close at eleven")
+    expect(res.status).toBe(201)
 
     const rows = await db.chat_messages.findMany({
       where: { chat_group_id: room.groupId },
@@ -165,7 +165,7 @@ describe("an announcement carries its kind", () => {
      * it happens to do with them.
      */
     const room = await liveRoom()
-    await announce(room.eventId, room.token, "The bar is closing in ten minutes")
+    await announce(room.eventId, room.organiser, "The bar is closing in ten minutes")
 
     // A real attendee message, so the predicate is proven to match something.
     const attendee = await makeUser(testId("ann_att"))
@@ -197,7 +197,7 @@ describe("an announcement carries its kind", () => {
     })
     // Somebody who was there (D-064): an event's room admits a check-in, not a member row.
     await attended(room.eventId, attendee)
-    await announce(room.eventId, room.token, "Last orders at half past")
+    await announce(room.eventId, room.organiser, "Last orders at half past")
 
     const u = await db.user.findUniqueOrThrow({ where: { id: attendee }, select: { email: true } })
     const res = await groupsRoute.GET(

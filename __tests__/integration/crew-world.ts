@@ -23,10 +23,8 @@ export const routes = {
   invites: require("@/app/api/mobile/crews/[crewId]/invites/route") as typeof import("@/app/api/mobile/crews/[crewId]/invites/route"),
   join: require("@/app/api/mobile/crews/[crewId]/join/route") as typeof import("@/app/api/mobile/crews/[crewId]/join/route"),
   member: require("@/app/api/mobile/crews/[crewId]/members/[userId]/route") as typeof import("@/app/api/mobile/crews/[crewId]/members/[userId]/route"),
-  here: require("@/app/api/mobile/crews/[crewId]/here/route") as typeof import("@/app/api/mobile/crews/[crewId]/here/route"),
   reveal: require("@/app/api/mobile/blends/[blendId]/reveal/route") as typeof import("@/app/api/mobile/blends/[blendId]/reveal/route"),
   eventCrews: require("@/app/api/mobile/events/[eventId]/crews/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/route"),
-  crewLike: require("@/app/api/mobile/events/[eventId]/crews/[crewId]/like/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/[crewId]/like/route"),
   crewWave: require("@/app/api/mobile/events/[eventId]/crews/[crewId]/wave/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/[crewId]/wave/route"),
   links: require("@/app/api/mobile/crews/[crewId]/links/route") as typeof import("@/app/api/mobile/crews/[crewId]/links/route"),
   link: require("@/app/api/mobile/crews/[crewId]/links/[token]/route") as typeof import("@/app/api/mobile/crews/[crewId]/links/[token]/route"),
@@ -110,17 +108,9 @@ export const api = {
       body: { keepMeAnonymous },
       params: { crewId, userId: as.id },
     }),
-  here: (as: Person, crewId: string, eventId: string) =>
-    call(routes.here.POST, `/api/mobile/crews/${crewId}/here`, as, { method: "POST", body: { eventId }, params: { crewId } }),
   reveal: (as: Person, blendId: string) =>
     call(routes.reveal.POST, `/api/mobile/blends/${blendId}/reveal`, as, { method: "POST", params: { blendId } }),
   atEvent: (as: Person, eventId: string) => call(routes.eventCrews.GET, `/api/mobile/events/${eventId}/crews`, as, { params: { eventId } }),
-  likeCrew: (as: Person, eventId: string, crewId: string, asCrewId?: string) =>
-    call(routes.crewLike.POST, `/api/mobile/events/${eventId}/crews/${crewId}/like`, as, {
-      method: "POST",
-      body: asCrewId ? { asCrewId } : {},
-      params: { eventId, crewId },
-    }),
   waveCrew: (as: Person, eventId: string, crewId: string, asCrewId?: string) =>
     call(routes.crewWave.POST, `/api/mobile/events/${eventId}/crews/${crewId}/wave`, as, {
       method: "POST",
@@ -136,12 +126,6 @@ export const api = {
   hide: (as: Person, crewId: string, method: "POST" | "DELETE" = "POST") =>
     call(routes.hide[method], `/api/mobile/crews/${crewId}/hide`, as, { method, params: { crewId } }),
   hidden: (as: Person) => call(routes.hidden.GET, "/api/mobile/crews/hidden", as),
-  likePerson: (as: Person, eventId: string, userId: string, asCrewId?: string) =>
-    call(routes.personLike.POST, `/api/mobile/events/${eventId}/matches/likes`, as, {
-      method: "POST",
-      body: { userId, ...(asCrewId && { asCrewId }) },
-      params: { eventId },
-    }),
   /** A wave at a person by room handle; with `asCrewId`, on that crew's behalf. */
   wave: (as: Person, eventId: string, toUserId: string, asCrewId?: string) =>
     call(routes.waves.POST, `/api/mobile/events/${eventId}/waves`, as, {
@@ -191,6 +175,10 @@ export async function liveEvent(host: string) {
   await db.chat_groups.create({ data: { event_id: eventId, name: "room" } })
   return { eventId, occurrenceId: await occurrenceOf(eventId) }
 }
+
+/** A crew's like from an installed build, as its row: not a wave, and nobody was told. The app waves now. */
+export const oldLike = (occurrenceId: string, by: Person, fromCrewId: string, to: { to_crew_id: string } | { to_user_id: string }) =>
+  db.crew_likes.create({ data: { occurrence_id: occurrenceId, from_crew_id: fromCrewId, liked_by_user_id: by.id, is_wave: false, ...to } })
 
 /** Checked in now, with a pseudonym in the event's room — what the check-in route writes. */
 export async function arrive(eventId: string, occurrenceId: string, p: Person, pseudonym = testId("Otter")) {

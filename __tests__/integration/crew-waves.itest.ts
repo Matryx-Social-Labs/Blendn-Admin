@@ -13,7 +13,7 @@ import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
 
 import { db } from "./helpers"
-import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, person, socketHarness, until, type Person } from "./crew-world"
+import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, oldLike, person, socketHarness, until, type Person } from "./crew-world"
 
 const sockets = socketHarness()
 beforeEach(() => resetMemoryStore())
@@ -100,12 +100,12 @@ describe("Wave for {crew}", () => {
   it("a like stays secret; a wave answers it with the one Mix; a wave over your own like tells them once", async () => {
     const w = await world("like")
     // An installed build's like: nobody on Orbit's side learns of it.
-    await api.likeCrew(w.nebula.people[0], w.eventId, w.orbit.crewId, w.nebula.crewId)
+    await oldLike(w.occurrenceId, w.nebula.people[0], w.nebula.crewId, { to_crew_id: w.orbit.crewId })
     expect((await cardsFor(w.orbit.people[0], w.eventId)).find((c) => c.crewId === w.nebula.crewId)).toMatchObject({ wavedAtYou: false })
     expect((await lines(w.orbit.roomId)).some((l) => l.user_id === SYSTEM_USER_ID)).toBe(false)
 
     // Comet waves at Orbit over its own earlier like: told now, once.
-    await api.likeCrew(w.comet.people[0], w.eventId, w.orbit.crewId, w.comet.crewId)
+    await oldLike(w.occurrenceId, w.comet.people[0], w.comet.crewId, { to_crew_id: w.orbit.crewId })
     await api.waveCrew(w.comet.people[1], w.eventId, w.orbit.crewId, w.comet.crewId)
     await api.waveCrew(w.comet.people[0], w.eventId, w.orbit.crewId, w.comet.crewId)
     expect((await lines(w.orbit.roomId)).filter((l) => l.content === "Comet waved at your crew")).toHaveLength(1)
@@ -120,13 +120,13 @@ describe("Wave for {crew}", () => {
     expect((await lines(w.nebula.roomId)).some((l) => l.content === "Orbit waved at your crew")).toBe(false)
 
     // A wave over Orbit's side once the Mix exists tells nothing new either.
-    await api.likeCrew(w.comet.people[0], w.eventId, w.nebula.crewId, w.comet.crewId)
-    await api.likeCrew(w.nebula.people[0], w.eventId, w.comet.crewId, w.nebula.crewId)
+    await oldLike(w.occurrenceId, w.comet.people[0], w.comet.crewId, { to_crew_id: w.nebula.crewId })
+    expect((await api.waveCrew(w.nebula.people[0], w.eventId, w.comet.crewId, w.nebula.crewId)).body.data.blend).not.toBeNull()
     await api.waveCrew(w.comet.people[1], w.eventId, w.nebula.crewId, w.comet.crewId)
     expect((await lines(w.nebula.roomId)).some((l) => l.content === "Comet waved at your crew")).toBe(false)
   })
 
-  it("a person's wave at a crew names them by pseudonym only, and the crew's Wave back is the person-as-crew like", async () => {
+  it("a person's wave at a crew names them by pseudonym only, and the crew's Wave back is the person-as-crew wave", async () => {
     const w = await world("solo")
     await db.crews.update({ where: { id: w.orbit.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     const solo = await person("solo-meera", "Meera Iyer")
@@ -141,8 +141,8 @@ describe("Wave for {crew}", () => {
     expect(JSON.stringify(line)).not.toContain("Meera")
     expect(JSON.stringify(line)).not.toContain(solo.id)
 
-    const back = await api.likePerson(w.orbit.people[0], w.eventId, handle, w.orbit.crewId)
-    expect(back.body.data.blend).not.toBeNull()
+    const back = await api.wave(w.orbit.people[0], w.eventId, handle, w.orbit.crewId)
+    expect(back.body.data).toMatchObject({ mutual: true, blend: { blendId: expect.any(String) } })
   })
 })
 
@@ -236,7 +236,7 @@ describe("a crew_waved line, per reader (SCRUM-1110)", () => {
     expect(await of(lo.crewId)).toBe(true)
     expect(await of(hi.crewId)).toBe(false)
     // An installed build's like answers it too.
-    await api.likeCrew(mid.people[0], w.eventId, hi.crewId, mid.crewId)
+    await oldLike(w.occurrenceId, mid.people[0], mid.crewId, { to_crew_id: hi.crewId })
     expect(await of(hi.crewId)).toBe(true)
     // Still answered once the Mix is over, and a line from before `occurrenceId` was written is read by its event.
     await db.blends.updateMany({ where: { occurrence_id: w.occurrenceId }, data: { closed_at: new Date() } })
@@ -255,7 +255,7 @@ describe("a crew_waved line, per reader (SCRUM-1110)", () => {
     expect((await wavedLines(w.orbit.people[1], w.orbit.roomId)).map((l) => l.answered)).toEqual([false])
   })
 
-  it("a person's wave is answered by the crew's like of that person, not of another", async () => {
+  it("a person's wave is answered by the crew's wave at that person, not at another", async () => {
     const w = await world("solo-answered")
     await db.crews.update({ where: { id: w.orbit.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     const [meera, kabir] = [await person("ans-meera", "Meera Iyer"), await person("ans-kabir", "Kabir Das")]
@@ -265,7 +265,7 @@ describe("a crew_waved line, per reader (SCRUM-1110)", () => {
       await api.waveCrew(p, w.eventId, w.orbit.crewId)
     }
     const handle = roomHandle(w.eventId, meera.id)
-    expect((await api.likePerson(w.orbit.people[0], w.eventId, handle, w.orbit.crewId)).body.data.blend).not.toBeNull()
+    expect((await api.wave(w.orbit.people[0], w.eventId, handle, w.orbit.crewId)).body.data).toMatchObject({ mutual: true })
     const read = await wavedLines(w.orbit.people[1], w.orbit.roomId)
     expect(read.map((l) => [l.metadata?.fromUserId, l.answered])).toEqual([
       [handle, true],
@@ -326,7 +326,7 @@ describe("a crew_waved line, per reader (SCRUM-1110)", () => {
     const w = await world("words")
     const outside = await person("words-out")
     expect((await api.waveCrew(outside, w.eventId, w.orbit.crewId)).body.error).toBe("Check in before you wave here.")
-    expect((await api.likePerson(outside, w.eventId, roomHandle(w.eventId, w.orbit.people[0].id))).body.error).toBe("Check in before you wave here.")
+    expect((await api.wave(outside, w.eventId, roomHandle(w.eventId, w.orbit.people[0].id), w.nebula.crewId)).body.error).toBe("Check in before you wave here.")
     const solo = await person("words-solo")
     await arrive(w.eventId, w.occurrenceId, solo)
     expect((await api.waveCrew(solo, w.eventId, w.orbit.crewId)).body.error).toBe('Turn on "Open to joining a crew tonight" to wave at a crew.')

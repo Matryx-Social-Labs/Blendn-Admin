@@ -28,8 +28,8 @@ import { cleanup, closeDb, db, makeUser, occurrenceOf, onboard, putInRoom, testI
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as
   typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as
-  typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
+const participantsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route") as
+  typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const prefsRoute = require("@/app/api/mobile/events/[eventId]/matches/preferences/route") as
   typeof import("@/app/api/mobile/events/[eventId]/matches/preferences/route")
@@ -99,18 +99,19 @@ const checkIn = (eventId: string, token: string) =>
   })
 
 const roster = async (eventId: string, token: string) => {
-  const res = await rosterRoute.GET(authed(`/api/mobile/events/${eventId}/checkins`, token), {
-    params: Promise.resolve({ eventId }),
+  const { id: chatGroupId } = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+  const res = await participantsRoute.GET(authed(`/api/mobile/chat/groups/${chatGroupId}/participants`, token), {
+    params: Promise.resolve({ chatGroupId }),
   })
   const json = await res.json()
-  const refs = (json.data.attendees as { userId: string }[]).map((a) => a.userId)
+  const refs = (json.data.participants as { userId: string }[]).map((a) => a.userId)
   return {
     // The people behind the ids: everyone but the viewer is listed by their
     // handle in this room (SCRUM-371), and must resolve back to them.
     ids: refs.map(userIdFromRef).sort(),
     /** The ids listed raw — only ever the viewer's own. */
     raw: refs.filter((r) => !isRoomHandle(r)),
-    total: json.data.pagination.totalCount,
+    total: json.data.totalCount,
   }
 }
 
@@ -129,6 +130,8 @@ describe("show online status off", () => {
     // OAuth never make), so seat them directly. What this guards is the read
     // side: a relation filter that read the missing row as "hidden" would drop them.
     await putInRoom({ eventId, occurrenceId: await occurrenceOf(eventId), userId: bare.id })
+    const room = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+    await db.chat_group_members.create({ data: { chat_group_id: room.id, user_id: bare.id, anonymous_name: "Bare Heron" } })
 
     // Fire safety counts bodies; the room's number includes them.
     expect((await getOccupancy(eventId)).inside).toBe(4)

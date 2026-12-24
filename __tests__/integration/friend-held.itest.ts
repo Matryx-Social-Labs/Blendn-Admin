@@ -8,7 +8,7 @@ process.env.MOBILE_JWT_SECRET =
 import { signAccessToken } from "@/lib/mobile-auth"
 import { conversationPair } from "@/lib/conversations"
 import { friendState, lockPair, releaseHeldRequests } from "@/lib/friends"
-import { likeAtEvent } from "@/lib/matches"
+import { openIfMutual } from "@/lib/matches"
 import { roomHandle } from "@/lib/room-handle"
 
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard } from "./helpers"
@@ -33,7 +33,7 @@ const friendRoute = require("@/app/api/mobile/friends/[userId]/route") as typeof
 const friendDm = require("@/app/api/mobile/friends/[userId]/conversation/route") as typeof import("@/app/api/mobile/friends/[userId]/conversation/route")
 const revealRoute = require("@/app/api/mobile/conversations/[conversationId]/reveal/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/reveal/route")
 const leaveRoute = require("@/app/api/mobile/conversations/[conversationId]/leave/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/leave/route")
-const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
+const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
 const ratings = require("@/app/api/mobile/events/[eventId]/peer-ratings/route") as typeof import("@/app/api/mobile/events/[eventId]/peer-ratings/route")
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const blockedList = require("@/app/api/mobile/users/blocked/route") as typeof import("@/app/api/mobile/users/blocked/route")
@@ -232,10 +232,10 @@ describe("a pair who already know each other never match again (M2, L4)", () => 
     }
     return eventId
   }
-  const like = (as: Person, eventId: string, who: Person) =>
-    call(likesRoute.POST as Handler, `/api/mobile/events/${eventId}/matches/likes`, as, {
+  const wave = (as: Person, eventId: string, who: Person) =>
+    call(wavesRoute.POST as Handler, `/api/mobile/events/${eventId}/waves`, as, {
       method: "POST",
-      body: { userId: roomHandle(eventId, who.id) },
+      body: { toUserId: roomHandle(eventId, who.id) },
       params: { eventId },
     })
 
@@ -247,10 +247,11 @@ describe("a pair who already know each other never match again (M2, L4)", () => 
     ["a closed conversation", "closed"],
     ["a withdrawn friend request", "withdrawn"],
     ["a dismissed friend request", "dismissed"],
-  ])("answers a mutual like between people with %s as a like nobody returned", async (_n, kind) => {
+  ])("answers a wave back between people with %s as a wave nobody returned", async (_n, kind) => {
     const [ana, ben, cam] = [await person(`fh-m-${kind}-a`, "Ana"), await person(`fh-m-${kind}-b`, "Ben"), await person(`fh-m-${kind}-c`, "Cam")]
     const eventId = await ended(ana, ben, cam)
-    const control = await like(ana, eventId, cam) // nobody returned
+    const control = await wave(ana, eventId, cam) // nobody returned
+    expect(control.body.data).toEqual({ sent: true, mutual: false })
     const [user1_id, user2_id] = conversationPair(ana.id, ben.id)
     if (kind === "conversation") await db.private_conversations.create({ data: { user1_id, user2_id } })
     if (kind === "pseudonymous") await pseudonymousPair(ana, ben)
@@ -260,12 +261,13 @@ describe("a pair who already know each other never match again (M2, L4)", () => 
     if (kind === "friendship") await db.friendships.create({ data: { user1_id, user2_id } })
     if (kind === "request") await db.friend_requests.create({ data: { sender_id: ana.id, recipient_id: ben.id } })
 
-    await like(ben, eventId, ana)
-    // The route turns a closed pair away earlier (404); the shared write path must hold the same line.
-    if (kind === "closed") {
-      expect(await likeAtEvent(eventId, ana.id, ben.id)).toEqual({ mutual: false })
+    // The route turns a friend away earlier (403, not here); the shared write path must hold the same line.
+    if (kind === "friendship") {
+      await db.event_waves.create({ data: { event_id: eventId, from_id: ben.id, to_id: ana.id } })
+      expect(await openIfMutual(eventId, ana.id, ben.id)).toEqual({ mutual: false })
     } else {
-      expect(await like(ana, eventId, ben)).toEqual(control)
+      expect((await wave(ben, eventId, ana)).status).toBe(200)
+      expect(await wave(ana, eventId, ben)).toEqual(control)
     }
     const rows = await db.private_conversations.findMany({ where: { OR: [{ user1_id: ana.id, user2_id: ben.id }, { user1_id: ben.id, user2_id: ana.id }] } })
     expect(rows.every((r) => r.origin_event_id === null)).toBe(true)
@@ -274,23 +276,22 @@ describe("a pair who already know each other never match again (M2, L4)", () => 
   it("takes the pair's lock around the check and the write, and a stranger pair still matches", async () => {
     const [ana, ben] = [await person("fh-ml-a", "Ana"), await person("fh-ml-b", "Ben")]
     const eventId = await ended(ana, ben)
-    await like(ben, eventId, ana)
-    const out = await likeAtEvent(eventId, ana.id, ben.id)
-    expect(out.mutual).toBe(true)
+    await wave(ben, eventId, ana)
+    expect((await wave(ana, eventId, ben)).body.data.mutual).toBe(true)
     // Both sides are pseudonymous even when the room named neither: "Attendee", never null.
     const row = await db.private_conversations.findFirstOrThrow({ where: { origin_event_id: eventId } })
     expect([row.user1_pseudonym, row.user2_pseudonym]).toEqual(["Attendee", "Attendee"])
   })
 })
 
-describe("the like takes the pair's lock (L4)", () => {
-  it("a friendship that lands while the like waits for the lock still stops the match", async () => {
+describe("the match takes the pair's lock (L4)", () => {
+  it("a friendship that lands while the wave back waits for the lock still stops the match", async () => {
     const [ana, ben] = [await person("fh-lk-a", "Ana"), await person("fh-lk-b", "Ben")]
     const host = await makeUser("fh-lkhost", "organizer")
     users.push(host)
     const eventId = await makeEvent(host)
     events.push(eventId)
-    await db.event_likes.create({ data: { event_id: eventId, liker_id: ben.id, liked_id: ana.id } })
+    await db.event_waves.create({ data: { event_id: eventId, from_id: ben.id, to_id: ana.id } })
 
     let release!: () => void
     const held = new Promise<void>((r) => (release = r))
@@ -302,7 +303,7 @@ describe("the like takes the pair's lock (L4)", () => {
       await held
     }, { timeout: 20_000 })
     await lockTaken
-    const pending = likeAtEvent(eventId, ana.id, ben.id)
+    const pending = openIfMutual(eventId, ana.id, ben.id)
     for (let i = 0; i < 100; i++) {
       const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
       if (Number(n) > 0) break

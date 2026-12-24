@@ -55,8 +55,8 @@ async function rooms() {
   const A = await crewOf(a1, [a2], "Crew Two")
   const B = await crewOf(b1, [b2], "Crew Five")
   for (const p of [a1, a2, b1, b2]) await arrive(eventId, occurrenceId, p)
-  await api.likeCrew(a1, eventId, B.crewId, A.crewId)
-  const blendRoom = (await api.likeCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend.chatGroupId as string
+  await api.waveCrew(a1, eventId, B.crewId, A.crewId)
+  const blendRoom = (await api.waveCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend.chatGroupId as string
 
   // board post
   const bEvent = await makeEvent(host.id)

@@ -162,8 +162,8 @@ describe("a Blend's handle (SCRUM-864)", () => {
     const B = await crewOf(b1, [b2], "Crew Five")
     const names = new Map<string, string>()
     for (const p of [a1, a2, b1, b2]) names.set(p.id, await arrive(eventId, occurrenceId, p))
-    await api.likeCrew(a1, eventId, B.crewId, A.crewId)
-    const back = await api.likeCrew(b1, eventId, A.crewId, B.crewId)
+    await api.waveCrew(a1, eventId, B.crewId, A.crewId)
+    const back = await api.waveCrew(b1, eventId, A.crewId, B.crewId)
     const roomId = back.body.data.blend.chatGroupId as string
     const handle = (whom: Person) => roomHandle({ kind: "blend", groupId: roomId }, whom.id)
 

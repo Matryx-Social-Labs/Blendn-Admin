@@ -45,9 +45,9 @@ const crewIds = async (as: Person, eventId: string) =>
   ((await api.atEvent(as, eventId)).body.data.crews as { crewId: string }[]).map((c) => c.crewId)
 
 describe("crews and Blends: a friendship across the two sides keeps them apart, like a block (D18)", () => {
-  it("hides the crew from every member of the other side, and a like across it answers as one across a block, writing nothing", async () => {
+  it("hides the crew from every member of the other side, and a wave across it answers as one across a block, writing nothing", async () => {
     const w = await twoCrews("fc")
-    // Control: nothing between them, the crew shows and a like stands.
+    // Control: nothing between them, the crew shows.
     expect(await crewIds(w.a[0], w.eventId)).toContain(w.B.crewId)
 
     // One friendship between ANY member of one crew and any member of the other.
@@ -60,12 +60,12 @@ describe("crews and Blends: a friendship across the two sides keeps them apart, 
       return null
     })()
     void blocked
-    const crewLike = await api.likeCrew(w.a[1], w.eventId, w.B.crewId, w.A.crewId)
-    // The comparator: a like across a real block.
+    const crewWave = await api.waveCrew(w.a[1], w.eventId, w.B.crewId, w.A.crewId)
+    // The comparator: a wave across a real block.
     const w2 = await twoCrews("fcb")
     await db.blocked_users.create({ data: { blocker_id: w2.a[2].id, blocked_id: w2.b[2].id } })
-    const acrossBlock = await api.likeCrew(w2.a[1], w2.eventId, w2.B.crewId, w2.A.crewId)
-    expect({ status: crewLike.status, data: crewLike.body.data, error: crewLike.body.errorCode }).toEqual({
+    const acrossBlock = await api.waveCrew(w2.a[1], w2.eventId, w2.B.crewId, w2.A.crewId)
+    expect({ status: crewWave.status, data: crewWave.body.data, error: crewWave.body.errorCode }).toEqual({
       status: acrossBlock.status,
       data: acrossBlock.body.data,
       error: acrossBlock.body.errorCode,
@@ -73,32 +73,32 @@ describe("crews and Blends: a friendship across the two sides keeps them apart, 
     expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
   })
 
-  it("a crew-to-person like across a friendship answers as one across a block, and writes nothing", async () => {
+  it("a crew-to-person wave across a friendship answers as one across a block, and writes nothing", async () => {
     const w = await twoCrews("fp")
     await befriend(w.a[0], w.b[0])
     const w2 = await twoCrews("fpb")
     await db.blocked_users.create({ data: { blocker_id: w2.a[0].id, blocked_id: w2.b[0].id } })
     const [viaFriend, viaBlock] = [
-      await api.likePerson(w.a[1], w.eventId, roomHandle(w.eventId, w.b[1].id), w.A.crewId),
-      await api.likePerson(w2.a[1], w2.eventId, roomHandle(w2.eventId, w2.b[1].id), w2.A.crewId),
+      await api.wave(w.a[1], w.eventId, roomHandle(w.eventId, w.b[1].id), w.A.crewId),
+      await api.wave(w2.a[1], w2.eventId, roomHandle(w2.eventId, w2.b[1].id), w2.A.crewId),
     ]
     expect({ status: viaFriend.status, body: viaFriend.body }).toEqual({ status: viaBlock.status, body: viaBlock.body })
     expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
   })
 
-  it("a friendship made between two mutual crew likes produces no Blend (the in-lock re-check)", async () => {
+  it("a friendship made between two mutual crew waves produces no Blend (the in-lock re-check)", async () => {
     const w = await twoCrews("fl")
-    expect((await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
     await befriend(w.a[2], w.b[2])
-    const back = await api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
-    // The crew is hidden now: the like back is "no such crew", and no Blend.
+    const back = await api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
+    // The crew is hidden now: the wave back is "no such crew", and no Blend.
     expect(back.body.errorCode).toBe("NOT_FOUND")
     expect(await db.blends.count({ where: { occurrence_id: w.occurrenceId } })).toBe(0)
   })
 
-  it("and again under the Blend's lock: a friendship that lands while the second like waits for it still makes no Blend", async () => {
+  it("and again under the Blend's lock: a friendship that lands while the second wave waits for it still makes no Blend", async () => {
     const w = await twoCrews("fk")
-    expect((await api.likeCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(w.a[0], w.eventId, w.B.crewId, w.A.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
     const [lo, hi] = [w.A.crewId, w.B.crewId].sort()
     const key = `blend:${w.occurrenceId}:${lo}:${hi}`
     let release!: () => void
@@ -114,7 +114,7 @@ describe("crews and Blends: a friendship across the two sides keeps them apart, 
       { timeout: 20_000 }
     )
     await taken
-    const pending = api.likeCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
+    const pending = api.waveCrew(w.b[0], w.eventId, w.A.crewId, w.B.crewId)
     for (let i = 0; i < 100; i++) {
       const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
       if (Number(n) > 0) break

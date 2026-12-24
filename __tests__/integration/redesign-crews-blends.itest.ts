@@ -35,8 +35,8 @@ async function blended(label: string) {
   const A = await crewOf(a[0], [a[1], a[2]], "Crew Two")
   const B = await crewOf(b[0], [b[1], b[2]], "Crew Five")
   for (const p of [a[0], a[1], b[0], b[1]]) await arrive(eventId, occurrenceId, p)
-  await api.likeCrew(a[0], eventId, B.crewId, A.crewId)
-  const back = await api.likeCrew(b[0], eventId, A.crewId, B.crewId)
+  await api.waveCrew(a[0], eventId, B.crewId, A.crewId)
+  const back = await api.waveCrew(b[0], eventId, A.crewId, B.crewId)
   return { eventId, A, B, a, b, roomId: back.body.data.blend.chatGroupId as string, blendId: back.body.data.blend.blendId as string }
 }
 
@@ -139,8 +139,8 @@ describe("`crewRevealed` is a fact about the tap, never about who consented", ()
     for (const p of [x1, x2, y1, y2]) await arrive(eventId, occurrenceId, p)
     await api.settings(x1, X.crewId, true)
     if (!opts.tapperConsents) await api.settings(x2, X.crewId, true)
-    await api.likeCrew(x1, eventId, Y.crewId, X.crewId)
-    const back = await api.likeCrew(y1, eventId, X.crewId, Y.crewId)
+    await api.waveCrew(x1, eventId, Y.crewId, X.crewId)
+    const back = await api.waveCrew(y1, eventId, X.crewId, Y.crewId)
     const blendId = back.body.data.blend.blendId as string
     if (opts.tap) expect((await api.reveal(x2, blendId)).body.data).toEqual({ revealed: true })
     return { viewer: x1, blendId }

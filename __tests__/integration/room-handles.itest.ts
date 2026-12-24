@@ -140,9 +140,12 @@ async function befriend(a: Person, b: Person) {
   await db.friendships.create({ data: { user1_id, user2_id } })
 }
 
-const roster = async (eventId: string, as: Person) =>
-  (await call(rosterRoute.GET, `/api/mobile/events/${eventId}/checkins`, as, { params: { eventId } })).body.data
-    .attendees as { userId: string; name: string }[]
+/** The room's list of people, as `as` reads it. */
+const roster = async (eventId: string, as: Person) => {
+  const { id: chatGroupId } = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+  return (await call(participantsRoute.GET, `/api/mobile/chat/groups/${chatGroupId}/participants`, as, { params: { chatGroupId } })).body.data
+    .participants as { userId: string; name: string }[]
+}
 
 /** The ref the roster gives `as` for `whom`: found by resolving, as the server would. */
 async function rosterRef(eventId: string, as: Person, whom: Person): Promise<string> {
@@ -611,8 +614,8 @@ describe("the live room names people by the same handle the roster does", () => 
   /*
    * A real socket.io server installed as the app's `io`, as in
    * `live-room-honours-blocks.itest.ts`, with each client in its own
-   * `user:<id>` room as the connection handler puts it. The likes and the wave
-   * go through the real routes, using the refs each person's roster gave them.
+   * `user:<id>` room as the connection handler puts it. The two waves go through
+   * the real route, using the refs each person's roster gave them.
    */
   const httpServer = createServer()
   const io = new Server(httpServer)
@@ -656,25 +659,21 @@ describe("the live room names people by the same handle the roster does", () => 
     const camOnAnasRoster = await rosterRef(eventId, ana, cam)
     const anaOnCamsRoster = await rosterRef(eventId, cam, ana)
 
-    const like = (as: Person, ref: string) =>
-      call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, as, {
+    const wave = (as: Person, ref: string) =>
+      call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, as, {
         method: "POST",
-        body: { userId: ref },
+        body: { toUserId: ref },
         params: { eventId },
       })
-    expect((await like(ana, camOnAnasRoster)).body.data.mutual).toBe(false)
-    expect((await like(cam, anaOnCamsRoster)).body.data.mutual).toBe(true)
-    const wave = await call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, cam, {
-      method: "POST",
-      body: { toUserId: anaOnCamsRoster },
-      params: { eventId },
-    })
-    expect(wave.status).toBe(200)
+    expect((await wave(ana, camOnAnasRoster)).body.data.mutual).toBe(false)
+    expect((await wave(cam, anaOnCamsRoster)).body.data.mutual).toBe(true)
     await new Promise((r) => setTimeout(r, 200))
 
     expect(anaHears.match.map((m) => m.otherUserId)).toEqual([camOnAnasRoster])
     expect(camHears.match.map((m) => m.otherUserId)).toEqual([anaOnCamsRoster])
-    expect(anaHears.wave.map((w) => w.fromUserId)).toEqual([camOnAnasRoster])
+    expect(camHears.wave.map((w) => w.fromUserId)).toEqual([anaOnCamsRoster])
+    // The wave back is the match, never a second ping.
+    expect(anaHears.wave).toEqual([])
     expect(JSON.stringify(anaHears)).not.toContain(cam.id)
     expect(JSON.stringify(camHears)).not.toContain(ana.id)
   })

@@ -433,14 +433,14 @@ describe("venue days are unchanged: the Go Live window is the claim", () => {
   it("an open window with a two-hour-old ping is counted and listed; an ended window with a fresh ping is not", async () => {
     const v = await gl.venue()
     const [a, b, c] = [await gl.person("sg_vd"), await gl.person("sg_vd"), await gl.person("sg_vd")]
-    const dayId = (await gl.goLive(a.token, v)).json.data.venueDayId as string
+    const { venueDayId: dayId, chatGroupId } = (await gl.goLive(a.token, v)).json.data as { venueDayId: string; chatGroupId: string }
     await gl.goLive(b.token, v)
     await gl.goLive(c.token, v)
     await age(dayId, b.id, 120)
     await db.event_check_ins.updateMany({ where: { event_id: dayId, user_id: c.id }, data: { last_seen_at: new Date(), expires_at: minutesAgo(1) } })
     expect(await hereNowFor(dayId)).toEqual({ hereCount: 2, hereConfirmed: 2, earlierCount: 0 })
     expect(await db.event_check_ins.count({ where: { event_id: dayId, ...hereNowWhere() } })).toBe(2)
-    const roster = (await call(r.roster.GET, `/api/mobile/events/${dayId}/checkins?limit=100`, a, { params: { eventId: dayId } })).body.data
-    expect(roster.pagination.totalCount).toBe(2)
+    const listed = (await call(r.participants.GET, `/api/mobile/chat/groups/${chatGroupId}/participants?limit=100`, a, { params: { chatGroupId } })).body.data
+    expect(listed.totalCount).toBe(2)
   })
 })

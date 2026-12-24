@@ -172,10 +172,10 @@ describe("a room you leave, mute and report", () => {
     })
     expect(history.status).toBe(403)
 
-    const post = await call(eventChat.POST as Handler, `/api/mobile/events/${eventId}/chat`, me, {
+    const post = await call(messages.POST as Handler, `/api/mobile/chat/groups/${chatGroupId}/messages`, me, {
       method: "POST",
       body: { content: "still here?", type: "text" },
-      params: { eventId },
+      params: { chatGroupId },
     })
     expect(post.status).toBe(403)
     expect(post.json.errorCode).toBe("LEFT_ROOM")

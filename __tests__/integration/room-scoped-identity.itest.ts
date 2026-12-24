@@ -25,7 +25,7 @@ import { cleanup, closeDb, db, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
+const participantsRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route") as typeof import("@/app/api/mobile/chat/groups/[chatGroupId]/participants/route")
 const userRoute = require("@/app/api/mobile/users/[userId]/route") as typeof import("@/app/api/mobile/users/[userId]/route")
 const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 const interestsRoute = require("@/app/api/mobile/profiles/[userId]/interests/route") as typeof import("@/app/api/mobile/profiles/[userId]/interests/route")
@@ -124,9 +124,12 @@ const reveal = (eventId: string, userId: string) =>
     data: { revealed: true },
   })
 
-const roster = async (eventId: string, as: Person) =>
-  (await call(rosterRoute.GET, `/api/mobile/events/${eventId}/checkins`, as, { params: { eventId } })).body.data
-    .attendees as { userId: string; name: string; image?: string | null }[]
+/** The room's list of people, as `as` reads it. */
+const roster = async (eventId: string, as: Person) => {
+  const { id: chatGroupId } = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+  return (await call(participantsRoute.GET, `/api/mobile/chat/groups/${chatGroupId}/participants`, as, { params: { chatGroupId } })).body.data
+    .participants as { userId: string; name: string; avatar: string | null }[]
+}
 
 async function rosterRow(eventId: string, as: Person, whom: Person) {
   const row = (await roster(eventId, as)).find((a) => resolveUserRef(a.userId)?.userId === whom.id)
@@ -165,7 +168,7 @@ describe("revealed at A and B, anonymous at C, the viewer at all three", () => {
   let viewer: Person, tanvi: Person, stranger: Person
   let hA: string, hC: string, hStrangerC: string
   let pseudonymAtC: string
-  const seen = new Map<string, { userId: string; name: string; image?: string | null }>()
+  const seen = new Map<string, { userId: string; name: string; avatar: string | null }>()
 
   beforeAll(async () => {
     ;[A, B, C] = [await liveEvent(), await liveEvent(), await liveEvent()]
@@ -211,9 +214,9 @@ describe("revealed at A and B, anonymous at C, the viewer at all three", () => {
   })
 
   it("the roster: named with a photo at A, a pseudonym without one at C", async () => {
-    expect(seen.get(A)).toMatchObject({ name: FIRST_NAME, image: PHOTO })
+    expect(seen.get(A)).toMatchObject({ name: FIRST_NAME, avatar: PHOTO })
     expect(seen.get(C)!.name).not.toBe(FIRST_NAME)
-    expect(seen.get(C)).not.toHaveProperty("image")
+    expect(seen.get(C)!.avatar).toBeNull()
   })
 
   it("the profile by C's handle is the card C shows: her pseudonym, the room's band and chip, nothing else", async () => {

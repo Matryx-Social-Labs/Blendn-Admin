@@ -88,6 +88,8 @@ const wave = (from: Person, to: Person) =>
   post(wavesRoute.POST, `/api/mobile/events/${roomB}/waves`, from, { toUserId: roomHandle(roomB, to.id) }, { eventId: roomB })
 const like = (from: Person, to: Person) =>
   post(likesRoute.POST, `/api/mobile/events/${roomB}/matches/likes`, from, { userId: roomHandle(roomB, to.id) }, { eventId: roomB })
+/** A like from an installed build, as its row: the app waves now, and a wave answers it (approval 11). */
+const oldLike = (from: Person, to: Person) => db.event_likes.create({ data: { event_id: roomB, liker_id: from.id, liked_id: to.id } })
 const ask = (from: Person, ref: string) => post(requestsRoute.POST, "/api/mobile/message-requests", from, { recipientId: ref, message: "coffee?" })
 
 /** V and X had a conversation in room A, and it closed: an unmatch. */
@@ -229,7 +231,8 @@ describe("likes: a closed pair's handle answers as a stranger's", () => {
  * gesture nobody returned, whichever of the two filed it.
  */
 describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => {
-  const GESTURES = { wave, like }
+  /** The first gesture. What answers it is always a wave. */
+  const GESTURES = { wave, "old like": oldLike }
   /** What reaches a person: their bell rows, written before any push. Settled first, as pushes are not awaited. */
   const bell = async (p: Person) => {
     await new Promise((r) => setTimeout(r, 300))
@@ -240,13 +243,12 @@ describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => 
   it.each([
     ["wave", "first"],
     ["wave", "second"],
-    ["like", "first"],
-    ["like", "second"],
-  ] as const)("a %s back, the report filed by the %s to act", async (kind, reporter) => {
-    const gesture = GESTURES[kind]
+    ["old like", "first"],
+    ["old like", "second"],
+  ] as const)("a wave back at a %s, the report filed by the %s to act", async (kind, reporter) => {
     const [first, second, s] = [await person("cpq-1"), await person("cpq-2"), await person("cpq-s")]
     const metBefore = (await connectionCounts(roomB)).connections
-    await gesture(first, second)
+    await GESTURES[kind](first, second)
     const [by, about] = reporter === "first" ? [first, second] : [second, first]
     // Whatever became of it: a resolved report counts as a pending one does.
     const status = reporter === "first" ? "pending" : "resolved"
@@ -254,12 +256,12 @@ describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => 
     const signals = matchSignals()
     const pings = jest.spyOn(socketServer, "emitRoomWave")
 
-    // Status, headers and body: the answer of a gesture nobody returned.
-    const back = await gesture(second, first)
-    expect(back).toEqual(await gesture(second, s))
+    // Status, headers and body: the answer of a wave nobody returned.
+    const back = await wave(second, first)
+    expect(back).toEqual(await wave(second, s))
     expect(back.body.data.mutual).toBe(false)
     expect(await pairRows(first, second)).toEqual([])
-    // No `room:match`, no match push, no bell row but the one an unreturned gesture leaves.
+    // No `room:match`, no match push, no bell row but the one an unreturned wave leaves.
     for (const signal of signals) expect(signal).not.toHaveBeenCalled()
     expect(await bell(first)).toEqual(reporter === "first" ? [] : await bell(s))
     // Whoever filed the report is not pinged about the person in it.
@@ -290,8 +292,7 @@ describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => 
     expect(await reportsBetween([a1.id], [b2.id])).toEqual(new Set())
   })
 
-  it.each(["wave", "like"] as const)("control: with no report between them a %s back opens the match, and a later report leaves it counted", async (kind) => {
-    const gesture = GESTURES[kind]
+  it.each(["wave", "old like"] as const)("control: with no report between them a wave back at a %s opens the match, and a later report leaves it counted", async (kind) => {
     const [a, b, c] = [await person("cpo-a"), await person("cpo-b"), await person("cpo-c")]
     // Both have reported and been reported by somebody else: that keeps neither from the other.
     await db.user_reports.createMany({
@@ -299,8 +300,8 @@ describe("a gesture returned across a report opens nothing (SCRUM-1501)", () => 
     })
     const before = (await connectionCounts(roomB)).connections
     const signals = matchSignals()
-    await gesture(a, b)
-    expect((await gesture(b, a)).body.data.mutual).toBe(true)
+    await GESTURES[kind](a, b)
+    expect((await wave(b, a)).body.data.mutual).toBe(true)
     for (const signal of signals) expect(signal).toHaveBeenCalledTimes(1)
     expect(await bell(a)).toContain("match")
     expect(await pairRows(a, b)).toEqual([{ closed_at: null }])
