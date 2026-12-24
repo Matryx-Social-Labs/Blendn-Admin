@@ -496,13 +496,19 @@ All chat messages pass through an **automated multi-layer moderation pipeline** 
 
 | Action | Limit | Window | Identifier |
 |--------|-------|--------|------------|
-| Sign-in attempts | 5 | 15 minutes | IP address |
-| Sign-up attempts | 3 | 1 hour | IP address |
-| Google auth attempts | 10 | 15 minutes | IP address |
-| Token refresh | 20 | 15 minutes | IP address |
+| Sign-in, wrong passwords | 5 | 15 minutes | Email address on one IP address |
+| Sign-in, wrong passwords | 10 | 15 minutes | Email address |
+| Sign-in attempts | 30 | 1 minute | IP address |
+| Sign-in attempts | 300 | 15 minutes | IP address |
+| Sign-up attempts | 20 | 10 minutes | IP address |
+| Google auth attempts | 100 | 10 minutes | IP address |
+| Apple auth attempts | 100 | 10 minutes | IP address |
+| Token refresh | 20 | 15 minutes | User ID on one IP address |
+| Token refresh | 10,000 | 15 minutes | IP address |
 | Chat messages | 30 | 1 minute | User ID + Chat Group |
 | Event check-ins | 10 | 10 minutes | User ID |
-| Batch API requests | 30 | 1 minute | User ID |
+| Batch check-in statuses | 60 | 1 minute | User ID |
+| Batch check-in statuses | 3,000 | 1 minute | IP address |
 
 ### Anti-Spam Measures
 - Burst detection: 5+ messages in 10 seconds

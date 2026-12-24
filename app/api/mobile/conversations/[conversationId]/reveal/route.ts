@@ -7,6 +7,7 @@ import { notifyReveal, notifyRevealRequest } from "@/lib/push-notifications"
 import { releaseHeldRequests } from "@/lib/friends"
 import { emitPrivateRevealed } from "@/lib/private-revealed"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
+import { REACHABLE } from "@/lib/room-people"
 import {
   successResponse,
   validationErrorResponse,
@@ -70,7 +71,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!parsed.success) return validationErrorResponse(parsed.error)
 
     const conversation = await db.private_conversations.findUnique({
-      where: { id: conversationId },
+      // Somebody deleted, suspended or locked: the 404 of a closed one, as the thread's own reads.
+      where: { id: conversationId, user1: REACHABLE, user2: REACHABLE },
       select: {
         id: true,
         user1_id: true,
@@ -201,7 +203,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (limited) return limited
 
     const conversation = await db.private_conversations.findUnique({
-      where: { id: conversationId },
+      // Somebody deleted, suspended or locked: the 404 of a closed one, as the thread's own reads.
+      where: { id: conversationId, user1: REACHABLE, user2: REACHABLE },
       select: { user1_id: true, user2_id: true, user1_pseudonym: true, user2_pseudonym: true, closed_at: true },
     })
     if (!conversation || conversation.closed_at) return notFoundResponse("Conversation not found")

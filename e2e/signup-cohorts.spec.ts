@@ -214,7 +214,7 @@ const DETAILS = { interests: ["Board games"], bio: "Ask me about trains" }
 
 /**
  * Sign up through the mobile API, then send each step's PUT. Each account gets its own TEST-NET address: with no edge
- * in front of the CI server `x-real-ip` is the client's own, and sign-up allows three an hour per network.
+ * in front of the CI server `x-real-ip` is the client's own, and sign-up is limited per network.
  */
 async function onboardThrough(baseURL: string, label: string, bodies: object[]) {
   const api = await playwrightRequest.newContext({ baseURL, extraHTTPHeaders: { "x-real-ip": `198.51.100.${1 + Math.floor(Math.random() * 250)}` } })

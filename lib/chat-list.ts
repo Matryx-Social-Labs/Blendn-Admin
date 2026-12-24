@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { blendDoor, boardPostDoor, crewDoor, roomReadDenialFor } from "@/lib/room-kind"
+import { reachableSql } from "@/lib/room-people"
 
 /* The reads behind a chat list (GET /chat/groups, GET /me/muted-rooms); the rows are built in `lib/chat-group-rows.ts`. */
 
@@ -202,7 +203,8 @@ export interface LobbyOthers {
 /**
  * The others in these Lobby (board post) rooms, for the Banter's "With Lunar Fox and 2 others" (Flow 5 C5): seated
  * members the post still admits (its author, or an accepted asker -- the door's own rule, `boardPostDenial`), not the
- * viewer, never somebody in a block with them, not anyone who left or was removed. One statement for every room;
+ * viewer, never somebody in a block with them, not anyone who left or was removed, nor an account nobody can reach
+ * (`REACHABLE`), as the room's participants list has it. One statement for every room;
  * the window keeps three names a room however many are seated, and counts the rest.
  */
 export async function lobbyOthersOf(chatGroupIds: string[], viewerId: string, blockedIds: string[]): Promise<Map<string, LobbyOthers>> {
@@ -223,6 +225,7 @@ export async function lobbyOthersOf(chatGroupIds: string[], viewerId: string, bl
         AND cgm.status IN ('active', 'muted')
         AND cgm.user_id <> ${viewerId}
         AND NOT (cgm.user_id = ANY(${blockedIds}::text[]))
+        AND ${reachableSql("cgm.user_id")}
         AND (
           cgm.user_id = bp.author_id
           OR EXISTS (

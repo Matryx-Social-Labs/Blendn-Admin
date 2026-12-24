@@ -114,7 +114,7 @@ const CrewCardSchema = z
       .describe(
         "Matching v2: up to two lines of what this crew HOLDS (two members and a third of the crew) in common with your crew here, or with you alone — \"Both crews are into Techno\", \"Two RCB crews\", \"This crew picks chai over filter coffee, like you\". Never a member, never a count. Languages and home states only between crews of four or more here in a room of eight or more, one line at most."
       ),
-    badges: z.array(BadgeSchema).describe("\"Out together often\" (a tier, never a count; `kind` is `nights_together`): from 2 occurrences two or more members checked in at"),
+    badges: z.array(BadgeSchema).describe("\"Out together often\" (a tier, never a count; `kind` is `nights_together`): from 2 occurrences two or more members who can be reached checked in at"),
   })
   .describe(
     "Counts only: never a person's name, photo or pseudonym. Ranked from your side: crew-held interests and shared intent, damped when one crew is more than twice the other's size here; then most here, then id."
