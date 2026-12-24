@@ -301,7 +301,7 @@ describe("crew ↔ person: the person opts in, the crew has room for one more (C
     expect(await db.crew_likes.count({ where: { occurrence_id: hid.occurrenceId } })).toBe(1)
     expect(await db.crew_likes.count({ where: { occurrence_id: { in: [closed.occurrenceId, big.occurrenceId, shy.occurrenceId] } } })).toBe(0)
     // And the liker's crew chat is as silent after a refused like as after one that stood.
-    expect(await db.chat_messages.count({ where: { chat_group_id: { in: [shy.C.roomId, dating.C.roomId] }, type: "system" } })).toBe(0)
+    expect(await db.chat_messages.count({ where: { chat_group_id: { in: [shy.C.roomId, old.C.roomId] }, type: "system" } })).toBe(0)
   })
 })
 
