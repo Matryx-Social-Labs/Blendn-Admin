@@ -7,7 +7,7 @@ import { io as connect } from "socket.io-client"
 
 jest.mock("@/lib/sponsored-scheduler", () => ({ startSponsoredScheduler: jest.fn() }))
 // A token and a cookie are taken at their word here: whether one is good is other suites' work.
-jest.mock("@/lib/mobile-auth", () => ({ verifyAccessToken: () => ({ userId: "guest", email: "guest@x.test", iat: 0 }), accountBlockReason: () => null }))
+jest.mock("@/lib/mobile-auth", () => ({ verifyAccessToken: (token: string) => (token === "refused" ? null : { userId: "guest", email: "guest@x.test", iat: 0 }), accountBlockReason: () => null }))
 jest.mock("next-auth/jwt", () => ({ decode: async ({ token }: { token: string }) => ({ sub: token, signedInAt: Date.now() }) }))
 jest.mock("@/lib/db", () => ({ db: { user: { findUnique: async () => ({}) }, $queryRaw: () => mockSessionRows({ id: "host", role: "organizer" }) } }))
 
@@ -103,6 +103,9 @@ describe("with NEXTAUTH_URL set", () => {
     })
     it.each(LISTED)("a token beside a cookie signs in as the token's person from %s", async (_name, origin) => {
       expect(await signIn(transport, origin(), { ...COOKIE, ...TOKEN })).toBe("guest")
+    })
+    it("a refused token is not replaced by the cookie beside it", async () => {
+      expect(await signIn(transport, ownHost(), { ...COOKIE, token: "refused" })).toBe("Invalid or expired token")
     })
   })
 
