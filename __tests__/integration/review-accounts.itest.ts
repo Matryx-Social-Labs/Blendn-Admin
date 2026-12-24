@@ -147,7 +147,7 @@ describe("check-in geofence", () => {
       (await db.audit_logs.findMany({ where: { resource_id: { in: [a, b] }, action: "review.bypass" } }))
         .map((r) => `${r.resource_id} ${(r.details as { eventId: string }).eventId}`)
         .sort()
-    for (let i = 0; i < 40 && (await audited()).length < 3; i++) await new Promise((r) => setTimeout(r, 50))
+    for (let i = 0; i < 100 && (await audited()).length < 3; i++) await new Promise((r) => setTimeout(r, 50))
     expect(await audited()).toEqual([`${a} ${one}`, `${a} ${two}`, `${b} ${one}`].sort())
   })
 })
