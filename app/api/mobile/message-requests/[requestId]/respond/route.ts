@@ -99,8 +99,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return notFoundResponse("Message request not found")
     }
 
-    // Verify the request is still pending
-    if (messageRequest.status !== "pending") return notPending(messageRequest.status)
+    // Verify the request is still pending. A block does not need it to be: it is about the person.
+    if (action !== "block" && messageRequest.status !== "pending") return notPending(messageRequest.status)
 
     const now = new Date()
 
@@ -161,36 +161,35 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       })
       if (typeof outcome !== "string") return outcome
       conversationId = outcome
-    } else {
-      /*
-       * A decline and a block are decided under the same lock, over a request that still waits (SCRUM-1668).
-       *
-       * "Block" has to actually block: the status is a label on a request, the
-       * block is a fact about two people. So they are one commit. Either both
-       * are there, or neither is and the request still waits for a retry.
-       */
-      const seen = action === "block" ? await requestSeen(messageRequest) : undefined
-      const outcome = await db.$transaction(async (tx) => {
+    } else if (action === "decline") {
+      // Decided under the same lock, over a request that still waits (SCRUM-1668).
+      const lost = await db.$transaction(async (tx) => {
         await lockPair(tx, messageRequest.sender_id, authUser.userId)
         const current = await tx.message_requests.findUnique({ where: { id: requestId }, select: { status: true } })
         if (current?.status !== "pending") return notPending(current?.status)
-        // The same block as every other door (lib/block-pair.ts): the row, the
-        // friendship and every friend request, crew invites, and the conversation.
-        // Before the request's own row, never after it: a new block waits for both people's rows, and an account
-        // deletion locks the person before their requests.
-        const closedId = action === "block" ? await blockPairIn(tx, authUser.userId, messageRequest.sender_id, seen) : null
         await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
-        return closedId
+        return null
       })
-      if (outcome && typeof outcome !== "string") return outcome
+      if (lost) return lost
+    } else {
+      /*
+       * "Block" has to actually block: the status is a label on a request, the
+       * block is a fact about two people. So it is the same block as every other
+       * door (lib/block-pair.ts), whatever became of the request (SCRUM-1737):
+       * the row, the friendship and every friend request, crew invites, the
+       * conversation, and the request itself if it still waits. One commit, and
+       * idempotent, so a retry is safe. Nothing here writes the request again:
+       * a second write would lock both people after it, and an account deletion
+       * locks the person before their requests.
+       */
+      const seen = await requestSeen(messageRequest)
+      const closedId = await db.$transaction((tx) => blockPairIn(tx, authUser.userId, messageRequest.sender_id, seen))
 
       // After the commit: none of these can take the block back.
-      if (action === "block") {
-        if (outcome) closeConversationRoom(outcome)
-        void notifyFriendshipChanged(authUser.userId, messageRequest.sender_id)
-        // Out of any Blend room that now refuses them; the Blend goes on for the rest (D-9).
-        await evictBlockedFromBlends(authUser.userId, messageRequest.sender_id)
-      }
+      if (closedId) closeConversationRoom(closedId)
+      void notifyFriendshipChanged(authUser.userId, messageRequest.sender_id)
+      // Out of any Blend room that now refuses them; the Blend goes on for the rest (D-9).
+      await evictBlockedFromBlends(authUser.userId, messageRequest.sender_id)
     }
 
     /*
