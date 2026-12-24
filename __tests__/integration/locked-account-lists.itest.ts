@@ -45,7 +45,7 @@ import { ratablePeers } from "@/lib/trust"
 import { receivedWaves } from "@/lib/waves"
 
 import { arrive, befriend, call, cleanupCrewWorld, crewOf, api, liveEvent, person, routes, world, type Person } from "./crew-world"
-import { db, endedEvent, makeUser, testId } from "./helpers"
+import { db, endedEvent, makeUser, occurrenceOf, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const friendsRoute = require("@/app/api/mobile/friends/route") as typeof import("@/app/api/mobile/friends/route")
@@ -135,7 +135,7 @@ async function liveRoom(label: string, ...people: Person[]) {
   const live = await liveEvent(host)
   for (const p of people) await arrive(live.eventId, live.occurrenceId, p)
   const { id: roomId } = await db.chat_groups.findUniqueOrThrow({ where: { event_id: live.eventId }, select: { id: true } })
-  return { ...live, roomId }
+  return { ...live, roomId, host }
 }
 
 const mentions = (body: unknown, id: string) => JSON.stringify(body).includes(id)
@@ -587,21 +587,50 @@ describe("the reads of one person answer for an account nobody can reach as for 
       call(interestsRoute.GET, `/api/mobile/profiles/${ref}/interests`, as, { params: { userId: ref } }),
       call(sharedEventsRoute.GET, `/api/mobile/users/${ref}/shared-events`, as, { params: { userId: ref } }),
     ])
-  const statuses = async (as: Person, ref: string) => (await reads(as, ref)).map((r) => r.status)
+  const seen = async (as: Person, ref: string) => {
+    const [profile, interests, nights] = await reads(as, ref)
+    return {
+      profile: profile.status,
+      interests: interests.body.data.interests.map((i: { id: string }) => i.id),
+      nights: nights.body.data.events.map((e: { id: string }) => e.id),
+      total: nights.body.data.pagination.totalCount,
+    }
+  }
+
+  it("an id nobody has: no profile, and an empty list of interests and of nights, never a 404", async () => {
+    const [profile, interests, nights] = await reads(await person("ll-read-nobody"), testId("nobody"))
+    expect(profile.status).toBe(404)
+    expect([interests.status, interests.body.data]).toEqual([200, { interests: [] }])
+    expect([nights.status, nights.body.data.events, nights.body.data.pagination.totalCount]).toEqual([200, [], 0])
+  })
 
   it.each(STATES)("a %s account: its profile, its interests and the nights you share", async (state) => {
     const [viewer, adult, other] = [await person(`ll-read-${state}-v`), await person(`ll-read-${state}-a`), await person(`ll-read-${state}-o`)]
     await befriend(viewer, adult, other)
-    const { eventId } = await liveRoom(`ll-read-${state}`, viewer, adult, other)
+    const { eventId, host } = await liveRoom(`ll-read-${state}`, viewer, adult, other)
+    const slug = testId("ll-read")
+    const { id: category_id } = await db.categories.create({ data: { name: slug, slug }, select: { id: true } })
+    categories.push(category_id)
+    await db.user_interests.createMany({ data: [adult, other].map((p) => ({ user_id: p.id, category_id })) })
+    // A night that is over, all three there; both are named to the viewer there, and in the live room.
+    const night = await endedEvent(host, 1)
+    world.events.push(night)
+    const [occurrence_id, at] = [await occurrenceOf(night), new Date(Date.now() - 26 * 3_600_000)]
+    await db.event_check_ins.createMany({
+      data: [viewer, adult, other].map((p) => ({ event_id: night, occurrence_id, user_id: p.id, status: "checked_out" as const, check_in_time: at, check_out_time: at })),
+    })
+    await db.event_match_preferences.createMany({
+      data: [eventId, night].flatMap((event_id) => [adult, other].map((p) => ({ event_id, user_id: p.id, revealed: true }))),
+    })
     // By their id, and by their handle in a room you are both in.
     const refs = (p: Person) => [p.id, roomHandle(eventId, p.id)]
-    for (const ref of refs(other)) expect(await statuses(viewer, ref)).toEqual([200, 200, 200])
+    const shown = { profile: 200, interests: [category_id], nights: [night], total: 1 }
+    for (const ref of refs(other)) expect(await seen(viewer, ref)).toEqual(shown)
     await makeUnreachable[state](other)
 
     const nobody = await reads(viewer, testId("nobody"))
-    expect(nobody.map((r) => r.status)).toEqual([404, 404, 404])
     for (const ref of refs(other)) expect(await reads(viewer, ref)).toEqual(nobody)
-    for (const ref of refs(adult)) expect(await statuses(viewer, ref)).toEqual([200, 200, 200])
+    for (const ref of refs(adult)) expect(await seen(viewer, ref)).toEqual(shown)
   })
 })
 

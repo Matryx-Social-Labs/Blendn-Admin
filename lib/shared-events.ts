@@ -5,6 +5,7 @@ import { db } from "./db"
 import { realEventsWhere } from "./event-kind"
 import { hostSideOf } from "./identity"
 import { keysetPage, type Keyset } from "./pagination"
+import { REACHABLE } from "./room-people"
 
 /**
  * "You've both been to" (SCRUM-1042, the person page's state 2 C): past events the viewer and this person were both
@@ -28,6 +29,7 @@ import { keysetPage, type Keyset } from "./pagination"
  * - **to the host side of X** (`hostSideOf`): an organiser or venue owner sees pseudonyms only, even of somebody who
  *   revealed in their own room;
  * - **across a block or a closed conversation**, in either direction: nothing at all;
+ * - **an account nobody can reach** (`REACHABLE`): nothing at all, as for an id nobody has;
  * - **a venue day** (`realEventsWhere`): its room names nobody to a viewer who has left, so a reveal after you left was
  *   never yours to see.
  *
@@ -75,7 +77,7 @@ export async function sharedEventsWhere(viewerId: string, targetId: string, now:
     end_time: { lt: now },
     AND: [
       { check_ins: { some: { user_id: viewerId, ...ATTENDED } } },
-      { check_ins: { some: { user_id: targetId, ...ATTENDED } } },
+      { check_ins: { some: { user_id: targetId, user: REACHABLE, ...ATTENDED } } },
       { NOT: hostSideOf(viewerId) },
       ...(friendSees ? [] : [{ OR: named }]),
     ],

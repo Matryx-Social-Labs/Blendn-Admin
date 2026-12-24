@@ -514,8 +514,9 @@ an opaque, url-safe string. Field names and shapes did not change.
   outside that chat). Never an event your organisation ran or
   whose venue it owns. The ref is gated as `GET /users/:userId` gates the name:
   one that does not name them to you (or only by their pending request) answers
-  an empty list, so a list never names a pseudonym. A block either way, an account
-  nobody can reach (`REACHABLE`) and an id nobody has are the same 404.
+  an empty list, so a list never names a pseudonym. An account
+  nobody can reach (`REACHABLE`) is an empty list too, as an id nobody has is. A
+  block either way is a 404.
 - **Echoes stay handles.** `GET /users/:userId`, `GET /profiles/:userId` (`id`
   and `profile.id`) and `POST /message-requests` (`recipientId`, `recipient.id`)
   return the ref you sent — a handle in, the same handle out — except for your
@@ -4495,9 +4496,9 @@ Five consequences worth knowing about:
   follow the lists: `hereCount`, a crew link's `size`, the app icon's badge (unread
   threads, message requests, Lobby asks), the Lobby summary's `asks`, and the cap on
   asks you have out. `GET
-  /users/:id`, `GET /profiles/:id` (and its `/interests`), `GET
-  /users/:id/shared-events`, `GET /friends/:id` and a friend's invite preview
-  answer it with their own 404. A conversation that already exists with it is
+  /users/:id`, `GET /profiles/:id`, `GET /friends/:id` and a friend's invite preview
+  answer it with their own 404; `GET /profiles/:id/interests` and `GET
+  /users/:id/shared-events` with an empty list, as they answer an id nobody has. A conversation that already exists with it is
   `404` "Conversation not found", as a closed one is, to a read of the thread,
   a read of its messages and a send. Nothing is written or closed, so the thread
   is back, with its messages, once a suspension or a lock is lifted. Declining its message
@@ -4648,7 +4649,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | GET | `/users/:userId/favorites` | Get your saved events, each with `visibility` — your own id only (403 otherwise); drafts are dropped, cancelled ones stay with `status` set (SCRUM-176); also `changedAt`/`changedFields`, as on `GET /me/rsvps`, and `organizer` as `GET /events/:eventId` sends it (the org, never the creating user) |
 | GET | `/profiles/:userId` | Get a profile. Your own carries `email` and the whole `profile` row except `date_of_birth` (`age` derived) — `name`, `gender`, `interested_in`, `intent_default`, `reveal_by_default`, `blur_photo`, `interests`, `created_at`, `updated_at` included, and `expertise` as slugs. Anybody else's `profile` is `id, age, onboarded, location, interests, work_field, expertise` (labels), plus `bio, occupation, education, photos` if you can see who they are, else `blurPhoto` with `age`/`location`/`ageBand`/`tenure` null and no `createdAt` (D-030); no `email`, and `image` only if you can see who they are |
 | PUT | `/profiles/:userId` | Update profile |
-| GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, or for an account nobody can reach (`REACHABLE`), as the profile answers (SCRUM-299); empty through a room handle for somebody that room keeps anonymous |
+| GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, as the profile answers (SCRUM-299); empty for an account nobody can reach (`REACHABLE`), as for an id nobody has, and through a room handle for somebody that room keeps anonymous |
 | PUT | `/profiles/:userId/interests` | Update interests |
 | POST | `/profiles/:userId/interests` | Add interests (`categoryIds`, at most 10 held, `TOO_MANY_INTERESTS`). Leaves only: a category with children is a group heading and is refused, `400 VALIDATION_FAILED` with a `categoryIds` field error and `reasonCode: CATEGORY_IS_A_GROUP`, storing nothing (S-9). A top-level category with no children is its own option |
 

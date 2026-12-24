@@ -42,14 +42,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const banned = await refRoomBanRefusal(ref, authUser.userId)
     if (banned) return banned
 
-    // The same answer as the profile and the card: a block, either way, or an
-    // account nobody can reach, and this person does not exist to you (SCRUM-299).
-    if (authUser.userId !== userId) {
-      const [blocked, there] = await Promise.all([
-        blockedEitherWay(authUser.userId, userId),
-        db.user.findUnique({ where: { id: userId, ...REACHABLE }, select: { id: true } }),
-      ])
-      if (blocked || !there) return notFoundResponse("User not found")
+    // The same answer as the profile and the card: a block, either way, and
+    // this person does not exist to you (SCRUM-299). This read never asked, so
+    // the person you blocked could still see what you are into, and when you
+    // added it.
+    if (authUser.userId !== userId && (await blockedEitherWay(authUser.userId, userId))) {
+      return notFoundResponse("User not found")
     }
 
     /*
@@ -63,9 +61,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { room, identified } = await identityForRef(authUser.userId, ref)
     if (room && !identified) return successResponse({ interests: [] })
 
-    // Fetch user interests
+    // Fetch user interests: none for an account nobody can reach, as for an id nobody has
     const interests = await db.user_interests.findMany({
-      where: { user_id: userId },
+      where: { user_id: userId, user: REACHABLE },
       include: {
         category: true,
       },

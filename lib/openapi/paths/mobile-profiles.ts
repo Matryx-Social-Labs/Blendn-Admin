@@ -64,13 +64,13 @@ registry.registerPath({
   tags: ["Mobile Profiles"],
   summary: "Get user interests",
   description: ROOM_BAN_GATE +
-    "A block, either way, or an account nobody can reach (deleted, suspended or locked as under 18) answers **404** — the same as the profile itself (SCRUM-299). `userId` may be a room handle (SCRUM-371); through a handle for somebody that room keeps anonymous the list is empty — the room card shows shared interests only, and the whole list is the same in every room.",
+    "A block, either way, answers **404** — the same as the profile itself (SCRUM-299). An account nobody can reach (deleted, suspended or locked as under 18) and an id nobody has are an empty list. `userId` may be a room handle (SCRUM-371); through a handle for somebody that room keeps anonymous the list is empty — the room card shows shared interests only, and the whole list is the same in every room.",
   security: bearerAuth,
   request: { params: z.object({ userId: UserRefParamSchema }) },
   responses: {
     ...standardErrors,
     200: { description: "Interests", content: { "application/json": { schema: wrap(InterestsResponseSchema) } } },
-    404: { description: "No such user, an account nobody can reach, or a block between you" },
+    404: { description: "A block between you" },
   },
 })
 
