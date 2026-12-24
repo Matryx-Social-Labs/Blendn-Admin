@@ -212,7 +212,10 @@ describe("SCRUM-891 / 943: someone checked in as staff is out of matching", () =
   it("nobody waves at staff", async () => {
     const { eventId, crew, guest } = await staffAndGuest()
     const toCrew = idForViewer(guest, eventId, crew)
-    expect((await post(waves.POST, eventId, guest, { toUserId: toCrew })).status).toBe(403)
+    const refused = await post(waves.POST, eventId, guest, { toUserId: toCrew })
+    expect(refused.status).toBe(403)
+    // The answer about them, which only a guest who is inside gets.
+    expect((await refused.json()).errorCode).toBe("RECIPIENT_NOT_HERE")
   })
 
   it("the latest row decides: a guest on Monday who is staff on Tuesday is out", async () => {

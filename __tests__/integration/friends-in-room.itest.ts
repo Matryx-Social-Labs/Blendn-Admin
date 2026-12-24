@@ -187,6 +187,14 @@ describe("a friend leaves every stranger surface, whatever their switch (B1)", (
     expect(row(roomHandle(eventId, shown.id))).toMatchObject({ name: "Test", avatar: "https://img.invalid/fir-i-s.jpg" })
     expect(row(viewer.id)).toMatchObject({ name: "Test", avatar: "https://img.invalid/fir-i-v.jpg" })
     expect(row(roomHandle(eventId, covered.id))).toMatchObject({ name: pseudonym, avatar: null })
+
+    // A row that carries no pseudonym is "Attendee", never the account's name.
+    await db.chat_group_members.update({
+      where: { chat_group_id_user_id: { chat_group_id: chat.id, user_id: covered.id } },
+      data: { anonymous_name: null },
+    })
+    const again = (await participants(eventId, viewer)).participants as { userId: string; name: string }[]
+    expect(again.find((r) => r.userId === roomHandle(eventId, covered.id))?.name).toBe("Attendee")
   })
 
   it("the room preview's taste count is null when hidden people are what lift the room to three (SCRUM-671)", async () => {

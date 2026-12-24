@@ -11,5 +11,5 @@ import { DEAD_ADDRESSES } from "@/e2e/fixtures/dead-addresses"
 it.each(DEAD_ADDRESSES)("%s %s is not served", (method, path, status) => {
   const file = `app${path}/route.ts`
   expect(existsSync(file)).toBe(status === 405)
-  if (status === 405) expect(new RegExp(`export (async function|const) ${method}\\b`).test(readFileSync(file, "utf8"))).toBe(false)
+  if (status === 405) expect(new RegExp(`^export\\b.*\\b${method}\\b`, "m").test(readFileSync(file, "utf8"))).toBe(false)
 })
