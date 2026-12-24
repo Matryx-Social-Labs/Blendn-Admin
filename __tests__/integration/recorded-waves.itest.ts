@@ -346,16 +346,6 @@ describe("an old like is a hidden wave: it completes a mutual and is never shown
     expect(await matchBells(ana)).toEqual([])
   })
 
-  it("a like from an installed build answers a wave the same way", async () => {
-    const ana = await person("rw-lb-a")
-    const ben = await person("rw-lb-b")
-    await wave(ana, ben)
-    /* eslint-disable-next-line @typescript-eslint/no-require-imports */
-    const likes = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
-    const liked = await call(likes.POST, `/api/mobile/events/${eventId}/matches/likes`, ben, { method: "POST", body: { userId: roomHandle(eventId, ana.id) }, params: { eventId } })
-    expect(liked.body.data.mutual).toBe(true)
-  })
-
   it("never opens the answer-after-leaving door: a liker is waved at like anyone you were never sent a wave by", async () => {
     const ana = await person("rw-ld-a")
     const eve = await person("rw-ld-e")

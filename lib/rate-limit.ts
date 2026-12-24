@@ -214,8 +214,6 @@ export function createAuthRateLimit(
  * limit is set where only automation notices it.
  */
 const USER_POLICIES = {
-  /** Sends a push to every attendee — the most expensive thing a host can do. */
-  broadcast: { windowMs: 60 * 1000, maxRequests: 3 },
   /** Issues a signed upload URL; unbounded means unbounded storage. */
   upload: { windowMs: 60 * 1000, maxRequests: 20 },
   /** Downloads and transcodes a clip in the media worker, one at a time: minutes of its CPU, and eight stored files. */
@@ -235,7 +233,7 @@ const USER_POLICIES = {
   requestDay: { windowMs: 24 * 60 * 60 * 1000, maxRequests: 20 },
   /** Message requests from an account under a day old (SCRUM-1050): new accounts are the spam risk. */
   newAccountRequestDay: { windowMs: 24 * 60 * 60 * 1000, maxRequests: 3 },
-  /** Crew likes, per day (SCRUM-1050). One per pair per occurrence holds; this bounds the spray. */
+  /** Crew waves, per day (SCRUM-1050). One per pair per occurrence holds; this bounds the spray. */
   crewLikeDay: { windowMs: 24 * 60 * 60 * 1000, maxRequests: 30 },
   /**
    * Reads a watcher could poll for a change: the venue page's live count. A

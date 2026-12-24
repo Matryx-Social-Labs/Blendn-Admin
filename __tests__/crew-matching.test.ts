@@ -98,13 +98,12 @@ describe("one writer (CR-G03)", () => {
     const writers = SOURCES.filter((s) => /\bblocked_users\.(?:create|createMany|upsert)\(/.test(s.src))
     // The control: the writers this was written against are still found. A
     // conversation's leave-and-block writes inside `leaveConversationIn`, so
-    // its two callers are the ones that evict.
+    // its caller is the one that evicts.
     expect(writers.map((w) => w.file)).toEqual(["lib/block-pair.ts"])
     const doors = SOURCES.filter((s) => /\bblockPairIn\(/.test(s.src) && s.file !== "lib/block-pair.ts")
     const callersOfLeave = SOURCES.filter((s) => /\bleaveConversationIn\(/.test(s.src) && s.file !== "lib/leave-conversation.ts")
     expect(callersOfLeave.map((c) => c.file).sort()).toEqual([
       "app/api/mobile/conversations/[conversationId]/leave/route.ts",
-      "app/api/mobile/conversations/[conversationId]/route.ts",
     ])
     // The doors that block through the helper, the leave route among them (through `leaveConversationIn`), all evict.
     const evicting = [...doors.filter((d) => d.file !== "lib/leave-conversation.ts"), ...callersOfLeave]

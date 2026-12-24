@@ -4,7 +4,7 @@
  * The digest drops a quote it cannot show rather than leaving its mood in feed order. The live snapshot floors a
  * complaint's count, because 0 to 1 lands in the same tick as one pseudonym's message. A rating's bars move every three
  * raters, so a reload does not read the sixth score. A person checked in as staff is out of matching: they neither see
- * the deck nor like nor wave.
+ * the deck nor wave.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 let session: unknown = null
@@ -24,9 +24,7 @@ import { publishedRatingGroups } from "@/lib/rating-batches"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, putInRoom, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const likes = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const waves = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
-const checkins = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const roster = require("@/app/api/events/[id]/chat/messages/route") as typeof import("@/app/api/events/[id]/chat/messages/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -37,7 +35,6 @@ const orgs: string[] = []
 afterAll(async () => {
   await db.event_ratings.deleteMany({ where: { event_id: { in: events } } })
   await db.event_feedback.deleteMany({ where: { event_id: { in: events } } })
-  await db.event_likes.deleteMany({ where: { event_id: { in: events } } })
   await db.event_check_ins.deleteMany({ where: { event_id: { in: events } } })
   await db.chat_messages.deleteMany({ where: { chat_group: { event_id: { in: events } } } })
   await db.chat_group_members.deleteMany({ where: { chat_group: { event_id: { in: events } } } })
@@ -204,27 +201,21 @@ describe("SCRUM-891 / 943: someone checked in as staff is out of matching", () =
       { params: Promise.resolve({ eventId }) }
     )
 
-  it("has no deck, no people from tonight, no like and no wave", async () => {
+  it("has no deck, no people from tonight and no wave", async () => {
     const { eventId, crew, guest } = await staffAndGuest()
     expect(await matchesForEvent(eventId, crew)).toBeNull()
     expect(await nightPeople(eventId, crew)).toEqual({ refused: "not_attended" })
     const ref = idForViewer(crew, eventId, guest)
-    expect((await post(likes.POST, eventId, crew, { userId: ref })).status).toBe(403)
     expect((await post(waves.POST, eventId, crew, { toUserId: ref })).status).toBe(403)
-    expect(await db.event_likes.count({ where: { event_id: eventId, liker_id: crew } })).toBe(0)
   })
 
-  it("nobody waves at staff, and staff read no roster", async () => {
+  it("nobody waves at staff", async () => {
     const { eventId, crew, guest } = await staffAndGuest()
     const toCrew = idForViewer(guest, eventId, crew)
-    expect((await post(waves.POST, eventId, guest, { toUserId: toCrew })).status).not.toBe(201)
-    const read = (as: string) =>
-      checkins.GET(
-        new NextRequest(`http://localhost/api/mobile/events/${eventId}/checkins`, { headers: { authorization: `Bearer ${signAccessToken(as, `${as}@itest.invalid`)}` } }),
-        { params: Promise.resolve({ eventId }) }
-      )
-    expect(await (await read(crew)).json()).toMatchObject({ data: { attendees: [] } })
-    expect((await (await read(guest)).json()).data.attendees).toBeDefined()
+    const refused = await post(waves.POST, eventId, guest, { toUserId: toCrew })
+    expect(refused.status).toBe(403)
+    // The answer about them, which only a guest who is inside gets.
+    expect((await refused.json()).errorCode).toBe("RECIPIENT_NOT_HERE")
   })
 
   it("the latest row decides: a guest on Monday who is staff on Tuesday is out", async () => {
@@ -242,7 +233,7 @@ describe("SCRUM-891 / 943: someone checked in as staff is out of matching", () =
     expect(await nightPeople(eventId, crew)).toEqual({ refused: "not_attended" })
   })
 
-  it("a staff member's crew is not here through them, and they cannot like as it", async () => {
+  it("a staff member's crew is not here through them, and they cannot wave as it", async () => {
     const { eventId, crew } = await staffAndGuest()
     expect(await occurrenceHereNow(eventId, crew)).toBeNull()
   })

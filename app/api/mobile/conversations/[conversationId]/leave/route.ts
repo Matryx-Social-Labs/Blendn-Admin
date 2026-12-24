@@ -27,9 +27,8 @@ interface RouteParams {
 /**
  * Leaving, and reporting, in one call.
  *
- * `DELETE /conversations/:id` already closes a conversation, and the two report
- * routes already exist. Composing them on the client is what this replaces, and
- * the reason is not tidiness: a partial failure lands on exactly the state this
+ * Closing and reporting used to be two calls the client composed, and the
+ * reason they are one is not tidiness: a partial failure lands on exactly the state this
  * whole design exists to prevent. Close succeeds and report fails, and the
  * evidence is out of reach behind a thread that has left both inboxes. Report
  * succeeds and close fails, and the person who wanted out is still in it.

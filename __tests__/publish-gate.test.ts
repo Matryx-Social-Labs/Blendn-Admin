@@ -22,11 +22,6 @@ jest.mock("@/lib/db", () => ({ db: mockDb }))
 const mockAuth = jest.fn()
 jest.mock("@/lib/auth", () => ({ getAuth: () => mockAuth() }))
 
-const mockMobileAuth = jest.fn()
-jest.mock("@/lib/mobile-auth", () => ({
-  getAuthenticatedUser: (...a: unknown[]) => mockMobileAuth(...a),
-}))
-
 jest.mock("@/lib/rate-limit", () => ({
   rateLimit: jest.fn().mockResolvedValue(null),
   userLimit: jest.fn().mockReturnValue({ windowMs: 1, maxRequests: 99 }),
@@ -44,11 +39,9 @@ jest.mock("@/lib/occurrences", () => ({ syncOccurrences: jest.fn().mockResolvedV
 // The event routes audit create, publish and cancel now (SCRUM-89); the db mock has no audit table.
 jest.mock("@/lib/audit-log", () => ({ auditLog: jest.fn() }))
 
-import { NextRequest } from "next/server"
 
 import { POST } from "@/app/api/events/route"
 import { PATCH } from "@/app/api/events/[id]/route"
-import { PATCH as mobilePatch } from "@/app/api/mobile/events/[eventId]/route"
 
 /**
  * An event may not be published without somewhere to check in.
@@ -116,7 +109,6 @@ const storedEvent = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   mockAuth.mockResolvedValue({ user: { id: USER, role: "app_admin" } })
-  mockMobileAuth.mockResolvedValue({ userId: USER })
   mockDb.user.findUnique.mockResolvedValue({ id: USER, role: "app_admin" })
   mockDb.events.findMany.mockResolvedValue([])
   mockDb.events.findFirst.mockResolvedValue(storedEvent())
@@ -217,32 +209,6 @@ describe("PATCH /api/events/[id] gates the transition, not the state", () => {
     mockDb.events.findUniqueOrThrow.mockResolvedValue(storedEvent({ status: "published" }))
     const res = await PATCH(patchReq({ status: "cancelled" }), ctx)
     expect(res.status).toBe(200)
-  })
-})
-
-describe("PATCH /api/mobile/events/[eventId] closes the same door", () => {
-  const mobileReq = (body: unknown) =>
-    new NextRequest(`https://api.blendn.app/api/mobile/events/${EVENT}`, {
-      method: "PATCH",
-      body: JSON.stringify(body),
-      headers: { "content-type": "application/json" },
-    })
-
-  const mobileCtx = { params: Promise.resolve({ eventId: EVENT }) }
-
-  it("refuses to publish an event with no coordinates from the app", async () => {
-    const res = await mobilePatch(mobileReq({ status: "published" }), mobileCtx)
-    expect(res.status).toBe(400)
-    expect(mockDb.events.update).not.toHaveBeenCalled()
-  })
-
-  it("publishes one that has them", async () => {
-    mockDb.events.findUnique.mockResolvedValue(
-      storedEvent({ latitude: 12.9716, longitude: 77.5946 })
-    )
-    const res = await mobilePatch(mobileReq({ status: "published" }), mobileCtx)
-    expect(res.status).toBe(200)
-    expect(mockDb.events.update).toHaveBeenCalled()
   })
 })
 

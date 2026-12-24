@@ -101,10 +101,10 @@ describe("connect reveals the sender, and that is the point", () => {
     expect(block.slice(0, block.indexOf("}"))).toContain("name: true")
   })
 
-  it("keeps the like pseudonymous, so the two stay different", () => {
+  it("keeps the wave pseudonymous, so the two stay different", () => {
     /*
-     * `likeAtEvent` snapshots pseudonyms onto the conversation it opens. If a
-     * like ever revealed, the two actions would collapse into one and the card
+     * `openIfMutual` snapshots pseudonyms onto the conversation it opens. If a
+     * wave ever revealed, the two actions would collapse into one and the card
      * would carry two buttons that do the same thing.
      */
     expect(read("lib", "matches.ts")).toContain("pseudonyms: Object.fromEntries(")

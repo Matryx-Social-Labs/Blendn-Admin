@@ -63,7 +63,7 @@ export interface RoomPreview extends HereNow {
  * socket's, so the preview never disagrees with the Room it opens.
  *
  * `tasteMatchCount` is a bucket of the people **inside now** and visible to you, with
- * the roster's exclusions (`GET /events/:id/checkins`), because it is a
+ * the exclusions of the room's list of people, because it is a
  * statement about that roster: not you, nobody it hides (`hiddenInRooms`: a block
  * either way, a closed pair, anybody you reported, a friend),
  * nobody with "show online status" off (in the room, counted in

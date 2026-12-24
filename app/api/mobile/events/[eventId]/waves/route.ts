@@ -109,7 +109,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const fromUserId = authUser.userId
 
     /*
-     * For your crew: the crew like's door and rules (`likePersonAsCrew`), its
+     * For your crew: the crew wave's rules (`likePersonAsCrew`), its
      * 30 a day counted before anybody is looked at (SCRUM-1050), and the C7
      * answer — every refusal about them reads as a wave that stood.
      */
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const overDay = await rateLimit(request, userLimit("crewLikeDay", "crew-like-day", fromUserId))
       if (overDay) return overDay
       if (!toUserId || toUserId === fromUserId) return successResponse({ sent: true, mutual: false })
-      const outcome = await likePersonAsCrew(fromUserId, eventId, parsed.data.asCrewId, toUserId, { wave: true })
+      const outcome = await likePersonAsCrew(fromUserId, eventId, parsed.data.asCrewId, toUserId)
       if (isRefusal(outcome)) return refusalResponse(outcome)
       return successResponse(outcome.blend ? { sent: true, mutual: true, blend: outcome.blend } : { sent: true, mutual: false })
     }

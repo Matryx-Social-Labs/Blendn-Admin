@@ -109,10 +109,6 @@ test("an org's staff member gets the room, not the editor or the roster; the own
   // Nor is the event form theirs: an event they created would refuse them at its own edit screen.
   await page.goto("/dashboard/events/new", { waitUntil: "domcontentloaded" })
   await expect(page).not.toHaveURL(/\/dashboard\/events\/new$/, { timeout: 30_000 })
-  // And the event API answers without the creator, as it does a venue.
-  const api = await page.request.get(`/api/events/${event.id}`)
-  expect(api.status()).toBe(200)
-  expect(await api.json()).not.toHaveProperty("organizer_id")
   await context.close()
 
   // The control: the organisation's owner, same night, keeps the editor and the roster.
@@ -124,7 +120,6 @@ test("an org's staff member gets the room, not the editor or the roster; the own
   for (const name of ["Attendees", "Announcements & sponsors", "QR & link", "Room chat"]) {
     await expect(tabs(ownerPage).getByRole("link", { name, exact: true })).toBeVisible()
   }
-  expect(await (await ownerPage.request.get(`/api/events/${event.id}`)).json()).toHaveProperty("organizer_id")
   await ownerContext.close()
 
   // Read back: nothing the staff member opened changed the night.

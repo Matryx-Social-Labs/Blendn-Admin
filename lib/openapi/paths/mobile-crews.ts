@@ -103,7 +103,7 @@ const CrewCardSchema = z
     tags: z.array(Tag),
     intent: z.array(Intent),
     youLiked: z.boolean().describe("Whether your side liked or waved at this crew tonight. Never whether they liked you"),
-    youWaved: z.boolean().describe("Whether your side waved at this crew tonight (\"✓ Waved\"). A like from an installed build is `youLiked` only"),
+    youWaved: z.boolean().describe("Whether your side waved at this crew tonight (\"✓ Waved\"). A secret like from before is `youLiked` only"),
     wavedAtYou: z
       .boolean()
       .describe(
@@ -380,28 +380,6 @@ registry.registerPath({
 })
 
 registry.registerPath({
-  method: "post",
-  path: "/api/mobile/crews/{crewId}/here",
-  tags,
-  summary: "\"We're here\"",
-  description:
-    CREW_404 +
-    "You must be checked in at the event now (403 otherwise); nobody else is checked in by this — each member checks in by their own GPS. " +
-    "Writes a line in the crew chat (type `system`, metadata `{ kind: \"crew_here\", eventId, occurrenceId }`) and pushes every other " +
-    "member who has not muted the crew chat or blocked you — once per person per crew per occurrence (`repeated: true` after that; the " +
-    "line itself is the record, so it holds across restarts). Somebody who turned notifications off gets the bell line, not a push. " +
-    "The push (`data`: `crewId`, `chatGroupId`, `occurrenceId`, `count` — how many it names) names who is in with the crew by first name (\"Priya and Arjun are in. Hold to Blend’n when you get there.\"; a member " +
-    "already in gets the names only), never who is not, never a place, and never anybody kept apart from that recipient. " +
-    "`POST /events/{eventId}/checkin` with `withCrewId` runs this same write. 403 when the host turned crews off.",
-  security: bearerAuth,
-  request: { params: crewParams, body: json(z.object({ eventId: z.string().uuid() })) },
-  responses: {
-    200: { description: "Told", ...json(wrap(z.object({ notified: z.number().int(), repeated: z.boolean() }))) },
-    ...standardErrors,
-  },
-})
-
-registry.registerPath({
   method: "get",
   path: "/api/mobile/events/{eventId}/crews",
   tags,
@@ -462,45 +440,26 @@ const BlendRef = z.object({ blendId: z.string().uuid(), chatGroupId: z.string().
 
 registry.registerPath({
   method: "post",
-  path: "/api/mobile/events/{eventId}/crews/{crewId}/like",
-  tags,
-  summary: "Like a crew here now",
-  description:
-    "You must be checked in here now (403). With `asCrewId` (one of your crews here — two of you checked in, 403 otherwise) it is crew → crew, " +
-    "on your crew's behalf: no vote, and your crew chat says \"liked <crew> for the crew\". Without it, it is you → crew: you must have opted in " +
-    "to crews tonight (403), and the crew must have room for one more and be 6 or fewer active members. " +
-    "403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept apart from anybody on the other (a block or a " +
-    "closed conversation — asked again inside the transaction that would write the like, so nothing is stored), two crews sharing a member, " +
-    "or a guardrail about the other side is the same 404. If they liked you back, `blend` is the one Mix room it made — two likes at the " +
-    "same instant still make one; a Mix between you that has closed answers `blend: null`, and a like may stay without a Mix for good, one liked back included, answered like any other. Liking twice is liking once. Nothing anywhere " +
-    "says who liked first. The Mix's room is the people checked in on either side at that moment (and the person): somebody who arrives " +
-    "later is not in it. 30 crew likes a day per person, this door and a like of a person with `asCrewId` together: 429 " +
-    "`RATE_LIMITED` with `retryAfter`, before anything is looked at.",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),
-    body: json(z.object({ asCrewId: z.string().uuid().optional() })),
-  },
-  responses: {
-    200: { description: "Liked", ...json(wrap(z.object({ liked: z.literal(true), blend: BlendRef.nullable() }))) },
-    ...standardErrors,
-  },
-})
-
-registry.registerPath({
-  method: "post",
   path: "/api/mobile/events/{eventId}/crews/{crewId}/wave",
   tags,
   summary: "Wave for {crew}: wave at a crew here now",
   description:
-    "The like above, shown to the crew it is for (crews 5-A): the same body, guardrails, refusals, Mix and limits — likes and waves share " +
-    "the 30 a day. Their crew chat gets a system line, \"Nebula waved at your crew\" (`metadata: { kind: \"crew_waved\", eventId, occurrenceId, fromCrewId }`), " +
+    "You must be checked in here now (403). With `asCrewId` (one of your crews here — two of you checked in, 403 otherwise) it is crew → crew, " +
+    "on your crew's behalf, no vote. Without it, it is you → crew: you must have opted in to crews tonight (403), and the crew must have room " +
+    "for one more and be 6 or fewer active members. 403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept " +
+    "apart from anybody on the other (a block or a closed conversation — asked again inside the transaction that would write the wave, so " +
+    "nothing is stored), two crews sharing a member, or a guardrail about the other side is the same 404. 30 crew waves a day per person, " +
+    "this door and a wave at a person with `asCrewId` together: 429 `RATE_LIMITED` with `retryAfter`, before anything is looked at.\n\n" +
+    "Their crew chat gets a system line, \"Nebula waved at your crew\" (`metadata: { kind: \"crew_waved\", eventId, occurrenceId, fromCrewId }`), " +
     "or for a person's wave \"<their pseudonym here> waved at the crew\" (`fromUserId`: their handle in this room, which Wave back sends " +
-    "to `POST /events/:id/matches/likes` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
-    "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave or a like back opens the one Mix, and a wave that makes " +
-    "it pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line. Waving twice is waving once; a wave over your side's " +
-    "own earlier like tells them once. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
-    "`answered` (this crew has waved or liked back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
+    "to `POST /events/:id/waves` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
+    "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave back opens the one Mix (`blend`), and " +
+    "pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line; two waves at the same instant still make one, and a Mix " +
+    "between you that has closed answers `blend: null`. Its room is the people checked in on either side at that moment (and the person): " +
+    "somebody who arrives later is not in it. A secret like from before (SCRUM-663) counts as a wave nobody was told of: a wave back at it opens " +
+    "the Mix, and a wave over your side's own tells them once. Waving twice is waving once. A wave may stay without a Mix for good, one " +
+    "waved back included, answered like any other. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
+    "`answered` (this crew has waved back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),
@@ -523,7 +482,7 @@ registry.registerPath({
   description:
     "Owner 2026-11-13: a crew's Block hides that crew from you, never a block of its members. Only you: the crew is not told, your " +
     "crewmates still see it, and a Mix it makes with your crew opens for you as for everyone. Its card is gone from every room for you, " +
-    "and your like or wave at it is the 404 of a crew not here. Hiding twice is hiding once. 404 for a crew that is not there, has " +
+    "and your wave at it is the 404 of a crew not here. Hiding twice is hiding once. 404 for a crew that is not there, has " +
     "ended, or is yours. \"Hide this crew tonight\" is the app's alone.",
   security: bearerAuth,
   request: { params: z.object({ crewId: z.string().uuid() }) },

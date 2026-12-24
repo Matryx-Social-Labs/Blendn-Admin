@@ -4,10 +4,10 @@ import { logger } from "@/lib/logger"
 import { emitRoomMatch } from "@/lib/socket-server"
 
 /**
- * Tell both people, live, that a like just became mutual.
+ * Tell both people, live, that a wave was just returned.
  *
- * `POST /matches/likes` answers the person who tapped and `notifyMatch` pushes
- * the earlier liker with a body that names nobody. This is the in-app half:
+ * `POST /events/:id/waves` answers the person who tapped and `notifyMatch` pushes
+ * the one who waved first, with a body that names nobody. This is the in-app half:
  * the Room is open on both phones more often than not, and a match that only
  * arrives by push or on the next refresh is a match that happened somewhere
  * else.
@@ -20,11 +20,11 @@ import { emitRoomMatch } from "@/lib/socket-server"
  * be shown, so an unearned name is never even read, let alone sent — and no
  * photo is sent at all.
  *
- * A separate module rather than a line in `likeAtEvent`, so the matching
+ * A separate module rather than a line in `openIfMutual`, so the matching
  * library does not pull the socket server (and its JWT verifier) into
  * everything that ranks a room.
  *
- * Never rejects: it runs after the like has committed, and a failed emit must
+ * Never rejects: it runs after the wave has committed, and a failed emit must
  * not turn a match into a 500.
  */
 export async function announceRoomMatch(eventId: string, conversationId: string): Promise<void> {

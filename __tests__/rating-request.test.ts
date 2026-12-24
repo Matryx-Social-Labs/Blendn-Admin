@@ -225,11 +225,10 @@ describe("it is reachable", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "")
 
-  it("runs on the reminder sweeper every server starts, and on the cron route", () => {
-    // The reminder shipped with a cron route and nothing calling it; this one must not.
+  it("runs on the reminder sweeper every server starts", () => {
+    // The reminder shipped with nothing calling it; this one must not.
     expect(code("lib/reminder-sweeper.ts")).toMatch(/await sendRatingRequests\(\)/)
     expect(code("lib/background.ts")).toMatch(/startReminderSweeper\(\)/)
-    expect(code("app/api/cron/event-reminders/route.ts")).toMatch(/await sendRatingRequests\(\)/)
   })
 
   it("the window reaches the next 10:00 from any end, with slack, and not the whole history", () => {

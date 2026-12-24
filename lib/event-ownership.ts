@@ -14,7 +14,7 @@ import { Refusal } from "./refusal"
  * `eventPermissions` could never match the organiser branch, and an organiser
  * could not edit the event they had just created.
  *
- * `GET /api/events` survived only because of a legacy `organizer_id` clause
+ * The events list survived only because of a legacy `organizer_id` clause
  * described in the code as being "kept so an event created before organisations
  * existed stays visible to its creator". That shim was load-bearing for every
  * event in the database.

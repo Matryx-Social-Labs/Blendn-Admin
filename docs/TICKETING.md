@@ -35,8 +35,8 @@ that authorizes for itself, and answers in a sentence.
 | `admitTicket` | `admitAtDoor` (`lib/ticket-door.ts`) | canOperate, checked before any attempt counts. 30 attempts a minute per operator at the event, 300 a minute for the event, then `redeemTicket` (one conditional UPDATE). Answers a code, the type and a time: never a person. |
 
 A cancelled event refunds every paid order in full through the cancel paths
-that already exist (the dashboard and mobile event PATCH routes, the admin
-status move): `refundAllOnCancel` calls `cancelEventRefundAll` after the cancel
+that already exist (the dashboard event PATCH route, the admin status
+move): `refundAllOnCancel` calls `cancelEventRefundAll` after the cancel
 commits and never throws; a refund Razorpay cannot make now is claimed and the
 reconcile job retries it.
 

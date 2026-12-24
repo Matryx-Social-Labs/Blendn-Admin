@@ -36,7 +36,6 @@ export function generateOpenApiDocument() {
         "API for the Blendn event discovery and social platform. " +
         "Mobile endpoints use JWT Bearer authentication. " +
         "Dashboard endpoints use NextAuth session cookies. " +
-        "Note: `/api/mobile/v1/*` is rewritten to `/api/mobile/*` by middleware — both URL prefixes work identically. " +
         "Bad input is a 4xx, never a 500: a path id or cursor that cannot be a row, or a body that is not JSON, answers 400 (see docs/API.md). " +
         "Every `/api/mobile` request can also be refused before its route runs: 426 `UPDATE_REQUIRED` when `X-App-Version` " +
         "is a plain version below the server's minimum (never when the header is absent, `unknown` or unparsable), and " +
@@ -62,7 +61,6 @@ export function generateOpenApiDocument() {
       { name: "Dashboard Announcements", description: "Event announcements" },
       { name: "Dashboard Sponsored Messages", description: "Recurring sponsored messages in chat" },
       { name: "Dashboard Uploads", description: "Admin file uploads" },
-      { name: "Cron", description: "Scheduled tasks (internal)" },
       { name: "Public share", description: "Unauthenticated reads for the landing site's event and venue pages (server to server)" },
       { name: "System", description: "Health check" },
     ],

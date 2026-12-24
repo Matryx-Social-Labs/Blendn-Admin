@@ -110,9 +110,9 @@ export function mayUseConversation(
  * checked in — which is precisely the cross-event correlation the pseudonyms
  * exist to prevent, plus a record of which real accounts attended which events.
  *
- * The REST twin of this hole was closed: `GET /events/:id/checkins` answers
- * *"Check in to see who else is here"* with a 403. The socket side kept
- * broadcasting the same information to strangers.
+ * The REST side of this hole was closed first (the room's list of people asks
+ * for a check-in). The socket side kept broadcasting the same information to
+ * strangers.
  *
  * The roster now lives in `canJoinEventRoom` below, and this room carries a
  * bare count. That split is not new — `event:ops:{id}` was separated from this
@@ -170,9 +170,8 @@ export async function canJoinEvent(userId: string, eventId: string): Promise<boo
  * row for this event. Not an RSVP and not curiosity — the room is for the
  * people in it, which is the premise the whole product rests on.
  *
- * Checked-out attendees keep their seat deliberately. `GET .../checkins`
- * already draws that line: it lists `status: "checked_in"` while matches select
- * on `check_in_time IS NOT NULL`, because "was here" and "is here" are
+ * Checked-out attendees keep their seat deliberately: matches select on
+ * `check_in_time IS NOT NULL`, because "was here" and "is here" are
  * different questions. Someone who stepped out and is still talking to the room
  * should not have the roster go silent on them.
  */
