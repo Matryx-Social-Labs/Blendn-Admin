@@ -1,5 +1,5 @@
 import { logger } from "./logger"
-import { Server as HttpServer } from "http"
+import { Server as HttpServer, type IncomingMessage } from "http"
 import { Server, Socket, type RemoteSocket } from "socket.io"
 import { verifyAccessToken, accountBlockReason } from "./mobile-auth"
 import { db } from "./db"
@@ -65,12 +65,16 @@ function currentIo(): Server<ClientToServerEvents, ServerToClientEvents> | null 
   return shared.__blendnSocketIo ?? null
 }
 
-// Kept in sync with ALLOWED_ORIGINS in middleware.ts
+// The socket server's own list, not middleware.ts's: a page passes by it or by the host it is served from.
 const ALLOWED_ORIGINS = [
   "https://api.blendn.app",
   "https://blendn.app",
   process.env.NEXTAUTH_URL,
 ].filter(Boolean) as string[]
+
+/** The one origin rule, for both transports and both of the library's gates in `initSocketServer`. */
+const originAllowed = (req: Pick<IncomingMessage, "headers">) =>
+  socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS)
 
 // Socket events
 export interface ServerToClientEvents {
@@ -998,23 +1002,14 @@ export function emitReads(readerId: string, reads: ReadonlyArray<readonly [strin
  */
 export function initSocketServer(httpServer: HttpServer): Server {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
-    cors: {
-      // Native mobile clients (Expo/React Native WebSocket) don't send an Origin
-      // header, so `origin` is undefined for them and always allowed. Browser
-      // clients (e.g. the admin dashboard) are restricted to the same allow-list
-      // middleware.ts uses for HTTP CORS.
-      origin: (origin, callback) => {
-        if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-          callback(null, true)
-        } else {
-          callback(new Error("Not allowed by CORS"))
-        }
-      },
-      methods: ["GET", "POST"],
-    },
-    // CORS covers the polling transport only; a WebSocket upgrade is not bound by it, so the handshake is checked here.
-    allowRequest: (req, callback) =>
-      callback(null, socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS)),
+    // The library asks `cors` before it answers any request of either transport, a WebSocket upgrade included, and an
+    // error is its 400.
+    cors: (req, callback) =>
+      originAllowed(req)
+        ? callback(null, { origin: true, methods: ["GET", "POST"] })
+        : callback(new Error("Not allowed by CORS")),
+    // The same question at the handshake, for a library version that does not run `cors` on an upgrade.
+    allowRequest: (req, callback) => callback(null, originAllowed(req)),
     pingTimeout: 60000,
     pingInterval: 25000,
   })
