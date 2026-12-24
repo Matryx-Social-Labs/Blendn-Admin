@@ -3,6 +3,7 @@ import { NextRequest } from "next/server"
 import { getAuthenticatedUser, revokeRefreshToken } from "@/lib/mobile-auth"
 import { endPhoneSessions, phoneSessionsEnded } from "@/lib/session-end"
 import { db } from "@/lib/db"
+import { performCheckout } from "@/lib/checkout"
 import { auditLog, getRequestIp } from "@/lib/audit-log"
 import {
   successResponse,
@@ -33,10 +34,16 @@ import { readOptionalJson } from "@/lib/api-input"
  *          │
  *          ├─ refreshToken given ─> revoke that session  ─> delete THIS device's push token
  *          └─ absent             ─> revoke every session ─> delete EVERY push token
+ *                    either way, no session left ─> check out of the room they are in
  * ```
  *
  * Signing out everywhere means everywhere. A device still holding a token after
  * "signed out from all devices" is the same bug with a longer name.
+ *
+ * The check-in goes with the LAST phone and not before (SCRUM-1330): a person
+ * signed in on two phones is still in the room when one of them signs out, and
+ * with none left nothing pings for them, so they would stay in the count until
+ * the day is over.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -97,6 +104,8 @@ export async function POST(request: NextRequest) {
       scope: scopeToOneDevice ? "device" : "all",
     })
 
+    await checkOutWithTheLastPhone(authUser.userId)
+
     auditLog({
       userId: authUser.userId,
       action: revokedAll ? "signout_all" : "signout",
@@ -112,5 +121,24 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     logger.error("Signout error", { error: error instanceof Error ? error.message : String(error) })
     return serverErrorResponse("Failed to sign out")
+  }
+}
+
+/**
+ * Ends the open check-in when no phone session is left. A refresh stores the
+ * new token and revokes the old one in one transaction, so a refresh in flight
+ * never reads as none. A failure here is logged and the sign-out stands: the
+ * session is already over, and answering 500 would tell the app it is not.
+ */
+async function checkOutWithTheLastPhone(userId: string): Promise<void> {
+  try {
+    const now = new Date()
+    const live = await db.mobile_refresh_tokens.count({ where: { user_id: userId, revoked_at: null, expires_at: { gt: now } } })
+    if (live > 0) return
+    // At most one (`event_check_ins_one_open_per_user`).
+    const open = await db.event_check_ins.findFirst({ where: { user_id: userId, status: "checked_in" }, select: { id: true } })
+    if (open) await performCheckout(open.id, "manual", now)
+  } catch (error) {
+    logger.error("Check-out at sign-out failed", { userId, error: error instanceof Error ? error.message : String(error) })
   }
 }

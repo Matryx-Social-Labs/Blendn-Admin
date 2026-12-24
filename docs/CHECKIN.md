@@ -121,6 +121,25 @@ correcting an end date by a day should not silently destroy a day's records.
 Days nobody attended are deleted, because an empty row for a day that never ran
 is noise.
 
+### Editing an event people are in
+
+A save that would check out the people inside is refused with a 400, by the days
+it would write (`liveDayRefusal` in `lib/event-change.ts`, SCRUM-1329). For
+every day somebody is checked in to:
+
+- its end may not move **earlier to a time already past**: "People are checked
+  in right now. Set an end time later than now." The sweeper closes everybody an
+  hour after a day's end, so this is what stretching a night into a second day,
+  with a clock time earlier than now, did to the first one;
+- the day may not **leave the schedule**: "People are checked in right now. The
+  day they are at has to stay in the schedule."
+
+An end that stays where it is or moves later is always allowed, and so is
+cancelling, which ends every check-in and tells the people. A save that changes
+the check-in **area** clears "left the area" (`left_area_at`,
+`departure_prompted_at`) for the people inside: they were read against the old
+one, and the next ping judges them against the new.
+
 ### What the metrics say
 
 `lib/attendance.ts`: unique per day, **new** vs **returning**, and retention —
@@ -195,13 +214,29 @@ tests, not by review.
 
 ### The mass-checkout guard
 
-If one sweeper pass would check out more than **25% of a room, it acts on
-nobody** and raises an alert.
+If one sweeper pass would check out **at least five people and more than 25% of a
+room**, it checks out none of them and **holds them for fifteen minutes**
+(`DEPARTURE_HOLD_MS`, three passes). The trip is logged; the host is not told yet
+that the count may be high.
 
 A venue whose wifi dies produces readings identical to everyone leaving at once.
-Emptying the room on the organizer's screen would read as an evacuation, and
-they are far better served by "this count is unreliable" than by a confidently
-wrong number.
+Emptying the room on the organizer's screen would read as an evacuation.
+
+The hold is a time on each held row (`departure_prompted_at`, named for a prompt
+that was never sent), so a restart does not start it again. In that time:
+
+- a held person whose phone answers from inside is cleared by that ping and stays;
+- a held person is not counted toward a later trip: a second burst is judged on
+  its own, and held on its own clock;
+- a held person whose own phone pings from outside is checked out by that ping at
+  once, because the guard is the sweeper's and the presence route has none.
+
+Whoever is still out is checked out on the first pass at which the hold has run
+out. So when a venue really loses its signal, the people it read as outside are
+held fifteen minutes and then checked out, though they may still be there: at an
+event that lowers the count, and at a venue day it also closes the room to them.
+Without an end the guard tripped again on the same people every pass and the
+count stayed high until the day was over (SCRUM-1331).
 
 Days that simply *ended* are exempt from the guard, or a finished event would
 never empty.
@@ -241,6 +276,11 @@ Manual and event-switch still do. At a venue day every checkout cuts it — see
 Go Live. Reasons: `manual` → `user`, `switched_event` → `switch`, `left_area`
 and `occurrence_ended` → `sweeper`, `expired` → `expired`, `event_started` →
 `ended`.
+
+**Signing out ends the check-in with the last phone** (SCRUM-1330), as `manual`:
+`POST /auth/signout` checks the person out when no other phone session (an
+unrevoked, unexpired refresh token) is left, so signing out of every phone always
+does. While another phone is signed in they stay in the room.
 
 **One open check-in per person** (SCRUM-705), in the database: the partial
 unique index `event_check_ins_one_open_per_user` (`WHERE status =

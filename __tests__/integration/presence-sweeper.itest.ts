@@ -3,13 +3,21 @@
 // cannot load it. Free in production, where server.ts loads socket-server
 // anyway; stubbed here so the sweeper can be tested at all.
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
-import { sweepPresence, MASS_CHECKOUT_THRESHOLD, MASS_CHECKOUT_FLOOR } from "@/lib/presence-sweeper"
+import { NextRequest } from "next/server"
+
+import { sweepPresence, MASS_CHECKOUT_THRESHOLD, MASS_CHECKOUT_FLOOR, SWEEP_INTERVAL_MS } from "@/lib/presence-sweeper"
 import { getOccupancy } from "@/lib/occupancy"
 import { DEPARTURE_GRACE_MINUTES, DEPARTURE_ALLOWANCE_MINUTES } from "@/lib/presence"
 import { seatAtTheDoor } from "@/lib/check-in-core"
+import { db as appDb } from "@/lib/db"
+import { signAccessToken } from "@/lib/mobile-auth"
 
 import { db, closeDb, makeUser, testId } from "./helpers"
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const presenceRoute = require("@/app/api/mobile/events/[eventId]/presence/route") as typeof import("@/app/api/mobile/events/[eventId]/presence/route")
 
 /**
  * The sweeper, against real rows.
@@ -153,7 +161,6 @@ describe("the sweeper acts on time passing", () => {
     const { eventId, occurrenceId } = await liveEvent()
     const gone = await present(eventId, occurrenceId, "g1", {
       left_area_at: ago(120),
-      departure_prompted_at: ago(DEPARTURE_ALLOWANCE_MINUTES + 5),
     })
     for (const l of ["g2", "g3", "g4", "g5"]) await present(eventId, occurrenceId, l)
 
@@ -176,7 +183,6 @@ describe("the sweeper acts on time passing", () => {
     const { eventId, occurrenceId } = await liveEvent()
     await present(eventId, occurrenceId, "i1", {
       left_area_at: ago(120),
-      departure_prompted_at: ago(DEPARTURE_ALLOWANCE_MINUTES + 5),
     })
     for (const l of ["i2", "i3", "i4", "i5"]) await present(eventId, occurrenceId, l)
 
@@ -214,7 +220,7 @@ describe("the mass-checkout guard", () => {
     const result = await sweepPresence()
     expect(result.guarded).toContain(eventId)
     expect(result.checkedOut).toBe(0)
-    // Everyone still counted. The organiser gets an alert, not a wrong number.
+    // Everyone still counted.
     expect((await getOccupancy(eventId)).inside).toBe(8)
   })
 
@@ -248,7 +254,6 @@ describe("the mass-checkout guard", () => {
     const { eventId, occurrenceId } = await liveEvent()
     await present(eventId, occurrenceId, "t1", {
       left_area_at: ago(120),
-      departure_prompted_at: ago(DEPARTURE_ALLOWANCE_MINUTES + 5),
     })
     for (const l of ["t2", "t3", "t4", "t5", "t6"]) await present(eventId, occurrenceId, l)
 
@@ -282,6 +287,125 @@ describe("the mass-checkout guard", () => {
     expect(MASS_CHECKOUT_THRESHOLD).toBeLessThan(1)
     expect(MASS_CHECKOUT_FLOOR).toBeGreaterThan(1)
     expect(Number.isInteger(MASS_CHECKOUT_FLOOR)).toBe(true)
+  })
+})
+
+describe("the guard's hold (SCRUM-1331)", () => {
+  /*
+   * A tripped guard counted the same people again every pass, tripped again,
+   * and closed nobody until the day was over. Now it holds them for three
+   * passes: a phone that answers from inside stays, the rest go.
+   */
+  const HOLD = 3 * SWEEP_INTERVAL_MS
+  const LONG_OUT = { left_area_at: ago(120) }
+
+  /** Eighteen in the room, `out` of them read outside for two hours. */
+  async function roomOf18(label: string, out: number) {
+    const { eventId, occurrenceId } = await liveEvent()
+    const rows = []
+    for (let i = 0; i < 18; i++) rows.push(await present(eventId, occurrenceId, `${label}${i}`, i < out ? LONG_OUT : {}))
+    return { eventId, rows, stillIn: async () => (await getOccupancy(eventId)).inside }
+  }
+  const leave = (rows: { id: string }[]) =>
+    db.event_check_ins.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: LONG_OUT })
+
+  it("holds a burst of 5 of 18 once; the one who pings from inside stays, the other four go when the hold has run out and not before", async () => {
+    const { eventId, rows, stillIn } = await roomOf18("ho", 5)
+    const [back] = rows
+    const tripped = new Date()
+
+    expect((await sweepPresence(tripped)).guarded).toContain(eventId)
+    expect(await stillIn()).toBe(18)
+
+    const ping = await presenceRoute.POST(
+      new NextRequest(`http://localhost/api/mobile/events/${eventId}/presence`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${signAccessToken(back.user_id, `${back.user_id}@itest.invalid`)}`, "content-type": "application/json" },
+        body: JSON.stringify({ latitude: LAT, longitude: LNG, accuracy: 10 }),
+      }),
+      { params: Promise.resolve({ eventId }) }
+    )
+    expect(((await ping.json()) as { data: { status: string } }).data.status).toBe("inside")
+
+    // A pass a millisecond short of the hold: nobody goes, and it does not trip again.
+    expect((await sweepPresence(new Date(tripped.getTime() + HOLD - 1))).guarded).not.toContain(eventId)
+    expect(await stillIn()).toBe(18)
+
+    // A pass at the hold exactly.
+    expect((await sweepPresence(new Date(tripped.getTime() + HOLD))).guarded).not.toContain(eventId)
+    expect(await stillIn()).toBe(14)
+    const stayed = await db.event_check_ins.findUniqueOrThrow({ where: { id: back.id } })
+    expect(stayed).toMatchObject({ status: "checked_in", left_area_at: null, departure_prompted_at: null })
+  })
+
+  it("does not count the held toward a few more who leave: those go at once", async () => {
+    const { eventId, rows, stillIn } = await roomOf18("fe", 5)
+    const tripped = new Date()
+    await sweepPresence(tripped)
+
+    await leave(rows.slice(5, 8))
+    const next = await sweepPresence(new Date(tripped.getTime() + SWEEP_INTERVAL_MS))
+    expect(next.guarded).not.toContain(eventId)
+    expect(await stillIn()).toBe(15)
+  })
+
+  it("holds each later burst on its own clock", async () => {
+    const { eventId, rows, stillIn } = await roomOf18("se", 5)
+    const first = new Date()
+    await sweepPresence(first)
+
+    await leave(rows.slice(5, 10))
+    const second = new Date(first.getTime() + SWEEP_INTERVAL_MS)
+    expect((await sweepPresence(second)).guarded).toContain(eventId)
+    expect(await stillIn()).toBe(18)
+
+    // A third trips the very pass at which the first one's hold runs out: the first five still go.
+    await leave(rows.slice(10, 15))
+    const third = new Date(first.getTime() + HOLD)
+    expect((await sweepPresence(third)).guarded).toContain(eventId)
+    expect(await stillIn()).toBe(13)
+
+    await sweepPresence(new Date(second.getTime() + HOLD))
+    expect(await stillIn()).toBe(8)
+    await sweepPresence(new Date(third.getTime() + HOLD))
+    expect(await stillIn()).toBe(3)
+  })
+
+  it("puts no mark on somebody whose phone answers between the pass's read and its mark", async () => {
+    const { eventId, rows } = await roomOf18("ra", 5)
+    const [back] = rows
+    const read = appDb.event_check_ins.findMany.bind(appDb.event_check_ins)
+    const spy = jest.spyOn(appDb.event_check_ins, "findMany").mockImplementationOnce((async (args: never) => {
+      const open = await read(args)
+      await db.event_check_ins.update({ where: { id: back.id }, data: { left_area_at: null } })
+      return open
+    }) as never)
+    try {
+      expect((await sweepPresence()).guarded).toContain(eventId)
+    } finally {
+      spy.mockRestore()
+    }
+    const row = await db.event_check_ins.findUniqueOrThrow({ where: { id: back.id } })
+    expect(row).toMatchObject({ status: "checked_in", left_area_at: null, departure_prompted_at: null })
+  })
+
+  it("is on the row, so a restart between two passes changes nothing", async () => {
+    const { eventId, stillIn } = await roomOf18("re", 5)
+    const tripped = new Date()
+    expect((await sweepPresence(tripped)).guarded).toContain(eventId)
+
+    // The process that comes back has its own copy of the module and none of the first one's memory.
+    let restarted!: typeof import("@/lib/presence-sweeper")
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      restarted = require("@/lib/presence-sweeper")
+    })
+    expect(restarted.sweepPresence).not.toBe(sweepPresence)
+
+    expect((await restarted.sweepPresence(new Date(tripped.getTime() + HOLD - 1))).guarded).not.toContain(eventId)
+    expect(await stillIn()).toBe(18)
+    await restarted.sweepPresence(new Date(tripped.getTime() + HOLD))
+    expect(await stillIn()).toBe(13)
   })
 })
 

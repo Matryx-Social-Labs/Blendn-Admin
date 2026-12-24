@@ -139,15 +139,14 @@ describe("C4 — the prompt is gone, and so is the question nobody was asked", (
     expect(out.reason).toBe("left_area")
   })
 
-  it("stops reading and writing departure_prompted_at", () => {
+  it("leaves departure_prompted_at to the sweeper's guard", () => {
     /*
-     * The column is left in place rather than migrated away — the same call the
-     * plan makes for `event_check_ins.kind`: cheaper than a migration, and
-     * re-adding the concept later is then additive. What matters is that
-     * nothing depends on it.
+     * The prompt's column holds something else now: when the mass-checkout
+     * guard held this departure (`DEPARTURE_HOLD_MS`, SCRUM-1331). It decides
+     * nothing here: whether somebody has left is `lib/presence.ts`, which does
+     * not know it, and a ping may clear it and never set it.
      */
     expect(code("lib/presence.ts")).not.toMatch(/departurePromptedAt/)
-    expect(code("lib/presence-sweeper.ts")).not.toMatch(/departure_prompted_at: true/)
     expect(code("app/api/mobile/events/[eventId]/presence/route.ts")).not.toMatch(
       /departure_prompted_at: now/
     )

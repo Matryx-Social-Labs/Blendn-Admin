@@ -903,6 +903,9 @@ model event_check_ins {
   /// of sync with what the pings actually said.
   last_seen_at          DateTime? @db.Timestamptz(6)
   left_area_at          DateTime? @db.Timestamptz(6)
+  /// When the mass-checkout guard held this departure (`DEPARTURE_HOLD_MS`,
+  /// lib/presence-sweeper.ts); null otherwise. Cleared with `left_area_at`,
+  /// always. The name is from a prompt that was never sent.
   departure_prompted_at DateTime? @db.Timestamptz(6)
   /// When a Go Live window at a venue ends (step 4). Null for an event
   /// check-in, which ends with the event or a checkout.
