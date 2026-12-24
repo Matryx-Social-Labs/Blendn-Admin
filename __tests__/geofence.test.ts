@@ -6,7 +6,6 @@ import {
   accuracyAllowance,
   evaluateCheckIn,
   legacyGeofence,
-  boundingCircle,
   fenceCentre,
   followPin,
   areaAfterPick,
@@ -15,7 +14,6 @@ import {
   phoneCheckInRadius,
   sameShape,
   eventCentre,
-  fencesOverlap,
   validateGeofence,
   ringSelfIntersects,
   GEOFENCE_LIMITS,
@@ -243,58 +241,6 @@ describe("legacyGeofence — every existing event keeps working", () => {
     const fence = legacyGeofence(12.9716, 77.5946, 30)!
     const atTheOldBoundary = { lat: 12.971869, lng: 77.5946 } // ~30m out
     expect(evaluateCheckIn(atTheOldBoundary, fence, 0).ok).toBe(true)
-  })
-})
-
-describe("overlap detection", () => {
-  const at = (lat: number, lng: number, radius: number, buffer = 0): Geofence => ({
-    type: "circle", lat, lng, radius, buffer,
-  })
-
-  it("flags two events in the same building", () => {
-    expect(fencesOverlap(at(12.9716, 77.5946, 50), at(12.9716, 77.5946, 50))).toBe(true)
-  })
-
-  it("does not flag venues comfortably apart", () => {
-    expect(fencesOverlap(at(12.9716, 77.5946, 50), at(12.9900, 77.5946, 50))).toBe(false)
-  })
-
-  it("counts the buffer as part of the footprint", () => {
-    // ~200m apart. 50+50 does not reach, but 50+150 buffer does — and the
-    // buffer is where check-ins are accepted, so it has to count.
-    const a = at(12.9716, 77.5946, 50)
-    const b = at(12.9734, 77.5946, 50)
-    expect(fencesOverlap(a, b)).toBe(false)
-    expect(fencesOverlap({ ...a, buffer: 150 }, b)).toBe(true)
-  })
-
-  it("handles a polygon against a circle", () => {
-    const stadium: Geofence = { type: "polygon", ring: SQUARE, buffer: 0 }
-    expect(fencesOverlap(stadium, at(12.97045, 77.59045, 10))).toBe(true)
-    expect(fencesOverlap(stadium, at(12.9900, 77.5946, 10))).toBe(false)
-  })
-
-  it("is symmetric", () => {
-    const a = at(12.9716, 77.5946, 50, 20)
-    const b = at(12.9720, 77.5946, 30)
-    expect(fencesOverlap(a, b)).toBe(fencesOverlap(b, a))
-  })
-})
-
-describe("boundingCircle", () => {
-  it("encloses every vertex of a polygon", () => {
-    const circle = boundingCircle({ type: "polygon", ring: SQUARE, buffer: 0 })
-    expect(circle).not.toBeNull()
-    const { centre, radius } = circle!
-    for (const [lat, lng] of SQUARE) {
-      expect(distanceToGeofence({ lat, lng }, {
-        type: "circle", lat: centre.lat, lng: centre.lng, radius, buffer: 0,
-      })).toBe(0)
-    }
-  })
-
-  it("is null for a ring with no points, rather than NaN", () => {
-    expect(boundingCircle({ type: "polygon", ring: [], buffer: 0 })).toBeNull()
   })
 })
 

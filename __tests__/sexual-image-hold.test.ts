@@ -125,6 +125,8 @@ const PATHS: ImagePath[] = [
       await moderateLobbyPhoto(POST, lobbyCheck)
     },
     expectPulled: () => {
+      // The vendor fetches the photo from the private bucket: only a signed URL opens it (SCRUM-427).
+      expect(lobbyCheck).toHaveBeenCalledWith(`${LOBBY_URL}?signed`, expect.anything())
       expect(db.board_posts.updateMany).toHaveBeenCalledWith({
         where: { id: POST, photo_status: "pending" },
         data: { photo_status: "rejected", photo_checked_at: expect.any(Date) },
