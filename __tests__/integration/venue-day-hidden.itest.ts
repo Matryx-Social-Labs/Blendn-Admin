@@ -30,7 +30,6 @@ import { closeDb, db, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const feed = require("@/app/api/mobile/events/route") as typeof import("@/app/api/mobile/events/route")
-const search = require("@/app/api/mobile/events/search/route") as typeof import("@/app/api/mobile/events/search/route")
 const cities = require("@/app/api/mobile/events/cities/route") as typeof import("@/app/api/mobile/events/cities/route")
 const venuesRoute = require("@/app/api/mobile/venues/route") as typeof import("@/app/api/mobile/venues/route")
 const attendance = require("@/app/api/mobile/me/attendance/route") as typeof import("@/app/api/mobile/me/attendance/route")
@@ -188,12 +187,6 @@ async function rows(res: Response, key: string): Promise<Array<{ id: string }>> 
 describe("a venue day never reaches an attendee's discovery (PL-I16)", () => {
   it("is absent from the feed, beside the event at the same venue", async () => {
     const ids = (await rows(await get(feed, `/api/mobile/events?limit=100&search=${TOKEN}`), "events")).map((e) => e.id)
-    expect(ids).toContain(control)
-    expect(ids).not.toContain(day.id)
-  })
-
-  it("is absent from search", async () => {
-    const ids = (await rows(await get(search, `/api/mobile/events/search?q=${TOKEN}&limit=100`), "events")).map((e) => e.id)
     expect(ids).toContain(control)
     expect(ids).not.toContain(day.id)
   })

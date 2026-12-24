@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     /*
      * Someone who exists, and is listed: "Show online status" off is off the roster, and a chat message hands out the
      * poster's room handle, so a handle alone must not reach them. The same answer as an id nobody has, by handle or by
-     * id (SCRUM-904, owner row A-2, decided by lean 2026-10-31; the likes route's rule, SCRUM-669).
+     * id (SCRUM-904, owner row A-2, decided by lean 2026-10-31; the wave route's rule, SCRUM-669).
      */
     const recipient = await db.user.findFirst({
       where: { id: recipientId, ...LISTED_IN_ROSTER, ...REACHABLE },

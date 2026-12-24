@@ -73,14 +73,13 @@ describe("crew invites do not outlive a block or an unfriend", () => {
       .filter((file) => /closeConversation\(|closed_reason:|leaveConversationIn\(|blockPairIn\(/.test(readFileSync(file, "utf8")))
     expect(closers.map((f) => relative(ROOT, f)).sort()).toEqual([
       "app/api/mobile/conversations/[conversationId]/leave/route.ts",
-      "app/api/mobile/conversations/[conversationId]/route.ts",
       "app/api/mobile/message-requests/[requestId]/respond/route.ts",
       "app/api/mobile/users/[userId]/block/route.ts",
     ])
     const missing = closers
       .filter((file) => {
         const src = readFileSync(file, "utf8")
-        // The helper withdraws the invites for its two callers; the block route does its own.
+        // The helper withdraws the invites for its caller; the block route does its own.
         const withdraws = WITHDRAWS.test(src) || /leaveConversationIn\(|blockPairIn\(/.test(src)
         return !withdraws || !/evictBlockedFromBlends\(/.test(src)
       })

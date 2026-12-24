@@ -5,7 +5,7 @@ import { recentlyBlocked } from "@/lib/account-blocklist"
 /**
  * The product-event buffer's flush (lib/product-events.ts): a timer's write, 10 s after the last, that no request
  * waits for. Counted, it landed inside a measured request now and then as one more statement and one more wave, more
- * often on a loaded runner (roster-scope "few waves", 5 for 4, with four jest workers).
+ * often on a loaded runner (5 for 4, with four jest workers).
  */
 const TELEMETRY_FLUSH = /^INSERT INTO "public"\."product_events"/
 
@@ -72,7 +72,7 @@ export function levelsOf(spans: { start: number; end: number }[]): number {
 /**
  * The longest chain of operations each started after the one before it ended: how many times the request waited on
  * the database in series. Counted as levels (`levelsOf`), a read that waited on a quick one could start before a slower
- * sibling of that quick one had ended and be merged into its wave: roster-scope read 4 where its chain is 5, by 3 ms,
+ * sibling of that quick one had ended and be merged into its wave: the roster read 4 where its chain was 5, by 3 ms,
  * and 5 on a loaded runner (SCRUM-1588).
  */
 export function chainOf(spans: { start: number; end: number }[]): number {

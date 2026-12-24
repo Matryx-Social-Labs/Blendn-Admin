@@ -90,7 +90,6 @@ Use `npm run dev`, not `dev:next`, when working on anything touching chat/socket
 
 `middleware.ts` branches request handling by path prefix:
 
-- `/api/mobile/v1/*` is rewritten to `/api/mobile/*` (version stripping) and tagged with `X-API-Version`.
 - `/api/mobile/*` gets CORS headers applied (allowed origins: `api.blendn.app`, `blendn.app`, `NEXTAUTH_URL`) and short-circuits `OPTIONS` preflight.
 - `/dashboard/*` requires a NextAuth session token; users with `role === "attendee"` are redirected away (attendees are mobile-only, never get dashboard access).
 - `/` and `/login` redirect already-authenticated non-attendee users straight to `/dashboard`.

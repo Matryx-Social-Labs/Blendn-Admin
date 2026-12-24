@@ -60,7 +60,7 @@ export const NIGHT_PEOPLE_DEFAULT_LIMIT = 30
 export const NIGHT_PEOPLE_MAX_LIMIT = 50
 
 export interface NightPerson {
-  /** Their handle in this room (`rh_…`), never the account id. `POST /matches/likes` and message requests take it. */
+  /** Their handle in this room (`rh_…`), never the account id. `POST /events/:id/waves` and message requests take it. */
   userId: string
   /** The room's pseudonym, or their name where the room already names them (they revealed here). */
   displayName: string

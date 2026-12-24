@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
+import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema } from "./common"
 
 // Request schemas
 export const SendMessageRequestSchema = z
@@ -25,15 +25,6 @@ export const SendDMRequestSchema = z
       "Words only (SCRUM-1165). A send carrying `mediaUrl`, with or without `text`, is 403 FORBIDDEN \"Photos can’t be sent in messages yet.\" and nothing is stored.",
   })
 
-export const CreateConversationRequestSchema = z
-  .object({
-    otherUserId: UserRefParamSchema.openapi({
-      description:
-        "A user id, or a room handle for someone the caller may already see (`identityVisible`). Any other handle is answered as an unknown user (SCRUM-371).",
-    }),
-  })
-  .openapi("CreateConversationRequest")
-
 // Response schemas
 const ChatUserSchema = z.object({
   id: z.string(),
@@ -43,7 +34,7 @@ const ChatUserSchema = z.object({
 
 /** The other person of a direct conversation: their id until they reveal to you is a conversation handle (`rh_…`), yours is always your real id. */
 const DmUserSchema = ChatUserSchema.extend({
-  id: z.string().describe("A conversation-scoped handle until they reveal to you, then their account id. Accepted by block, report and `POST /conversations`."),
+  id: z.string().describe("A conversation-scoped handle until they reveal to you, then their account id. Accepted by block and report."),
 })
 
 /** A message author in a room: yours real, anybody else's a room handle. */
@@ -189,7 +180,7 @@ export const ChatGroupSchema = z
     fromMatch: z
       .boolean()
       .describe(
-        "Opened from a mutual like rather than an accepted message request. Not derivable client-side: `theyRevealed` is true for BOTH a never-pseudonymous conversation and a revealed match, so it cannot tell them apart."
+        "Opened from a mutual wave rather than an accepted message request. Not derivable client-side: `theyRevealed` is true for BOTH a never-pseudonymous conversation and a revealed match, so it cannot tell them apart."
       ),
     lastMessage: z
       .object({
@@ -271,7 +262,7 @@ export const ChatRoomListItemSchema = z
         content: z.string(),
         type: z
           .string()
-          .describe("The message's kind. A crew's \"liked … for the crew\" line is `system` (metadata kind `crew_like`): preview it without \"You:\". Additive."),
+          .describe("The message's kind. A crew's \"waved at … for the crew\" line is `system` (metadata kind `crew_wave`; `crew_like`, \"liked …\", from before): preview it without \"You:\". Additive."),
         createdAt: z.string().datetime(),
         user: z
           .object({ id: RoomUserRefSchema, name: z.string() })
@@ -399,7 +390,7 @@ export const ConversationSchema = z
   .object({
     id: z.string().uuid(),
     otherUser: DmUserSchema,
-    fromMatch: z.boolean().describe("Opened from a mutual like rather than an accepted message request."),
+    fromMatch: z.boolean().describe("Opened from a mutual wave rather than an accepted message request."),
     pseudonymous: z
       .boolean()
       .describe(
@@ -436,15 +427,6 @@ export const ConversationDetailSchema = z
   })
   .openapi("ConversationDetail")
 
-export const CreateConversationResponseSchema = z
-  .object({
-    id: z.string().uuid(),
-    otherUser: DmUserSchema,
-    createdAt: z.string().datetime(),
-    isNew: z.boolean(),
-  })
-  .openapi("CreateConversationResponse")
-
 export const DMMessageSchema = z
   .object({
     id: z.string().uuid(),
@@ -472,7 +454,6 @@ export const DMMessagesResponseSchema = z
 const schemas = {
   SendMessageRequest: SendMessageRequestSchema,
   SendDMRequest: SendDMRequestSchema,
-  CreateConversationRequest: CreateConversationRequestSchema,
   ChatMessage: ChatMessageSchema,
   RoomWrite: RoomWriteSchema,
   EventChatResponse: EventChatResponseSchema,
@@ -485,7 +466,6 @@ const schemas = {
   ParticipantsResponse: ParticipantsResponseSchema,
   Conversation: ConversationSchema,
   ConversationDetail: ConversationDetailSchema,
-  CreateConversationResponse: CreateConversationResponseSchema,
   DMMessage: DMMessageSchema,
   DMMessagesResponse: DMMessagesResponseSchema,
 }

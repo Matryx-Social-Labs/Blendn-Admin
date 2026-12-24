@@ -53,36 +53,24 @@ function callersOf(name: string): string[] {
 }
 
 describe("event notifications are reachable", () => {
-  it("notifyEventCancelled is called from both cancellation paths", () => {
-    const callers = callersOf("notifyEventCancelled")
-    expect(callers).toContain("app/api/events/[id]/route.ts")
-    expect(callers).toContain("app/api/mobile/events/[eventId]/route.ts")
+  it("notifyEventCancelled is called from the route that cancels", () => {
+    expect(callersOf("notifyEventCancelled")).toContain("app/api/events/[id]/route.ts")
   })
 
   it("notifyEventDetailsChanged is called from the route that can move an event", () => {
-    /*
-     * Dashboard only. The mobile PATCH accepts title, description and status —
-     * none of which is a fact somebody leaves the house for — so it deliberately
-     * does not call this.
-     */
     expect(callersOf("notifyEventDetailsChanged")).toContain("app/api/events/[id]/route.ts")
   })
 
-  it("and cancelled is terminal on both paths, because the people told cannot be untold", () => {
+  it("and cancelled is terminal, because the people told cannot be untold", () => {
     /*
      * Driven 2026-09-13: the editor's confirm said "This cannot be undone",
      * everyone going was pushed "This event has been cancelled", and "Save as
      * draft" then flipped the row to `draft` -- from where Publish reopens it
-     * with nobody told. Both routes refuse the transition with the same words,
-     * now through the one status-move rule (lib/event-status-move.ts), which
-     * answers UNCANCEL_REFUSAL for any move out of cancelled.
+     * with nobody told. The route refuses the transition through the one
+     * status-move rule (lib/event-status-move.ts), which answers
+     * UNCANCEL_REFUSAL for any move out of cancelled.
      */
-    const callers = callersOf("statusMoveRefusalFor")
-    expect(callers).toContain("app/api/events/[id]/route.ts")
-    expect(callers).toContain("app/api/mobile/events/[eventId]/route.ts")
-    for (const rel of ["app/api/events/[id]/route.ts", "app/api/mobile/events/[eventId]/route.ts"]) {
-      expect(stripComments(read(rel))).toMatch(/const moveRefusal = await statusMoveRefusalFor\(event\.id, status, event\.status\)\s*if \(moveRefusal\) return errorResponse\(moveRefusal, 400\)/)
-    }
+    expect(stripComments(read("app/api/events/[id]/route.ts"))).toMatch(/const moveRefusal = await statusMoveRefusalFor\(event\.id, status, event\.status\)\s*if \(moveRefusal\) return errorResponse\(moveRefusal, 400\)/)
     expect(statusMoveRefusal("draft", "cancelled")).toBe(UNCANCEL_REFUSAL)
     expect(statusMoveRefusal("published", "cancelled")).toBe(UNCANCEL_REFUSAL)
     expect(isUncancellingEvent("draft", "cancelled")).toBe(true)
@@ -163,10 +151,9 @@ describe("materialEventChanges only fires for facts people act on", () => {
 
 describe("the reminder is sent once, and by something", () => {
   /*
-   * `sendEventReminders` was correct about its audience, had a cron route in
-   * front of it, and **nothing called that route** — no cron block in
-   * Railway, no scheduled workflow. The one notification the product tells
-   * people it sends was never sent by anything.
+   * `sendEventReminders` was correct about its audience, and **nothing called
+   * it**. The one notification the product tells people it sends was never
+   * sent by anything.
    *
    * It was also not idempotent, and the two defects were hiding each other: the
    * window is fifteen minutes wide, so the moment anything DID schedule it more

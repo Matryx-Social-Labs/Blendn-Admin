@@ -65,8 +65,6 @@ const PEOPLE_SURFACES = [
   "lib/friends-here.ts",
   "lib/waves.ts",
   "lib/room-kind.ts",
-  "app/api/mobile/events/[eventId]/checkins/route.ts",
-  "app/api/mobile/events/[eventId]/matches/likes/route.ts",
   "app/api/mobile/events/[eventId]/waves/route.ts",
   "app/api/mobile/chat/groups/[chatGroupId]/participants/route.ts",
   // Crews and Blends.

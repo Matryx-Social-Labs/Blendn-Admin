@@ -31,8 +31,8 @@ import { recordStatements } from "./statements"
  * counted or listed as here. Real routes against a db:migrate database.
  *
  * The world: three who pinged (V, P1, P2), two silent for 31 minutes (S1, S2),
- * one who checked out (O, the viewer: they attended, so the roster, the deck
- * and the people list open to them, and they are in none of the numbers), and
+ * one who checked out (O, the viewer: they attended, so the deck and
+ * the people list open to them, and they are in none of the numbers), and
  * a host on the room's moderator row.
  */
 
@@ -44,7 +44,6 @@ const r = {
   preview: require("@/app/api/mobile/events/[eventId]/room-preview/route"),
   detail: require("@/app/api/mobile/events/[eventId]/route"),
   list: require("@/app/api/mobile/events/route"),
-  roster: require("@/app/api/mobile/events/[eventId]/checkins/route"),
   people: require("@/app/api/mobile/events/[eventId]/people/route"),
   matches: require("@/app/api/mobile/events/[eventId]/matches/route"),
   waves: require("@/app/api/mobile/events/[eventId]/waves/route"),
@@ -112,7 +111,6 @@ async function everything(w: W, as: Person) {
   const stats = (await call(r.detail.GET, `/api/mobile/events/${w.eventId}`, as, { params: e })).body.data.stats
   const cards = (await call(r.list.GET, `/api/mobile/events?limit=11&city=${encodeURIComponent(w.city)}`, as)).body.data.events as { id: string; hereCount: number; earlierCount: number; hereConfirmed: number }[]
   const card = cards.find((c) => c.id === w.eventId)
-  const roster = (await call(r.roster.GET, `/api/mobile/events/${w.eventId}/checkins?limit=100`, as, { params: e })).body.data
   const participants = (await call(r.participants.GET, `/api/mobile/chat/groups/${w.roomId}/participants?limit=100`, as, { params: { chatGroupId: w.roomId } })).body.data
   const people = (await call(r.people.GET, `/api/mobile/events/${w.eventId}/people?limit=50`, as, { params: e })).body.data
   const deck = (await call(r.matches.GET, `/api/mobile/events/${w.eventId}/matches?limit=50`, as, { params: e })).body.data
@@ -128,7 +126,6 @@ async function everything(w: W, as: Person) {
     detail: nums(stats),
     card: nums(card),
     prisma: await db.event_check_ins.count({ where: { event_id: w.eventId, kind: "attendee", user: { suspended_at: null }, ...hereNowWhere() } }),
-    roster: { rows: roster.attendees.length, total: roster.pagination.totalCount },
     participants: participants.totalCount,
     peopleInside: (people.people as { insideNow: boolean }[]).filter((p) => p.insideNow).length,
     peopleListed: people.people.length,
@@ -146,7 +143,6 @@ const expected = (here: number, earlier: number, listed: number) => {
     detail: n,
     card: n,
     prisma: here,
-    roster: { rows: here, total: here },
     // The host on the moderator row is listed whether or not they are here.
     participants: here + 1,
     peopleInside: here,
@@ -167,7 +163,7 @@ describe("count equals list: 3 pinged, 2 silent for 31 minutes, 1 checked out", 
     for (const p of [w.S1, w.S2]) await age(w.eventId, p.id, SILENT)
   })
 
-  it("hereCount 3 and earlierCount 2 everywhere; the roster, participants, the deck's and the people list's insideNow say the same 3", async () => {
+  it("hereCount 3 and earlierCount 2 everywhere; participants, the deck's and the people list's insideNow say the same 3", async () => {
     // People and the deck keep everyone who attended (5 besides the viewer); only 3 of them are inside now.
     expect(await everything(w, w.O)).toEqual(expected(3, 2, 5))
   })
@@ -207,7 +203,6 @@ describe("count equals list: 3 pinged, 2 silent for 31 minutes, 1 checked out", 
       expect(seen.helper).toEqual({ here: 2, earlier: 2, confirmed: 2 })
       expect(seen.prisma).toBe(2)
       expect(seen.participants).toBe(2 + 1)
-      // The roster has never had a suspension rule (dev 023e8bd5): a follow-up, not D-065's.
     } finally {
       await db.user.update({ where: { id: w.P1.id }, data: { suspended_at: null } })
     }
@@ -259,7 +254,6 @@ describe("a silent guest keeps everything of their own (no deadlock)", () => {
     const detail = (await call(r.detail.GET, `/api/mobile/events/${w.eventId}`, w.S1, { params: e })).body.data
     expect(detail.userStatus).toMatchObject({ isCheckedIn: true, checkInStatus: "checked_in" })
     for (const [handler, path, params] of [
-      [r.roster.GET, `/api/mobile/events/${w.eventId}/checkins`, e],
       [r.people.GET, `/api/mobile/events/${w.eventId}/people`, e],
       [r.matches.GET, `/api/mobile/events/${w.eventId}/matches`, e],
       [r.friendsHere.GET, `/api/mobile/events/${w.eventId}/friends-here`, e],

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { BadgeSchema, EARLIER_COUNT_DESCRIPTION, HERE_CONFIRMED_DEPRECATED, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema, RoomPersonFactsFields, StoredLocationSchema } from "./common"
+import { BadgeSchema, EARLIER_COUNT_DESCRIPTION, HERE_CONFIRMED_DEPRECATED, OverlapSchema, PaginationMetaSchema, DeviceInfoSchema, RoomUserRefSchema, RoomLensSchema, RoomPersonFactsFields } from "./common"
 import { EventTicketingSchema } from "./tickets"
 
 /** Likes and waves name somebody only by this event's handle (SCRUM-371). */
@@ -91,8 +91,10 @@ export const CheckinRequestSchema = z
       .uuid()
       .optional()
       .describe(
-        "\"With {crew}\" (crews S1): one of your crews to tell at this check-in — the same line, push and once-per-night lock as " +
-          "`POST /crews/{crewId}/here`, so no second tap. Never checks anyone else in. A crew that is not yours, crews off, or a room " +
+        "\"With {crew}\" (crews S1): one of your crews to tell at this check-in: a line in its chat (type `system`, metadata " +
+          "`{ kind: \"crew_here\", eventId, occurrenceId }`) and a push to every other member who has not muted that chat or blocked you, " +
+          "once per person per crew per occurrence. The push (`data`: `crewId`, `chatGroupId`, `occurrenceId`, `count`) names who is in with " +
+          "the crew by first name, never who is not, never a place, and never anybody kept apart from that recipient. Never checks anyone else in. A crew that is not yours, crews off, or a room " +
           "ban: ignored silently, the check-in unchanged, `crewTold: false`."
       ),
   })
@@ -131,41 +133,11 @@ export const RsvpRequestSchema = z
   })
   .openapi("RsvpRequest")
 
-export const AnnounceRequestSchema = z
-  .object({
-    content: z.string().max(1000),
-    kind: z
-      .enum(["announcement", "system"])
-      .default("announcement")
-      .describe(
-        "`announcement` (the organising org, `canEdit`) or `system` (an app_admin); any other value is a 400. `sponsored` is refused: 400 " +
-          "`Sponsored content goes out through a campaign`, nothing written. Sponsored content reaches a room only through a campaign."
-      ),
-  })
-  .openapi("AnnounceRequest")
-
 export const BatchEventIdsSchema = z
   .object({
     eventIds: z.array(z.string().uuid()).min(1).max(50),
   })
   .openapi("BatchEventIds")
-
-export const EventSearchQuerySchema = z
-  .object({
-    q: z.string().min(1).max(200),
-    city: z
-      .string()
-      .min(1)
-      .max(100)
-      .optional()
-      .openapi({
-        description:
-          "Scope results to one city, matching GET /api/mobile/events. Omit to search everywhere.",
-      }),
-    page: z.number().int().min(1).default(1).optional(),
-    limit: z.number().int().min(1).max(100).default(20).optional(),
-  })
-  .openapi("EventSearchQuery")
 
 export const CityDemandRequestSchema = z
   .object({
@@ -310,21 +282,6 @@ export const EventSessionSchema = z
     description:
       "The day of the event the app should talk about now: the one running, else the next one going ahead, else the last one that went ahead (so it reads as ended). Null when every day is cancelled. On a single-day event it equals startTime/endTime. Judge LIVE / Happening now / check-in by this, not by startTime/endTime, which span the whole run.",
   })
-
-export const EventSummarySchema = z
-  .object({
-    id: z.string().uuid(),
-    slug: z.string(),
-    title: z.string(),
-    shortDescription: z.string().nullable(),
-    coverImageUrl: z.string().nullable(),
-    startTime: z.string().datetime(),
-    endTime: z.string().datetime(),
-    venueName: z.string().nullable(),
-    city: z.string().nullable(),
-    status: z.string(),
-  })
-  .openapi("EventSummary")
 
 /** `changedAt`/`changedFields` as `GET /events/:id`, `GET /me/rsvps` and `GET /users/:id/favorites` send them. */
 export const ChangedAtSchema = z
@@ -670,18 +627,6 @@ export const BatchCheckinsResponseSchema = z
   })
   .openapi("BatchCheckinsResponse")
 
-export const BatchInterestsResponseSchema = z
-  .object({
-    interests: z.record(z.string(), z.boolean()),
-  })
-  .openapi("BatchInterestsResponse")
-
-export const BatchInterestCountsResponseSchema = z
-  .object({
-    counts: z.record(z.string(), z.number()),
-  })
-  .openapi("BatchInterestCountsResponse")
-
 
 
 export const PeerRatingRequestSchema = z
@@ -784,25 +729,6 @@ export const MatchListResponseSchema = z
   })
   .openapi("MatchListResponse")
 
-export const LikeRequestSchema = z
-  .object({
-    userId: ThisRoomRefSchema,
-    /** Like them on your crew's behalf (crew → person); see the description. */
-    asCrewId: z.string().uuid().optional(),
-  })
-  .openapi("LikeRequest")
-
-export const LikeResponseSchema = z
-  .object({
-    mutual: z.boolean().optional(),
-    conversationId: z.string().optional(),
-    /** With `asCrewId`: the crew like was recorded. */
-    liked: z.literal(true).optional(),
-    /** With `asCrewId`: the Blend it made, if they had liked your crew. */
-    blend: z.object({ blendId: z.string().uuid(), chatGroupId: z.string().uuid() }).nullable().optional(),
-  })
-  .openapi("LikeResponse")
-
 export const RoomPreviewResponseSchema = z
   .object({
     /** Distinct people here right now (seen within 30 minutes, D-065) — the socket's `hereCount`. */
@@ -899,7 +825,7 @@ export const MatchPreferencesSchema = z
     /** `dating` is accepted and not stored: the answer's `intent` is what was. */
     intent: z.array(z.enum(["dating", "networking", "friendship", "just_here"])).optional(),
     revealed: z.boolean().optional(),
-    /** "Open to joining a crew tonight": crews are shown to you, and may like you, only with this on — until the end of the occurrence you are checked in at; `false` clears it. */
+    /** "Open to joining a crew tonight": crews are shown to you, and may wave at you, only with this on — until the end of the occurrence you are checked in at; `false` clears it. */
     openToCrews: z.boolean().optional(),
     /** Writes `profiles.intent_default`. */
     rememberIntent: z.boolean().optional(),
@@ -931,40 +857,6 @@ export const MatchPreferencesStateSchema = z
   })
   .openapi("MatchPreferencesState")
 
-export const AttendeeListResponseSchema = z
-  .object({
-    attendees: z.array(
-      z.object({
-        userId: RoomUserRefSchema,
-        /**
-         * The room pseudonym ("Cosmic Panda"), not the real name — the same one
-         * this person carries in the event chat — unless they turned on "Show
-         * who I am" in this room, in which case it is their name and `image`
-         * their photo. Otherwise `image` is absent: a photo identifies as
-         * surely as a name.
-         */
-        name: z.string(),
-        image: z.string().nullable().optional(),
-        age: z.number().nullable().describe("Only beside their name; null beside a pseudonym (D-030)."),
-        location: StoredLocationSchema.openapi({ description: "Only beside their name; null beside a pseudonym (D-030). Otherwise the city as stored: null while it is still coordinates, and a read never looks it up (SCRUM-1229)." }),
-        ...RoomPersonFactsFields,
-        checkInTime: z.string().datetime(),
-      })
-    ),
-    pagination: PaginationMetaSchema,
-  })
-  .openapi("AttendeeListResponse")
-
-export const InterestedUsersResponseSchema = z
-  .object({
-    users: z.array(z.unknown()).max(0).openapi({
-      description: "Always empty. Kept so a build iterating it gets zero rather than a crash.",
-    }),
-    interestedCount: z.number().int().openapi({ description: "How many people favourited the event." }),
-    pagination: PaginationMetaSchema,
-  })
-  .openapi("InterestedUsersResponse")
-
 // Register all
 const schemas = {
   EventQuery: EventQuerySchema,
@@ -972,10 +864,7 @@ const schemas = {
   EventCheckinRequest: EventCheckinRequestSchema,
   RatingRequest: RatingRequestSchema,
   RsvpRequest: RsvpRequestSchema,
-  AnnounceRequest: AnnounceRequestSchema,
   BatchEventIds: BatchEventIdsSchema,
-  EventSearchQuery: EventSearchQuerySchema,
-  EventSummary: EventSummarySchema,
   EventDetail: EventDetailSchema,
   EventListResponse: EventListResponseSchema,
   CheckinResponse: CheckinResponseSchema,
@@ -985,19 +874,13 @@ const schemas = {
   FavoriteResponse: FavoriteResponseSchema,
   RatingResponse: RatingResponseSchema,
   BatchCheckinsResponse: BatchCheckinsResponseSchema,
-  BatchInterestsResponse: BatchInterestsResponseSchema,
-  BatchInterestCountsResponse: BatchInterestCountsResponseSchema,
-  AttendeeListResponse: AttendeeListResponseSchema,
   PeerRatingRequest: PeerRatingRequestSchema,
   RatablePeersResponse: RatablePeersResponseSchema,
   MatchListResponse: MatchListResponseSchema,
-  LikeRequest: LikeRequestSchema,
-  LikeResponse: LikeResponseSchema,
   RoomPreviewResponse: RoomPreviewResponseSchema,
   WaveRequest: WaveRequestSchema,
   WaveResponse: WaveResponseSchema,
   MatchPreferences: MatchPreferencesSchema,
-  InterestedUsersResponse: InterestedUsersResponseSchema,
 }
 
 for (const [name, schema] of Object.entries(schemas)) {

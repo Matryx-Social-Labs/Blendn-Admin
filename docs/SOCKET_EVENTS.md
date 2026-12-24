@@ -191,8 +191,8 @@ person's **room handle** for the event: `rh_` + an opaque string
 - Compare with your own id exactly as before: your bubbles, your own check-in
   and your own typing still arrive under your real id.
 - Every REST endpoint that takes a user id accepts a handle (see `docs/API.md`,
-  "Room handles"), so a handle from a socket event can be used to like, wave,
-  block, report or open a message request. Likes and waves take **only** that
+  "Room handles"), so a handle from a socket event can be used to wave,
+  block, report or open a message request. Waves take **only** that
   event's handles — not a raw id, not another event's handle.
 
 Because the payload now differs per reader, room events are sent **per socket**

@@ -453,7 +453,7 @@ const NOT_IN: CrewRefusal = { refusal: "Check in first — \"We’re here\" is f
  * meant for. "With {crew}" at the hold runs this same write
  * (`tellCrewAtTheHold`), so the hold is the crew check-in with no second tap.
  */
-export async function crewHere(
+async function crewHere(
   userId: string,
   crewId: string,
   eventId: string

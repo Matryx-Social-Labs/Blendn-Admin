@@ -25,7 +25,6 @@ import { arrive, call, cleanupCrewWorld, liveEvent, person, routes, world, type 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const r = {
   events: require("@/app/api/mobile/events/route") as typeof import("@/app/api/mobile/events/route"),
-  search: require("@/app/api/mobile/events/search/route") as typeof import("@/app/api/mobile/events/search/route"),
   eventChat: require("@/app/api/mobile/events/[eventId]/chat/route") as typeof import("@/app/api/mobile/events/[eventId]/chat/route"),
   requests: require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route"),
 }
@@ -150,13 +149,6 @@ describe("offset-paged mobile lists never repeat or skip a row that ties on the 
     expectEach(seen, eventIds)
   })
 
-  it("GET /events/search: 25 events of one rank and one start time", async () => {
-    const seen = await paged(async (page) =>
-      (await get(r.search.GET, `/api/mobile/events/search?q=${WORD}&limit=${PAGE}&page=${page}`)).events.map((e: { id: string }) => e.id)
-    )
-    expectEach(seen, eventIds)
-  })
-
   it("GET /chat/groups: 25 rooms with no message, all NULL last_message_at", async () => {
     const seen = await paged(async (page) =>
       (await get(routes.chatGroups.GET, `/api/mobile/chat/groups?limit=${PAGE}&page=${page}`)).groups
@@ -184,16 +176,6 @@ describe("offset-paged mobile lists never repeat or skip a row that ties on the 
             chatGroupId: roomId,
           })
         ).participants.map((p: { userId: string }) => p.userId),
-      N + 1
-    )
-  })
-
-  it("GET /events/:id/checkins: 25 people checked in at one instant", async () => {
-    await wholeAndPaged(
-      async (limit, page) =>
-        (
-          await get(routes.checkins.GET, `/api/mobile/events/${liveEventId}/checkins?limit=${limit}&page=${page}`, { eventId: liveEventId })
-        ).attendees.map((a: { userId: string }) => a.userId),
       N + 1
     )
   })

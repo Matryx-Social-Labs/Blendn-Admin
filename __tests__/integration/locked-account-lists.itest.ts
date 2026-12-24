@@ -731,10 +731,6 @@ describe("an event room's lists hold nobody who cannot be reached, and each tota
       const { matches } = (await call(matchesRoute.GET, `/api/mobile/events/${eventId}/matches?limit=50`, as, { params: { eventId } })).body.data
       return { rows: matches, total: matches.length }
     },
-    "the roster": async (as, eventId) => {
-      const { attendees, pagination } = (await api.checkins(as, eventId)).body.data
-      return { rows: attendees, total: pagination.totalCount }
-    },
     "the participants": async (as, _eventId, roomId) => {
       const { participants, totalCount } = (await api.roster(as, roomId)).body.data
       return { rows: participants, total: totalCount }
@@ -764,7 +760,7 @@ describe("an event room's lists hold nobody who cannot be reached, and each tota
 
   it.each(Object.keys(lists))("%s", async (name) => {
     const w = await five("ll-room")
-    // The roster and the participants list you too, by your own id.
+    // The participants list you too, by your own id.
     const listed = async () => {
       const { rows, total } = await lists[name](w.viewer, w.eventId, w.roomId)
       expect(total).toBe(rows.length)

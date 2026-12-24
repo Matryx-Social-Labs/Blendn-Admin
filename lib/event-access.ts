@@ -36,11 +36,11 @@ export function eventAccessResponse(denial: EventAccessDenial) {
 }
 
 /**
- * `participationRefusal`'s answer on the three messaging routes (`POST
- * /conversations`, `POST /message-requests`, `POST /conversations/:id/messages`):
- * an unfinished profile is a plain `FORBIDDEN` with no `reasonCode`, as these
- * routes have always answered; an account known to be under 18 is
- * `eventAccessResponse`'s `AGE_RESTRICTED`, as everywhere.
+ * `participationRefusal`'s answer on the two messaging routes (`POST
+ * /message-requests`, `POST /conversations/:id/messages`): an unfinished
+ * profile is a plain `FORBIDDEN` with no `reasonCode`, as these routes have
+ * always answered; an account known to be under 18 is `eventAccessResponse`'s
+ * `AGE_RESTRICTED`, as everywhere.
  */
 export function messagingRefusalResponse(denial: EventAccessDenial) {
   return denial.kind === "unfinished" ? forbiddenResponse(denial.message) : eventAccessResponse(denial)
