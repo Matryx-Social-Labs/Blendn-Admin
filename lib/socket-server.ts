@@ -65,7 +65,7 @@ function currentIo(): Server<ClientToServerEvents, ServerToClientEvents> | null 
   return shared.__blendnSocketIo ?? null
 }
 
-// Kept in sync with ALLOWED_ORIGINS in middleware.ts
+// The socket server's own list, not middleware.ts's: a page passes by it or by the host it is served from.
 const ALLOWED_ORIGINS = [
   "https://api.blendn.app",
   "https://blendn.app",
