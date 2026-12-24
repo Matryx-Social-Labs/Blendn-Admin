@@ -109,7 +109,6 @@ const storedEvent = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   mockAuth.mockResolvedValue({ user: { id: USER, role: "app_admin" } })
-  mockMobileAuth.mockResolvedValue({ userId: USER })
   mockDb.user.findUnique.mockResolvedValue({ id: USER, role: "app_admin" })
   mockDb.events.findMany.mockResolvedValue([])
   mockDb.events.findFirst.mockResolvedValue(storedEvent())
