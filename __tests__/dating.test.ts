@@ -10,13 +10,10 @@ import {
 import { rankMatches, type Intent, type MatchCandidate } from "@/lib/matching"
 
 /**
- * Dating compatibility: a tag filter, and a table that knows what it does not know.
- *
- * `lib/matches.ts` never read gender at all, so a straight man who ticked
- * dating got "Both open to dating" on cards for other straight men. The fix has
- * to be careful in two directions at once — it must stop claiming matches that
- * are not matches, and it must not start guessing about people whose
- * orientation label does not imply a target set.
+ * Dating compatibility: a table that knows what it does not know. Nothing calls
+ * it now that dating is not offered (D-002); it goes with the columns, and until
+ * then it must not start guessing about people whose orientation label does not
+ * imply a target set. The ranking half pins that `dating` is never scored.
  */
 
 describe("deriveInterestedIn — the pairs that mean something", () => {
@@ -219,77 +216,32 @@ describe("matchCompatibleForDating is mutual and fails closed", () => {
   })
 })
 
-describe("the ranking drops the tag, never the person", () => {
-  const candidate = (over: Partial<MatchCandidate> & { userId: string }): MatchCandidate => ({
-    pseudonym: `Anon ${over.userId}`,
-    interestIds: ["techno"],
-    intents: ["dating"] as Intent[],
+describe("the ranking never reads dating (SCRUM-1470)", () => {
+  const candidate = (userId: string, intents: Intent[], interestIds: string[] = []): MatchCandidate => ({
+    userId,
+    pseudonym: `Anon ${userId}`,
+    interestIds,
+    intents,
     workField: null,
-    dating: { gender: null, interestedIn: [] },
     insideNow: true,
     checkedInAt: new Date("2026-08-10T21:00:00.000Z"),
     revealed: false,
     name: null,
     photo: null,
-    ...over,
+  })
+  const rank = (intents: Intent[], candidates: MatchCandidate[]) =>
+    rankMatches({ userId: "me", interestIds: ["techno"], intents, workField: null }, candidates, { interestHolders: new Map(), population: 20 })
+
+  it("never names it as shared, and keeps the person and their other intents", () => {
+    // A row can hold it between the migration and the end of a deploy.
+    const [m] = rank(["dating", "networking"], [candidate("both", ["dating", "networking"])])
+    expect(m).toMatchObject({ userId: "both", sharedIntents: ["networking"] })
+    expect(rank(["dating"], [candidate("only", ["dating"])])).toMatchObject([{ userId: "only", sharedIntents: [] }])
   })
 
-  const viewerWho = (dating: { gender: Gender | null; interestedIn: Gender[] }, intents: Intent[] = ["dating", "networking"]) => ({
-    userId: "me",
-    interestIds: ["techno"],
-    intents,
-    workField: null,
-    dating,
-  })
-
-  const rank = (viewer: ReturnType<typeof viewerWho>, candidates: MatchCandidate[]) =>
-    rankMatches(viewer, candidates, { interestHolders: new Map(), population: 20 })
-
-  it("still lists two straight men, without claiming a dating match", () => {
-    /*
-     * The behaviour this PR is for, and the shape of the fix. A hard filter
-     * here would be "the partition the one-pool decision exists to avoid" —
-     * they still share techno, and they may still both be here to network.
-     */
-    const [m] = rank(viewerWho({ gender: "man", interestedIn: ["woman"] }), [
-      candidate({ userId: "him", dating: { gender: "man", interestedIn: ["woman"] } }),
-    ])
-    expect(m.userId).toBe("him")
-    expect(m.sharedIntents).not.toContain("dating")
-  })
-
-  it("keeps every other shared intent between them", () => {
-    const [m] = rank(viewerWho({ gender: "man", interestedIn: ["woman"] }), [
-      candidate({
-        userId: "him",
-        intents: ["dating", "networking"] as Intent[],
-        dating: { gender: "man", interestedIn: ["woman"] },
-      }),
-    ])
-    expect(m.sharedIntents).toEqual(["networking"])
-  })
-
-  it("claims the dating match when it is a real one", () => {
-    const [m] = rank(viewerWho({ gender: "man", interestedIn: ["woman"] }), [
-      candidate({ userId: "her", dating: { gender: "woman", interestedIn: ["man"] } }),
-    ])
-    expect(m.sharedIntents).toContain("dating")
-  })
-
-  it("drops the tag when either side has declared nothing", () => {
-    const [m] = rank(viewerWho({ gender: "man", interestedIn: ["woman"] }), [
-      candidate({ userId: "silent" }),
-    ])
-    expect(m.userId).toBe("silent")
-    expect(m.sharedIntents).not.toContain("dating")
-  })
-
-  it("never puts gender or orientation on a card", () => {
-    // The one that matters when the allow-list is refactored: these are
-    // matching inputs, and `Match` has no field for either.
-    const [m] = rank(viewerWho({ gender: "man", interestedIn: ["woman"] }), [
-      candidate({ userId: "her", dating: { gender: "woman", interestedIn: ["man"] } }),
-    ])
-    expect(JSON.stringify(m)).not.toMatch(/gender|orientation|interestedIn|woman|man/)
+  it("scores nothing for it: somebody who holds only dating ranks with somebody who said nothing", () => {
+    // Equal scores, so the id decides: any weight for it, shared or not, would put "b" first.
+    expect(rank(["dating"], [candidate("b", ["dating"]), candidate("a", [])]).map((m) => m.userId)).toEqual(["a", "b"])
+    expect(rank(["networking"], [candidate("b", ["dating"]), candidate("a", [])]).map((m) => m.userId)).toEqual(["a", "b"])
   })
 })

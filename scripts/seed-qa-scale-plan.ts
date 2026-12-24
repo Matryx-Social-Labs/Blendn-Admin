@@ -156,7 +156,7 @@ const FIRST = {
 const LAST = ["Sharma", "Iyer", "Rao", "Nair", "Menon", "Gowda", "Reddy", "Kulkarni", "Shetty", "Bhat", "Patel", "Shah", "Khan", "Mehta", "Joshi", "Pillai", "Hegde", "Kamath", "Naidu", "Desai", "Bose", "Das", "Kapoor", "Malhotra"]
 const AREAS = ["Indiranagar", "Koramangala", "HSR Layout", "Jayanagar", "Whitefield", "Malleshwaram", "Basavanagudi", "Hebbal", "Domlur", "Bellandur"]
 const INTERESTS = ["Live music", "Design", "Coffee", "Running", "Board games", "Photography", "Food walks", "Comedy", "Cycling", "Books", "Startups", "Film", "Pottery", "Climbing", "Techno", "Yoga"]
-const INTENTS = [["friendship"], ["networking"], ["friendship", "networking"], ["dating", "friendship"], ["just_here"]] as const
+const INTENTS = [["friendship"], ["networking"], ["friendship", "networking"], ["just_here"]] as const
 
 export interface Person {
   index: number

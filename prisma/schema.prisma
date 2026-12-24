@@ -343,50 +343,14 @@ model profiles {
   /// rather than by check-in — see `docs/API.md`.
   reveal_by_default Boolean @default(false)
 
-  /// Collected **only** when intent includes dating, and unread otherwise. A
-  /// networking user is never asked their gender — less friction, and less data
-  /// held about people who had no reason to give it.
-  gender        String?
-  interested_in String[]
-  /// The labels they hold, from `lib/dating.ts`. `interested_in` is what
-  /// matching actually reads; these are what the person calls themselves, and
-  /// they are only *sometimes* enough to derive the other. "Straight" plus
-  /// "non-binary" has no defined target set, so those combinations are asked
-  /// directly and this column is stored beside an `interested_in` that did not
-  /// come from it.
-  ///
-  /// **Plural, capped at three.** People hold more than one — "queer" alongside
-  /// "bisexual", "asexual" alongside a romantic orientation — and a single
-  /// column made someone pick which part of themselves to omit. `interested_in`
-  /// derives from the **union**: adding a label must never narrow the pool,
-  /// because nobody picks a second word for themselves in order to be shown
-  /// fewer people. "Prefer not to say" is exclusive, the same rule
-  /// `intentsAreCoherent` applies to `just_here`.
-  orientations  String[]
-
-  /// Whether `orientations` is shown to people who can already see who you are.
-  ///
-  /// **Default false, and it stays false unless somebody deliberately turns it
-  /// on.** Sexual orientation is special-category data under GDPR Article 9; the
-  /// lawful basis for showing it is explicit consent, and a default-on switch is
-  /// not consent.
-  ///
-  /// What it does *not* do is make the field public. Even switched on, the value
-  /// only reaches callers who pass `maySeeIdentity` — a mutual match, an open
-  /// conversation, or a room where the person revealed themselves. The reason is
-  /// ordering: this app withholds someone's real *name and face* from any caller
-  /// who has not earned them, so a field more sensitive than a name cannot be
-  /// less protected than one. A public switch would make orientation more
-  /// exposed than a photograph.
-  ///
-  /// Until this existed there was no control at all: orientation was collected,
-  /// fed `deriveInterestedIn`, and was shown to nobody — which is safe but is
-  /// also why nobody could signal it. The allow-list in
-  /// `GET /profiles/:userId` that withholds it was written because a deny-list
-  /// once leaked this exact column along with `gender`, so the exposure it now
-  /// permits is deliberately the narrowest one that makes the switch mean
-  /// anything.
-  show_orientation Boolean @default(false)
+  /// Not written and not used for matching: Blend'n does not offer dating
+  /// (D-002). Cleared by migration `20261224090000_dating_answers_cleared`;
+  /// the columns stay while installed builds still send them. The owner's own
+  /// profile answers them empty; no other response carries them.
+  gender           String?
+  interested_in    String[]
+  orientations     String[]
+  show_orientation Boolean  @default(false)
 
   /// Settings the app has always shown and never stored.
   ///

@@ -82,7 +82,8 @@ What each step asks: `basics` the name, gender and date of birth;
 (`intent_default`) and how you enter rooms (`reveal_by_default`); `details`
 interests and a bio; `media` photos; `location` the location permission
 (`share_location`). Push is not a step: the app asks for it in context, the
-first time it pays off.
+first time it pays off. Gender and orientations are accepted and not stored
+(`docs/API.md`, "Dating answers are accepted and not stored").
 
 **History.** The eight screens that once stood here, two of which discarded what
 they collected, were deleted on 2026-08-10 with the gate that sent people to

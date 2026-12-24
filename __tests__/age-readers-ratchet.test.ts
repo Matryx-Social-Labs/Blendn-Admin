@@ -7,7 +7,6 @@ import { execFileSync } from "child_process"
  */
 const KNOWN = [
   "app/api/mobile/events/[eventId]/checkins/route.ts",
-  "app/api/mobile/events/[eventId]/matches/preferences/route.ts",
   "app/api/mobile/events/cities/route.ts",
   "app/api/mobile/events/route.ts",
   "app/api/mobile/events/search/route.ts",

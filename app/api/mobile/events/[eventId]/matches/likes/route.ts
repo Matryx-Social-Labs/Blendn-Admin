@@ -86,9 +86,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     /*
      * On a crew's behalf: a different like with its own guardrails — the
      * person opted in to crews, the crew has room for one more and is 6 or
-     * fewer, dating only if both chose it, no block across any member — and
-     * its own outcome, a Blend rather than a conversation. One writer of
-     * `crew_likes` (lib/crews/like.ts).
+     * fewer, no block across any member — and its own outcome, a Blend rather
+     * than a conversation. One writer of `crew_likes` (lib/crews/like.ts).
      */
     if (parsed.data.asCrewId) {
       if (!likedId) return notFoundResponse("User not found")

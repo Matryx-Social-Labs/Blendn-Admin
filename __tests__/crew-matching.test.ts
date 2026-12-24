@@ -47,18 +47,10 @@ describe("blocks across any member exclude the sides (CR-U04)", () => {
 })
 
 describe("who a crew may meet alone (§8.3)", () => {
-  const crew = (open: boolean, intent: string[] = ["friendship"]) => ({ open_to_solo: open, intent })
   it("only with room for one more, and six or fewer", () => {
-    expect(crewMayMeetSolo(crew(true), 6, ["friendship"])).toBe(true)
-    expect(crewMayMeetSolo(crew(true), 7, ["friendship"])).toBe(false)
-    expect(crewMayMeetSolo(crew(false), 3, ["friendship"])).toBe(false)
-  })
-  it("dating only when both chose it", () => {
-    expect(crewMayMeetSolo(crew(true, ["dating"]), 3, ["friendship"])).toBe(false)
-    expect(crewMayMeetSolo(crew(true, ["dating", "friendship"]), 3, ["networking"])).toBe(false)
-    expect(crewMayMeetSolo(crew(true, ["dating"]), 3, ["dating"])).toBe(true)
-    // A person out for dating meeting a crew that is not: not a romantic approach.
-    expect(crewMayMeetSolo(crew(true, ["friendship"]), 3, ["dating"])).toBe(true)
+    expect(crewMayMeetSolo({ open_to_solo: true }, 6)).toBe(true)
+    expect(crewMayMeetSolo({ open_to_solo: true }, 7)).toBe(false)
+    expect(crewMayMeetSolo({ open_to_solo: false }, 3)).toBe(false)
   })
 })
 

@@ -38,7 +38,7 @@ const respondSchema = z.object({
 const notPending = (status?: string) =>
   !status || status === "declined" ? notFoundResponse("Message request not found") : errorResponse(`This request has already been ${status}`)
 
-/** The request was answered elsewhere while this accept opened its conversation. Thrown, so all of the accept rolls back. */
+/** The request was answered elsewhere, or its sender's account ended, while this accept opened its conversation. Thrown, so all of the accept rolls back. */
 class AnsweredElsewhereError extends Error {}
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -151,38 +151,46 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           where: { id: requestId, status: "pending" },
           data: { status: newStatus, responded_at: now, updated_at: now },
         })
-        if (count === 0) throw new AnsweredElsewhereError()
+        // The sender is asked for again as well: the conversation may have waited for the end of their account (SCRUM-1668).
+        if (count === 0 || (await tx.user.count({ where: { id: messageRequest.sender_id, ...REACHABLE } })) === 0) throw new AnsweredElsewhereError()
         return opened
       }).catch(async (e: unknown) => {
         if (!(e instanceof AnsweredElsewhereError)) throw e
         // Read after the rollback: what a later try would be told.
-        return notPending((await db.message_requests.findUnique({ where: { id: requestId }, select: { status: true } }))?.status)
+        return notPending((await db.message_requests.findFirst({ where: { id: requestId, sender: REACHABLE }, select: { status: true } }))?.status)
       })
       if (typeof outcome !== "string") return outcome
       conversationId = outcome
     } else {
-      await db.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
-    }
+      /*
+       * A decline and a block are decided under the same lock, over a request that still waits (SCRUM-1668).
+       *
+       * "Block" has to actually block: the status is a label on a request, the
+       * block is a fact about two people. So they are one commit. Either both
+       * are there, or neither is and the request still waits for a retry.
+       */
+      const seen = action === "block" ? await requestSeen(messageRequest) : undefined
+      const outcome = await db.$transaction(async (tx) => {
+        await lockPair(tx, messageRequest.sender_id, authUser.userId)
+        const current = await tx.message_requests.findUnique({ where: { id: requestId }, select: { status: true } })
+        if (current?.status !== "pending") return notPending(current?.status)
+        // The same block as every other door (lib/block-pair.ts): the row, the
+        // friendship and every friend request, crew invites, and the conversation.
+        // Before the request's own row, never after it: a new block waits for both people's rows, and an account
+        // deletion locks the person before their requests.
+        const closedId = action === "block" ? await blockPairIn(tx, authUser.userId, messageRequest.sender_id, seen) : null
+        await tx.message_requests.update({ where: { id: requestId }, data: { status: newStatus, responded_at: now, updated_at: now } })
+        return closedId
+      })
+      if (outcome && typeof outcome !== "string") return outcome
 
-    /*
-     * "Block" has to actually block.
-     *
-     * This set the request's status to `blocked` and stopped there, writing no
-     * `blocked_users` row — so the only thing enforcing blocks anywhere saw
-     * nothing, and the sender could simply send again. The status was a label on
-     * a request; the block is a fact about two people.
-     *
-     * Idempotent: blocking someone who is already blocked is not an error.
-     */
-    if (action === "block") {
-      // The same block as every other door (lib/block-pair.ts): the row, the
-      // friendship and every friend request, crew invites, and the conversation.
-      const seen = await requestSeen(messageRequest)
-      const closedId = await db.$transaction((tx) => blockPairIn(tx, authUser.userId, messageRequest.sender_id, seen))
-      if (closedId) closeConversationRoom(closedId)
-      void notifyFriendshipChanged(authUser.userId, messageRequest.sender_id)
-      // Out of any Blend room that now refuses them; the Blend goes on for the rest (D-9).
-      await evictBlockedFromBlends(authUser.userId, messageRequest.sender_id)
+      // After the commit: none of these can take the block back.
+      if (action === "block") {
+        if (outcome) closeConversationRoom(outcome)
+        void notifyFriendshipChanged(authUser.userId, messageRequest.sender_id)
+        // Out of any Blend room that now refuses them; the Blend goes on for the rest (D-9).
+        await evictBlockedFromBlends(authUser.userId, messageRequest.sender_id)
+      }
     }
 
     /*

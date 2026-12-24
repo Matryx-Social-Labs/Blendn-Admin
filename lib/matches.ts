@@ -13,7 +13,6 @@ import {
   type Intent,
   type MatchCandidate,
 } from "@/lib/matching"
-import type { Gender } from "@/lib/dating"
 import { ageFrom } from "@/lib/age"
 import { MIN_ROOM_FOR_WORK_FIELD, workFieldLabel } from "@/lib/work-fields"
 import { roomHandle } from "@/lib/room-handle"
@@ -241,7 +240,7 @@ export async function matchesForEvent(
     await Promise.all([
     db.profiles.findUnique({
       where: { id: viewerId },
-      select: { intent_default: true, gender: true, interested_in: true, tier_b_changed_at: true, ...traitColumns },
+      select: { intent_default: true, tier_b_changed_at: true, ...traitColumns },
     }),
     db.user_interests.findMany({ where: { user_id: viewerId }, select: { category_id: true } }),
     db.event_check_ins.findMany({
@@ -288,11 +287,6 @@ export async function matchesForEvent(
                  */
                 date_of_birth: true,
                 age: true,
-                // Read to decide whether `dating` may appear as a shared
-                // intent, and returned to nobody: `MatchCard` has no field for
-                // either, and a card has never stated anyone's gender.
-                gender: true,
-                interested_in: true,
                 // Display only (lib/overlaps.ts): printed when shared, never scored.
                 ...traitColumns,
                 shows_up_badge: true,
@@ -533,10 +527,6 @@ export async function matchesForEvent(
     ),
     workField: c.user.profile?.work_field ?? null,
     age: ageFrom(c.user.profile),
-    dating: {
-      gender: (c.user.profile?.gender ?? null) as Gender | null,
-      interestedIn: (c.user.profile?.interested_in ?? []) as Gender[],
-    },
     // Here now (D-065): a guest silent for 30 minutes stays on the deck as "was here earlier".
     insideNow: isHereNow(c, now),
     checkedInAt: c.check_in_time!,
@@ -559,10 +549,6 @@ export async function matchesForEvent(
     interestIds: viewerInterestIds,
     intents: effectiveIntents(prefsOf.get(viewerId)?.intent ?? [], viewerProfile?.intent_default ?? []),
     workField: viewerProfile?.work_field ?? null,
-    dating: {
-      gender: (viewerProfile?.gender ?? null) as Gender | null,
-      interestedIn: (viewerProfile?.interested_in ?? []) as Gender[],
-    },
   }
   const rankOpts = { interestHolders, parentOf, population: eligible.length, peopleInside, limit }
 
