@@ -22,14 +22,6 @@ export const SIGNIN_RATE_LIMITED = "SigninRateLimited"
 /** As above, for the per-email ceiling: the one a stranger can spend against a name, so the form says how to get in now. */
 export const SIGNIN_ACCOUNT_LOCKED = "SigninAccountLocked"
 
-export function canSendSystemMessages(role: user_role): boolean {
-  return role === "app_admin"
-}
-
-export function canSendPushNotifications(role: user_role): boolean {
-  return role === "app_admin"
-}
-
 /* -------------------------------------------------------------------------- */
 /* Per-event permissions                                                       */
 /* -------------------------------------------------------------------------- */
@@ -285,8 +277,7 @@ export type BroadcastKind = "announcement" | "sponsored" | "system"
  * ## Why this is a tuple and not two booleans
  *
  * It was two booleans, and that was a confused deputy.
- * The deleted `maySponsorFor` answered "does **any** org you belong to
- * hold the flag", and a `placesAtEvent` written the same way answers "does
+ * One answered "does **any** org you belong to hold the flag", the other "does
  * **any** org you belong to have a placement". A person who is staff at Org A
  * (holds `may_sponsor`, no placement) and Org B (has a placement, no flag)
  * satisfies both, and posts a sponsored message that neither organisation is

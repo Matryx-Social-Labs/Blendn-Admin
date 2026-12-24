@@ -394,51 +394,6 @@ export function eventCentre(
     : null
 }
 
-/**
- * Centre and a radius that encloses the whole fence including its buffer.
- *
- * `null` when the fence has no centre to speak of — see `fenceCentre`. A
- * validated fence always has one (`validateGeofence` enforces `MIN_RING`), so
- * in practice this is only reachable from half-drawn state in the editor.
- */
-export function boundingCircle(fence: Geofence): { centre: LatLng; radius: number } | null {
-  const centre = fenceCentre(fence)
-  if (!centre) return null
-
-  if (fence.type === "circle") {
-    return { centre, radius: fence.radius + fence.buffer }
-  }
-
-  const radius = fence.ring.reduce(
-    (max, p) => Math.max(max, haversineDistanceMeters(centre.lat, centre.lng, p[0], p[1])),
-    0
-  )
-  return { centre, radius: radius + fence.buffer }
-}
-
-/**
- * Do two geofences overlap?
- *
- * A **conservative** bounding-circle test: it flags some pairs that do not
- * strictly intersect. That is the right bias for a warning — a false warning
- * costs a glance, a missed one costs two events fighting over check-ins on the
- * night.
- *
- * Deliberately a warning and never a block. A conference with three tracks in
- * one building is *meant* to overlap, and refusing to save it would break a
- * real use case to prevent a hypothetical one.
- */
-export function fencesOverlap(a: Geofence, b: Geofence): boolean {
-  const ca = boundingCircle(a)
-  const cb = boundingCircle(b)
-  // A shape with no centre is a half-drawn one. It encloses nothing, so it
-  // collides with nothing — and warning about it would fire while the organiser
-  // is still placing their first two points.
-  if (!ca || !cb) return false
-  const between = haversineDistanceMeters(ca.centre.lat, ca.centre.lng, cb.centre.lat, cb.centre.lng)
-  return between < ca.radius + cb.radius
-}
-
 /* -------------------------------------------------------------------------- */
 /* Validation                                                                  */
 /* -------------------------------------------------------------------------- */

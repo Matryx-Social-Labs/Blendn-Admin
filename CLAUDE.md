@@ -123,7 +123,7 @@ Mobile routes must read the role from the database, not the JWT: the token carri
 
 `__tests__/authz-scoping-boundary.test.ts` fails the build on a hand-rolled `organizer_id !==` or `owner_id:` outside the resolver. If it fires, you want `eventPermissions`.
 
-Historical note, because this paragraph used to say otherwise: `canManageEvent` and `canModerateChat` were **deleted** and replaced by `eventPermissions`. `canSendSystemMessages` and `canSendPushNotifications` still exist and currently have no callers.
+Historical note, because this paragraph used to say otherwise: `canManageEvent` and `canModerateChat` were **deleted** and replaced by `eventPermissions`.
 
 ### Moderation pipeline
 

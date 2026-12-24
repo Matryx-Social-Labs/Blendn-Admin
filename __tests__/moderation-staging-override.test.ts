@@ -11,9 +11,7 @@ jest.mock("@/lib/moderation/actions", () => ({
 }))
 jest.mock("@/lib/moderation/openai-moderation", () => ({
   checkTextContent: jest.fn().mockResolvedValue({ checked: true, result: null }),
-  checkImageContent: jest.fn().mockResolvedValue({ checked: true, result: null }),
 }))
-jest.mock("@/lib/tigris", () => ({ readableUrl: jest.fn(async (u: string) => u) }))
 
 import { checkAndAutoMute, hideMessage } from "@/lib/moderation/actions"
 import { moderateMessage } from "@/lib/moderation"
@@ -54,7 +52,7 @@ describe("forcedHide", () => {
 describe("a listed account's chat message", () => {
   it("is hidden and counts toward the auto-mute on staging, through the real path", async () => {
     set({ RAILWAY_ENVIRONMENT_NAME: "staging", MODERATION_FORCE_HIDE_USER_IDS: "qa1" })
-    await moderateMessage("m1", "hello there", "text", "qa1", "g1")
+    await moderateMessage("m1", "hello there", "qa1", "g1")
     expect(hideMessage).toHaveBeenCalledWith("m1", "g1", "qa1", expect.objectContaining({ action: "hide", source: "openai_text" }))
     expect(checkAndAutoMute).toHaveBeenCalledWith("qa1", "g1")
   })
@@ -62,7 +60,7 @@ describe("a listed account's chat message", () => {
   it("is left alone on production", async () => {
     jest.clearAllMocks()
     set({ RAILWAY_ENVIRONMENT_NAME: "production", MODERATION_FORCE_HIDE_USER_IDS: "qa1" })
-    await moderateMessage("m2", "hello there", "text", "qa1", "g1")
+    await moderateMessage("m2", "hello there", "qa1", "g1")
     expect(hideMessage).not.toHaveBeenCalled()
   })
 })

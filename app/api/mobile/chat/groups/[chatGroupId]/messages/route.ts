@@ -742,13 +742,13 @@ export async function POST(
        */
       if (!examinedInline) {
         // The check already in flight is the pipeline's text check: one call per message.
-        void moderateMessage(message.id, content, type, user.userId, chatGroupId, undefined, pendingText)
+        void moderateMessage(message.id, content, user.userId, chatGroupId, pendingText)
       }
     } catch {
       // OpenAI failed — fall back to async moderation
       timing.raced()
       timing.log()
-      void moderateMessage(message.id, content, type, user.userId, chatGroupId, undefined, pendingText)
+      void moderateMessage(message.id, content, user.userId, chatGroupId, pendingText)
     }
 
     /*

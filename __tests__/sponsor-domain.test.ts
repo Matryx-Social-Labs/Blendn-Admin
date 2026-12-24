@@ -1,4 +1,4 @@
-import { isSameSponsorName, normaliseSponsorName } from "@/lib/sponsor-name"
+import { normaliseSponsorName } from "@/lib/sponsor-name"
 import { placementIsRunnable, placementPhase } from "@/lib/placement-phase"
 import { SPONSORSHIP } from "@/lib/constants"
 
@@ -32,21 +32,16 @@ describe("normaliseSponsorName — a search key, never an identity", () => {
     expect(normaliseSponsorName("Studio 54")).toBe("studio54")
   })
 
-  it("does NOT treat two unusable names as the same brand", () => {
-    /*
-     * "!!!" and "???" both normalise to the empty string. Calling them equal
-     * would let one junk row block another from being created, and would make
-     * the per-org unique index fire on unrelated garbage.
-     */
+  it("gives an unusable name an empty key", () => {
+    // Two empty keys would read as one brand and let one junk row block another.
     expect(normaliseSponsorName("!!!")).toBe("")
-    expect(isSameSponsorName("!!!", "???")).toBe(false)
   })
 
   it("is honest that it over-collapses, which is why nothing auto-merges", () => {
     // Documented behaviour, asserted so nobody "fixes" it into an identity.
     // AT&T and a hypothetical "ATT" are indistinguishable here by design; the
     // merge UI shows website and claim status so a human decides.
-    expect(isSameSponsorName("AT&T", "ATT")).toBe(true)
+    expect(normaliseSponsorName("AT&T")).toBe(normaliseSponsorName("ATT"))
   })
 })
 
