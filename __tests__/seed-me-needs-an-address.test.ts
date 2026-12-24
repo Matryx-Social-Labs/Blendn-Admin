@@ -14,16 +14,17 @@ import { environmentRefusal } from "../scripts/test-accounts"
 const SCRIPTS = ["seed-blr-my-banter.ts", "seed-me-demo.ts"]
 /** What a run that tried its first query says. */
 const REACHED = /Can't reach database server|ECONNREFUSED/
+const PASSWORD = "made-up-url-password"
 const path = (script: string) => join(__dirname, "..", "scripts", script)
 
 /** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
-function run(script: string, email: string | undefined, environment = "staging", flag = "--apply") {
+function run(script: string, email: string | undefined, environment = "staging", flag = "--apply", port = "1") {
   try {
     execFileSync("npx", ["tsx", path(script), flag], {
       env: {
         ...process.env,
         RAILWAY_ENVIRONMENT_NAME: environment,
-        DATABASE_URL: "postgresql://u:p@127.0.0.1:1/none",
+        DATABASE_URL: `postgresql://u:${PASSWORD}@127.0.0.1:${port}/none`,
         SEED_ME_EMAIL: email,
         SEED_ROOM: "yes",
         SEED_ROOM_PASSWORD: "not-a-real-password",
@@ -71,10 +72,12 @@ describe.each(SCRIPTS)("%s", (script) => {
 describe.each(["seed-volume.ts", "seed-room.ts"])("%s", (script) => {
   // "--seed" is no flag of theirs: any run without --clean writes.
   it.each(["--seed", "--clean"])("refuses a database that is not staging or local (%s), before the first query", (flag) => {
-    const { status, stderr } = run(script, undefined, "production", flag)
+    const { status, stdout, stderr } = run(script, undefined, "production", flag)
     expect(status).toBe(1)
     expect(stderr).toContain('REFUSING: Railway environment "production" is neither staging nor a local database.')
+    expect(stderr).toContain("set RAILWAY_ENVIRONMENT_NAME=staging")
     expect(stderr).not.toMatch(REACHED)
+    expect(stdout + stderr).not.toContain(PASSWORD)
   }, 70_000)
 
   it("names its target and goes on to the database on staging", () => {
@@ -82,14 +85,34 @@ describe.each(["seed-volume.ts", "seed-room.ts"])("%s", (script) => {
     expect(status).toBe(1)
     expect(stdout).toContain("target: 127.0.0.1")
     expect(stderr).toMatch(REACHED)
+    expect(stdout + stderr).not.toContain(PASSWORD)
+  }, 70_000)
+
+  it("does not print a DATABASE_URL it cannot read", () => {
+    const { status, stdout, stderr } = run(script, undefined, "staging", "--seed", "no-port")
+    expect(status).toBe(1)
+    expect(stdout + stderr).not.toContain(PASSWORD)
+    expect(stdout).toContain("target: (unparseable DATABASE_URL)")
   }, 70_000)
 })
 
-describe("environmentRefusal", () => {
+describe("the shared environmentRefusal", () => {
   it("reads every host the URL names", () => {
     const local = "postgresql://u:p@localhost:5432/x"
     expect(environmentRefusal({ DATABASE_URL: local })).toBeNull()
     expect(environmentRefusal({ DATABASE_URL: `${local}?host=db.example.com` })).toContain("db.example.com")
     expect(environmentRefusal({ DATABASE_URL: `${local}?host=localhost&host=db.example.com` })).toContain("db.example.com")
+  })
+
+  it("says what to set, for staging and for a local database", () => {
+    const refusal = environmentRefusal({ DATABASE_URL: "postgresql://u:p@localhost:5432/x?host=localhost" })
+    expect(refusal).toContain("set RAILWAY_ENVIRONMENT_NAME=staging")
+    expect(refusal).toContain("set a DATABASE_URL that names this machine and no other host")
+  })
+
+  it("does not repeat a URL it cannot read", () => {
+    const refusal = environmentRefusal({ DATABASE_URL: `postgresql://u:${PASSWORD}@127.0.0.1:no-port/x` })
+    expect(refusal).toContain("(unparseable DATABASE_URL) is neither staging nor a local database.")
+    expect(refusal).not.toContain(PASSWORD)
   })
 })
