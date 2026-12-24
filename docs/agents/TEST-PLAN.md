@@ -145,8 +145,9 @@ on a person **your session created**: sign one up through the app as
 `qa.<tag>.<n>@blendn.app`, or through the dashboard. Put anything you changed
 back before you release the unit.
 
-**Sign-in is limited to 5 per IP per 15 minutes, and a success counts.** Every
-session on one machine shares that budget. Use `npm run -s qa token <email>`: it
+**Sign-in is limited to 30 a minute and 300 per 15 minutes per IP, a success
+included, and to 5 wrong passwords per account on one IP per 15 minutes.** Every
+session on one machine shares them. Use `npm run -s qa token <email>`: it
 caches the token and refreshes it instead of signing in again.
 
 ---
@@ -343,7 +344,7 @@ it works across machines:
   Nobody changes their password, role or org.
 - **The world**: `--refresh-times` is safe any time; `--apply` only per §4.
 - **Sign-in limit** is per IP, so it's per machine — each developer has their own
-  5 per 15 minutes, shared by their own sessions.
+  300 per 15 minutes (30 a minute), shared by their own sessions.
 - **Fixes**: `/tq-fix` comments `FIXING <tag>` first; promotion to staging is
   a `dev` → `staging` pull request merged with a merge commit — the ruleset
   refuses anything else. One already open means someone is promoting: wait for

@@ -197,8 +197,8 @@ export async function token(email: string): Promise<string> {
     const mine = cache[email]
     if (mine && secondsLeft(mine.access) > 60) return mine.access
 
-    // Refresh before signing in: sign-ins are limited to 5 per IP per 15
-    // minutes and a success counts, a refresh does not.
+    // Refresh before signing in: sign-ins are limited per IP, a success
+    // counts, and every session on this machine shares them.
     if (mine && secondsLeft(mine.refresh) > 60) {
       const r = await post("/api/mobile/auth/refresh", { refreshToken: mine.refresh })
       const data = r.body.data as { accessToken?: string; refreshToken?: string } | undefined
