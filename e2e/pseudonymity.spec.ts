@@ -87,7 +87,7 @@ test.describe("a room never carries another attendee's real name", () => {
      * Per-surface timing, kept.
      *
      * It cost nothing and it is the kind of number that is missing exactly
-     * when it is wanted — these three routes take ~30ms locally, so a CI log
+     * when it is wanted — these routes take ~30ms locally, so a CI log
      * showing seconds would say something real by contrast.
      *
      * The 120s budget that briefly sat here is gone: this spec was suspected
@@ -109,14 +109,12 @@ test.describe("a room never carries another attendee's real name", () => {
     })
 
     /*
-     * The three surfaces a checked-in attendee reads about the people around
-     * them. Each has leaked in the past: `/chat` through the message author,
-     * `/checkins` through the `{ userId, pseudonym }` pair the socket also
-     * emitted, and `/matches` through the card.
+     * The two surfaces reached through the event that a checked-in attendee
+     * reads about the people around them. Each has leaked in the past: `/chat`
+     * through the message author, `/matches` through the card.
      */
     const surfaces = [
       `/api/mobile/events/${room!.event.id}/chat`,
-      `/api/mobile/events/${room!.event.id}/checkins`,
       `/api/mobile/events/${room!.event.id}/matches`,
     ]
 

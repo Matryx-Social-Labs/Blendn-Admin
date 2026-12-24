@@ -1,4 +1,3 @@
-import { refundAllOnCancel } from "@/lib/ticket-refunds"
 import { mayOpenCity } from "@/lib/browse-scope"
 import { logger } from "@/lib/logger"
 import { NextRequest } from "next/server"
@@ -11,17 +10,9 @@ import { offersClaim } from "@/lib/curation"
 import { dashboardUrl } from "@/lib/email"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { PRODUCT_EVENTS, acquisitionSource, record } from "@/lib/product-events"
-import { cancelEventCheckIns, eventWriteAction, isCancellingEvent } from "@/lib/event-cancellation"
-import { auditLog } from "@/lib/audit-log"
-import { notifyEventCancelled } from "@/lib/services/event-notifications.service"
 import { actorFor } from "@/lib/org-membership"
 import { checkInCount, eventRoomAdmits } from "@/lib/chat-window"
-import { eventPermissions, eventPermissionSelect } from "@/lib/rbac"
-import { rateLimit, userLimit } from "@/lib/rate-limit"
-import { mobileEventPatchSchema } from "@/lib/validations/event"
-import { canPublish } from "@/lib/geofence-input"
-import { leavesDraft, statusMoveRefusalFor } from "@/lib/event-status-move"
-import { reviewOrgRefusal } from "@/lib/review-demo-org"
+import { eventPermissions } from "@/lib/rbac"
 import { phoneCheckInRadius } from "@/lib/geofence"
 import { haversineDistance } from "@/lib/geo"
 import { storedCity } from "@/lib/location"
@@ -29,17 +20,15 @@ import { eventArea } from "@/lib/venue-visibility"
 import { getInsideCount } from "@/lib/occupancy"
 import { dayOccurrencesSelect, eventDays, eventSession } from "@/lib/occurrences"
 import { entryCodeAvailable } from "@/lib/entry-code"
-import { changeForResponse, EventStatusMovedError, updateEventTracked } from "@/lib/event-change"
+import { changeForResponse } from "@/lib/event-change"
 import {
   successResponse,
   errorResponse,
   unauthorizedResponse,
-  forbiddenResponse,
   notFoundResponse,
   serverErrorResponse,
-  validationErrorResponse,
 } from "@/lib/api-response"
-import { readJson, isUuid } from "@/lib/api-input"
+import { isUuid } from "@/lib/api-input"
 import { eventTicketing } from "@/lib/ticket-views"
 import { myCrewPlansAt } from "@/lib/crews/plans"
 
@@ -402,20 +391,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       distance,
       ticketing,
       /*
-       * The same disclosure the dedicated route already closed, reachable
-       * through a different door.
-       *
        * `?include=interestedUsers` returned `{ real id, real name, real photo }`
        * for everyone who had favourited an event, to any authenticated caller,
-       * with no check-in gate of any kind. `GET .../interested-users` was cut
-       * down to a bare count for exactly this reason, and its docstring makes
-       * the argument in full: favouriting has no check-in, no pseudonym and no
-       * reveal, so nobody who used it consented to being shown, and it is
-       * harvestable by topic.
-       *
-       * Fixing one route and leaving the query parameter is fixing the screen,
-       * not the leak. `favoriteCount` above is the social proof the frame asks
-       * for -- it leads with "124+".
+       * with no check-in gate of any kind. Favouriting has no check-in, no
+       * pseudonym and no reveal, so nobody who used it consented to being
+       * shown, and it is harvestable by topic. `favoriteCount` above is the
+       * social proof the frame asks for -- it leads with "124+".
        *
        * The key stays, as an empty array, so a build in the field iterating it
        * gets a length of zero rather than a crash on undefined.
@@ -425,233 +406,5 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     logger.error("Get event error", { error: error instanceof Error ? error.message : String(error) })
     return serverErrorResponse("Failed to get event")
-  }
-}
-
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
-  try {
-    const { eventId } = await params
-
-    const authUser = await getAuthenticatedUser(request)
-    if (!authUser) {
-      return unauthorizedResponse("Authentication required")
-    }
-
-    const limited = await rateLimit(request, userLimit("heavy", "event-mutate", authUser.userId))
-    if (limited) return limited
-
-    if (!isUuid(eventId)) {
-      return errorResponse("Invalid event ID format", 400)
-    }
-
-    // The resolver's shape, not a hand-picked one. `eventPermissionSelect`
-    // exists so a call site cannot fetch a shape the resolver silently reads
-    // as "no organiser, no venue".
-    const event = await db.events.findUnique({
-      where: { id: eventId, deleted_at: null },
-      // The location columns are here for the publish gate below, not for the
-      // response: this route can flip an event to published too.
-      select: {
-        id: true,
-        status: true,
-        latitude: true,
-        longitude: true,
-        geofence: true,
-        ...eventPermissionSelect,
-      },
-    })
-
-    if (!event) {
-      return notFoundResponse("Event not found")
-    }
-
-    /*
-     * The resolver, not a comparison of two user ids.
-     *
-     * `organizer_id !== authUser.userId` was wrong in both directions at once.
-     * Over-permissive: it is the row's CREATOR, so an ex-member of the
-     * organising org whose dashboard access was correctly revoked could still
-     * edit and delete the event from her phone. Under-permissive: an app_admin
-     * was refused, and so was a colleague at the same org who did not happen to
-     * create the row — which is exactly what moving authorization to
-     * organisation membership was meant to end.
-     *
-     * The role comes from the database because the mobile JWT carries none:
-     * a 30-day refresh cycle means a role baked into a token outlives the
-     * decision that changed it.
-     */
-    const requester = await db.user.findUnique({
-      where: { id: authUser.userId },
-      select: { id: true, role: true },
-    })
-    if (!requester) return forbiddenResponse("You cannot manage this event")
-
-    const actor = await actorFor({ id: requester.id, role: requester.role })
-    if (!eventPermissions(actor, event).canEdit) {
-      return forbiddenResponse("You cannot manage this event")
-    }
-
-    /*
-     * A schema, not a cast. `body as { … }` asserted a shape nothing checked,
-     * so `{"status":"canceled"}` reached Prisma as an invalid enum value and
-     * returned a 500 where a 400 belongs.
-     */
-    const parsed = mobileEventPatchSchema.safeParse(await readJson(request))
-    if (!parsed.success) {
-      return validationErrorResponse(parsed.error)
-    }
-    const { title, description, shortDescription, status } = parsed.data
-
-    // Which status moves a client may make (lib/event-status-move.ts).
-    const moveRefusal = await statusMoveRefusalFor(event.id, status, event.status)
-    if (moveRefusal) return errorResponse(moveRefusal, 400)
-    // Razorpay's reviewer: never out of draft (lib/review-demo-org.ts).
-    const reviewRefusal = await reviewOrgRefusal(event.organizer_org_id, { leaveDraft: leavesDraft(status, event.status) })
-    if (reviewRefusal) return errorResponse(reviewRefusal, 403)
-
-    /*
-     * The same gate the dashboard PATCH runs, for the same reason and through
-     * the other door: this route accepts `status: "published"` as well, and an
-     * event published with no coordinates refuses every attendee at check-in
-     * with OUT_OF_RANGE. The mobile body carries no location fields, so there
-     * is nothing to merge — the event has a pin or it does not.
-     */
-    if (status === "published" && event.status !== "published") {
-      const gate = canPublish(event)
-      if (!gate.ok) {
-        return errorResponse(gate.reason ?? "This event cannot be published yet", 400)
-      }
-    }
-
-    const isCancelling = isCancellingEvent(status, event.status)
-
-    // The edit and its change record in one transaction (lib/event-change.ts), for "changed while you're going".
-    const updated = await updateEventTracked({
-      where: { id: eventId },
-      data: {
-        ...(title !== undefined && { title }),
-        ...(description !== undefined && { description }),
-        ...(shortDescription !== undefined && {
-          short_description: shortDescription,
-        }),
-        ...(status !== undefined && { status }),
-        updated_at: new Date(),
-      },
-    }, { fromStatus: event.status }).catch((error: unknown) => {
-      if (error instanceof EventStatusMovedError) return error
-      throw error
-    })
-    if (updated instanceof EventStatusMovedError) return errorResponse(updated.message, 409)
-
-    // The other door writes the same trail as the dashboard (SCRUM-89).
-    auditLog({
-      userId: authUser.userId,
-      action: eventWriteAction(status, event.status),
-      resource: "event",
-      resourceId: updated.id,
-      details: { title: updated.title, from: event.status, to: updated.status, via: "mobile" },
-    })
-
-    /*
-     * The same cascade the dashboard route runs (Fix #35). Cancelling here used
-     * to leave every pending and checked_in row live, so a cancelled event
-     * still showed attendees inside and kept counting toward occupancy — the
-     * exact state Fix #35 was written to prevent, reached through the other
-     * door. Both routes now call one implementation.
-     */
-    if (isCancelling) {
-      const { inside } = await cancelEventCheckIns(eventId)
-      // Every ticket refunded in full, booking fee included (organizer terms 5.2).
-      await refundAllOnCancel(eventId, requester)
-      // And tell them. `notifyEventCancelled` never throws — the cancellation
-      // has already committed and must not be undone by a failed push.
-      //
-      // No `notifyEventDetailsChanged` here: this route only accepts title,
-      // description and status, and none of those is a fact anybody leaves the
-      // house for. Time and venue are dashboard-only edits. The people who are
-      // going are told with `event_changed`, the rest with `event_update`.
-      await notifyEventCancelled(updated.id, updated.title, inside)
-    }
-
-    return successResponse({
-      id: updated.id,
-      title: updated.title,
-      description: updated.description,
-      shortDescription: updated.short_description,
-      status: updated.status,
-    })
-  } catch (error) {
-    logger.error("Update event error", { error: error instanceof Error ? error.message : String(error) })
-    return serverErrorResponse("Failed to update event")
-  }
-}
-
-export async function DELETE(request: NextRequest, { params }: RouteParams) {
-  try {
-    const { eventId } = await params
-
-    const authUser = await getAuthenticatedUser(request)
-    if (!authUser) {
-      return unauthorizedResponse("Authentication required")
-    }
-
-    const limited = await rateLimit(request, userLimit("heavy", "event-mutate", authUser.userId))
-    if (limited) return limited
-
-    if (!isUuid(eventId)) {
-      return errorResponse("Invalid event ID format", 400)
-    }
-
-    // The resolver's shape, not a hand-picked one. `eventPermissionSelect`
-    // exists so a call site cannot fetch a shape the resolver silently reads
-    // as "no organiser, no venue".
-    const event = await db.events.findUnique({
-      where: { id: eventId, deleted_at: null },
-      select: { id: true, status: true, ...eventPermissionSelect },
-    })
-
-    if (!event) {
-      return notFoundResponse("Event not found")
-    }
-
-    /*
-     * The resolver, not a comparison of two user ids.
-     *
-     * `organizer_id !== authUser.userId` was wrong in both directions at once.
-     * Over-permissive: it is the row's CREATOR, so an ex-member of the
-     * organising org whose dashboard access was correctly revoked could still
-     * edit and delete the event from her phone. Under-permissive: an app_admin
-     * was refused, and so was a colleague at the same org who did not happen to
-     * create the row — which is exactly what moving authorization to
-     * organisation membership was meant to end.
-     *
-     * The role comes from the database because the mobile JWT carries none:
-     * a 30-day refresh cycle means a role baked into a token outlives the
-     * decision that changed it.
-     */
-    const requester = await db.user.findUnique({
-      where: { id: authUser.userId },
-      select: { id: true, role: true },
-    })
-    if (!requester) return forbiddenResponse("You cannot manage this event")
-
-    const actor = await actorFor({ id: requester.id, role: requester.role })
-    if (!eventPermissions(actor, event).canEdit) {
-      return forbiddenResponse("You cannot manage this event")
-    }
-
-    // Soft delete
-    await db.events.update({
-      where: { id: eventId },
-      data: { deleted_at: new Date() },
-    })
-
-    // The dashboard DELETE has always been audited; this door was not (SCRUM-89).
-    auditLog({ userId: authUser.userId, action: "delete", resource: "event", resourceId: eventId, details: { via: "mobile" } })
-
-    return successResponse({ success: true })
-  } catch (error) {
-    logger.error("Delete event error", { error: error instanceof Error ? error.message : String(error) })
-    return serverErrorResponse("Failed to delete event")
   }
 }

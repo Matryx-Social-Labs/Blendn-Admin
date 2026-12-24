@@ -53,9 +53,9 @@ describe("retiring an amenity must not rewrite history", () => {
     // already on an event still resolves, because the tick list comes from the
     // event's own rows.
     for (const f of [
-      ["app", "api", "mobile", "amenities", "route.ts"],
       ["app", "dashboard", "events", "new", "page.tsx"],
       ["app", "dashboard", "events", "[id]", "edit", "page.tsx"],
+      ["app", "dashboard", "venues", "[id]", "page.tsx"],
     ]) {
       expect(read(...f)).toContain("is_active: true")
     }
@@ -73,9 +73,9 @@ describe("ordering is explicit, not alphabetical", () => {
     // Whitespace-insensitive; see the is_active assertion above.
     expect(SCHEMA()).toMatch(/sort_order\s+Int\s+@default\(0\)/)
     for (const f of [
-      ["app", "api", "mobile", "amenities", "route.ts"],
       ["app", "dashboard", "events", "new", "page.tsx"],
       ["app", "dashboard", "events", "[id]", "edit", "page.tsx"],
+      ["app", "dashboard", "venues", "[id]", "page.tsx"],
     ]) {
       expect(read(...f)).toContain('sort_order: "asc"')
     }

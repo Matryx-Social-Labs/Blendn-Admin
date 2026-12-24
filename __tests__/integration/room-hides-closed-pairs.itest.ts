@@ -15,15 +15,14 @@ import { cleanup, closeDb, db, makeUser, onboard, testId } from "./helpers"
  * Who a viewer never sees in a room is one list (`hiddenInRooms`,
  * lib/room-people.ts): blocks either way, a pair that closed a conversation
  * (leaving is permanent), friends, and anybody the viewer reported. The deck
- * always hid all four; the roster, the participants list and the night's people
- * hid fewer, so the roster minus the deck singled out the handle of the person
+ * always hid all four; the participants list and the night's people hid
+ * fewer, so either minus the deck singled out the handle of the person
  * you unmatched or reported (SCRUM-1386). Every list now agrees, its count is
  * its rows, and the live arrival and departure copies follow the same rule.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const matchesRoute = require("@/app/api/mobile/events/[eventId]/matches/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/route")
 const peopleRoute = require("@/app/api/mobile/events/[eventId]/people/route") as typeof import("@/app/api/mobile/events/[eventId]/people/route")
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
@@ -108,19 +107,15 @@ const report = (reporter: Person, reported: Person) =>
 /** Each list's handles for `as`, without their own row. */
 const lists = async (eventId: string, as: Person) => {
   const group = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
-  const [deck, roster, people, participants] = await Promise.all([
+  const [deck, people, participants] = await Promise.all([
     call(matchesRoute.GET, `/api/mobile/events/${eventId}/matches`, as, { eventId }),
-    call(rosterRoute.GET, `/api/mobile/events/${eventId}/checkins`, as, { eventId }),
     call(peopleRoute.GET, `/api/mobile/events/${eventId}/people`, as, { eventId }),
     call(participantsRoute.GET, `/api/mobile/chat/groups/${group.id}/participants`, as, { chatGroupId: group.id }),
   ])
-  for (const r of [deck, roster, people, participants]) expect(r.status).toBe(200)
+  for (const r of [deck, people, participants]) expect(r.status).toBe(200)
   const own = (ids: string[]) => ids.filter((id) => id !== as.id && id !== roomHandle(eventId, as.id)).sort()
   return {
     deck: own(deck.body.data.matches.map((m: { userId: string }) => m.userId)),
-    roster: own(roster.body.data.attendees.map((a: { userId: string }) => a.userId)),
-    rosterTotal: roster.body.data.pagination.totalCount as number,
-    rosterRows: roster.body.data.attendees.length as number,
     people: own(people.body.data.people.map((p: { userId: string }) => p.userId)),
     participants: own(participants.body.data.participants.map((p: { userId: string }) => p.userId)),
     participantsTotal: participants.body.data.totalCount as number,
@@ -152,32 +147,27 @@ describe("a viewer with a closed pair and a report: every room list names the sa
     await new Promise((r) => setTimeout(r, 600))
   })
 
-  it("the deck, the roster, the night's people and the participants list all list only the stranger", async () => {
+  it("the deck, the night's people and the participants list all list only the stranger", async () => {
     const l = await lists(eventId, v)
     expect(l.deck).toEqual([h(s)])
-    expect(l.roster).toEqual(l.deck)
     expect(l.people).toEqual(l.deck)
     expect(l.participants).toEqual(l.deck)
   })
 
-  it("leaves out the unmatched person (closed pair) on the roster and the participants list", async () => {
+  it("leaves out the unmatched person (closed pair) on the participants list", async () => {
     const l = await lists(eventId, v)
-    expect(l.roster).not.toContain(h(b))
     expect(l.participants).not.toContain(h(b))
   })
 
-  it("leaves out the person the viewer reported on the roster, the participants list and the night's people", async () => {
+  it("leaves out the person the viewer reported on the participants list and the night's people", async () => {
     const l = await lists(eventId, v)
-    expect(l.roster).not.toContain(h(c))
     expect(l.participants).not.toContain(h(c))
     expect(l.people).not.toContain(h(c))
   })
 
-  it("counts what it lists: each total is its rows, two fewer than the room's four", async () => {
+  it("counts what it lists: the total is its rows, two fewer than the room's four", async () => {
     const l = await lists(eventId, v)
     // V's own row plus the stranger's.
-    expect(l.rosterTotal).toBe(2)
-    expect(l.rosterTotal).toBe(l.rosterRows)
     expect(l.participantsTotal).toBe(l.participantsRows)
     expect(l.participantsTotal).toBe(2)
   })
@@ -187,7 +177,6 @@ describe("a viewer with a closed pair and a report: every room list names the sa
     expect(closed.participants).toContain(h(s))
     expect(closed.participants).not.toContain(h(v))
     const reported = await lists(eventId, c)
-    expect(reported.roster).toContain(h(v))
     expect(reported.participants).toContain(h(v))
     expect(reported.deck).toContain(h(v))
   })
@@ -213,7 +202,7 @@ describe("a viewer with a closed pair and a report: every room list names the sa
     // The CI log carries what the two SELECTs and the two lists returned.
     console.info(
       `[read-back] closed_at=${closed[0].closed_at?.toISOString()} reported=${reported.length === 1 && reported[0].reported_id === c.id ? "C" : "?"}` +
-        ` deck=${l.deck.length} roster=${l.roster.length} total=${l.rosterTotal} same=${JSON.stringify(l.deck) === JSON.stringify(l.roster)}`
+        ` deck=${l.deck.length} participants=${l.participants.length} total=${l.participantsTotal} same=${JSON.stringify(l.deck) === JSON.stringify(l.participants)}`
     )
   })
 })

@@ -252,7 +252,7 @@ export async function updateEventStatus(eventId: string, status: event_status) {
   if (!before) throw new Refusal("Event not found")
 
   /*
-   * The same rules the dashboard and mobile PATCH routes keep (SCRUM-318).
+   * The same rules the dashboard PATCH route keeps (SCRUM-318).
    * This dropdown wrote the status and nothing else: Publish revived a
    * cancelled event and published one with no pin, and Cancel left check-ins
    * live and told nobody.

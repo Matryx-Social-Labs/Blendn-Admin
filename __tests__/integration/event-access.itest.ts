@@ -39,9 +39,6 @@ const boardRoute = require("@/app/api/mobile/events/[eventId]/board/route") as
 const boardRequestRoute = require("@/app/api/mobile/events/[eventId]/board/[postId]/requests/route") as
   typeof import("@/app/api/mobile/events/[eventId]/board/[postId]/requests/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const interestedRoute = require("@/app/api/mobile/events/[eventId]/interested-users/route") as
-  typeof import("@/app/api/mobile/events/[eventId]/interested-users/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const favoritesListRoute = require("@/app/api/mobile/users/[userId]/favorites/route") as
   typeof import("@/app/api/mobile/users/[userId]/favorites/route")
 
@@ -116,7 +113,6 @@ async function everyRoute(eventId: string, token: string, postId?: string) {
     rsvp: await rsvpRoute.POST(req("POST", `${base}/rsvp`, token, { status: "going" }), params(eventId)),
     favorite: await favoriteRoute.POST(req("POST", `${base}/favorite`, token), params(eventId)),
     interest: await interestRoute.POST(req("POST", `${base}/interest`, token), params(eventId)),
-    interested: await interestedRoute.GET(req("GET", `${base}/interested-users`, token), params(eventId)),
     boardGet: await boardRoute.GET(req("GET", `${base}/board`, token), params(eventId)),
     boardPost: await boardRoute.POST(
       req("POST", `${base}/board`, token, { kind: "seeking", body: "anyone going from Indiranagar?" }),
@@ -138,13 +134,13 @@ async function everyRoute(eventId: string, token: string, postId?: string) {
 
 const allAge = (withRequest: boolean) =>
   Object.fromEntries(
-    ["get", "rsvp", "favorite", "interest", "interested", "boardGet", "boardPost", ...(withRequest ? ["boardRequest"] : [])]
+    ["get", "rsvp", "favorite", "interest", "boardGet", "boardPost", ...(withRequest ? ["boardRequest"] : [])]
       // A known age below the line now says so in reasonCode too, so the app reads one place (Flow 3).
       .map((k) => [k, "403 AGE_RESTRICTED/AGE_RESTRICTED"])
   )
 const allNotFound = (withRequest: boolean) =>
   Object.fromEntries(
-    ["get", "rsvp", "favorite", "interest", "interested", "boardGet", "boardPost", ...(withRequest ? ["boardRequest"] : [])]
+    ["get", "rsvp", "favorite", "interest", "boardGet", "boardPost", ...(withRequest ? ["boardRequest"] : [])]
       .map((k) => [k, "404 NOT_FOUND"])
   )
 
@@ -181,7 +177,7 @@ describe("an 18+ event reached by id", () => {
   it("lets a 30-year-old in (negative control for the rule)", async () => {
     const adult = await person("ea-adult", yearsAgo(30))
     const r = await everyRoute(eventId, adult.token)
-    expect([r.get, r.rsvp, r.favorite, r.interested, r.boardGet]).toEqual(["ok", "ok", "ok", "ok", "ok"])
+    expect([r.get, r.rsvp, r.favorite, r.boardGet]).toEqual(["ok", "ok", "ok", "ok"])
     // `interest` toggles the favourite the previous call made; the board post
     // fails its own profile gate (two interests, an intent) — not the age one.
     expect(r.interest).toBe("ok")
@@ -193,7 +189,6 @@ describe("an 18+ event reached by id", () => {
     const unknown = await person("ea-unknown", null)
     const r = await everyRoute(eventId, unknown.token, postId)
     expect(r.get).toBe("ok")
-    expect(r.interested).toBe("ok")
     expect([r.rsvp, r.favorite, r.interest, r.boardGet, r.boardPost, r.boardRequest]).toEqual(
       // errorCode unchanged; the one a person can fix by adding their age says so in reasonCode (Flow 15).
       Array(6).fill("403 AGE_RESTRICTED/AGE_UNKNOWN")

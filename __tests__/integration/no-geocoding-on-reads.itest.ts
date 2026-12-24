@@ -20,7 +20,6 @@ import { arrive, befriend, call, cleanupCrewWorld, liveEvent, person, world } fr
 const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 const sessionRoute = require("@/app/api/mobile/auth/session/route") as typeof import("@/app/api/mobile/auth/session/route")
 const eventRoute = require("@/app/api/mobile/events/[eventId]/route") as typeof import("@/app/api/mobile/events/[eventId]/route")
-const checkinsRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const friendRoute = require("@/app/api/mobile/friends/[userId]/route") as typeof import("@/app/api/mobile/friends/[userId]/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -67,18 +66,15 @@ describe("reads", () => {
     const byOther = await call(profileRoute.GET, `/api/mobile/profiles/${asha.id}`, ravi, { params: { userId: asha.id } })
     const own = await call(profileRoute.GET, `/api/mobile/profiles/${asha.id}`, asha, { params: { userId: asha.id } })
     const session = await call(sessionRoute.GET, "/api/mobile/auth/session", asha)
-    const room = await call(checkinsRoute.GET, `/api/mobile/events/${eventId}/checkins`, ravi, { params: { eventId } })
 
     await befriend(ravi, asha)
     const asFriend = await call(friendRoute.GET, `/api/mobile/friends/${asha.id}`, ravi, { params: { userId: asha.id } })
-    for (const res of [byOther, own, session, room, asFriend]) expect(res.status).toBe(200)
+    for (const res of [byOther, own, session, asFriend]) expect(res.status).toBe(200)
     expect(JSON.stringify(asFriend.body)).not.toContain("12.96")
     expect(own.body.data.profile).toHaveProperty("location", null)
     expect(session.body.data.profile).toHaveProperty("location", null)
     expect(byOther.body.data.profile).toHaveProperty("location", null)
-    expect(room.body.data.attendees.length).toBeGreaterThan(0)
-    for (const a of room.body.data.attendees) expect(a.location).toBeNull()
-    for (const res of [byOther, own, session, room]) expect(JSON.stringify(res.body)).not.toContain("12.96")
+    for (const res of [byOther, own, session]) expect(JSON.stringify(res.body)).not.toContain("12.96")
     expect(nominatim).toEqual([])
     // Nothing was written either: a read never heals the row.
     expect(await location(asha.id)).toBe(COORDS)

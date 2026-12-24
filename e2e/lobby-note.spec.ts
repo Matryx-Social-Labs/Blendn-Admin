@@ -25,7 +25,6 @@ test.afterAll(async () => {
 const main = (page: Page) => page.getByRole("main")
 
 test("an organizer creates an event, edits it and pins a Lobby note", async ({ page }) => {
-  test.slow()
   // Settled before each first touch: a click or a fill before the page is live is lost.
   await page.goto("/dashboard/events/new", { waitUntil: "networkidle" })
   await page.locator(`input[name="title"]:visible`).fill(TITLE)

@@ -1,79 +1,23 @@
 import { logger } from "@/lib/logger"
 import { errorResponse } from "@/lib/api-response"
-import { NextResponse, type NextRequest } from "next/server"
+import { NextResponse } from "next/server"
 import { getAuth } from "@/lib/auth"
 import { eventWriteSchema, parseJsonField } from "@/lib/validations/event"
 import { eventMediaRows } from "@/lib/event-media"
 import { canPublish, validateLocationInput } from "@/lib/geofence-input"
 import { resolveEventCity } from "@/lib/location"
 import { eventCityToStore } from "@/lib/cities"
-import { hostsEvent, visibleEventsScope } from "@/lib/event-visibility"
-import { liveCountBucket } from "@/lib/disclosure"
 import { db } from "@/lib/db"
 import { owningOrgFor } from "@/lib/event-ownership"
 import { canCreateEvents } from "@/lib/rbac"
 import { uniqueEventSlug } from "@/lib/event-slug"
-import { PAGINATION } from "@/lib/constants"
-import { boundedInt } from "@/lib/pagination"
 import { leavesDraft, statusMoveRefusal } from "@/lib/event-status-move"
 import { reviewOrgRefusal } from "@/lib/review-demo-org"
 import { resolveVenueLink, venueFenceToCopy } from "@/lib/venue-link"
 import { phoneCheckInRadius } from "@/lib/geofence"
 import { syncOccurrences } from "@/lib/occurrences"
 import { auditLog } from "@/lib/audit-log"
-import { getOccupancies } from "@/lib/occupancy"
 import { readJson } from "@/lib/api-input"
-
-export async function GET(req: NextRequest) {
-  try {
-    const session = await getAuth()
-    if (!session?.user) return errorResponse("Unauthorized", 401)
-
-    /*
-     * Scoped on ORGANISATION MEMBERSHIP, not on who created the row.
-     *
-     * This was `organizer_id === session.user.id`, which predates the move to
-     * organisations and had two consequences nobody would report as a bug: a
-     * colleague at the same company saw an empty list because they had not
-     * personally created anything, and a venue owner saw nothing at all
-     * despite `eventPermissions` granting them operational access to every
-     * event in their building.
-     *
-     * The clauses live in `lib/event-visibility.ts` because the dashboard list
-     * screen asks the same question, and used to ask it through this route and
-     * then answer it differently in its own actions. One module, one answer.
-     */
-    const { where, actor } = await visibleEventsScope(session.user)
-
-    // Bounded so the payload can't grow without limit as events accumulate.
-    // Response stays a plain array — callers can raise the window with ?limit.
-    // `?limit=-5` is Prisma's `take: -5`, which reverses the window. Held to [1, MAX]; no limit, or one that is not a number, is MAX.
-    const limit = boundedInt(req.nextUrl.searchParams.get("limit"), PAGINATION.MAX_LIMIT, 1, PAGINATION.MAX_LIMIT)
-
-    const events = await db.events.findMany({
-      where,
-      orderBy: { created_at: "desc" },
-      take: limit,
-    })
-
-    // Occupancy is counted from check-in rows, not stored on the event. One
-    // grouped query for the whole page rather than one per row.
-    const occupancies = await getOccupancies(events.map((e) => e.id))
-
-    // A venue reading a night it does not run gets the live count as a range
-    // (SCRUM-516), as on its Live tab.
-    const exact = (e: (typeof events)[number]) => session.user.role === "app_admin" || hostsEvent(actor, e)
-    return NextResponse.json(
-      events.map((e) => {
-        const inside = occupancies.get(e.id)?.inside ?? 0
-        return { ...e, occupancy: exact(e) ? inside : liveCountBucket(inside) }
-      })
-    )
-  } catch (error) {
-    logger.error("Error fetching events", { error: error instanceof Error ? error.message : String(error) })
-    return errorResponse("Internal error", 500)
-  }
-}
 
 export async function POST(req: Request) {
   try {

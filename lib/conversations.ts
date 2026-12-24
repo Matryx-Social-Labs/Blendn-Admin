@@ -7,9 +7,9 @@ import { db } from "./db"
 /**
  * Opening a private conversation, in one place.
  *
- * There were two creation paths and they disagreed. `POST /conversations` sorted
- * the two ids before writing; the message-request accept handler wrote them in
- * request order (sender first). `private_conversations` has
+ * There were two creation paths and they disagreed: one sorted the two ids
+ * before writing, the message-request accept handler wrote them in request
+ * order (sender first). `private_conversations` has
  * `@@unique([user1_id, user2_id])`, so the same pair stored both ways produced
  * **two conversation rows for two people** — the constraint cannot see that
  * (a, b) and (b, a) are the same pair.
@@ -44,10 +44,9 @@ export class ConversationClosedError extends Error {
  * sent to it. Unmatching is permanent (nothing rematches a pair), so the honest
  * answer here is an error, not a row.
  *
- * `ctx` is optional because only one of the three callers has an event.
- * `likeAtEvent` passes it; the message-request accept handler and
- * `POST /conversations` do not, and their conversations keep null pseudonyms —
- * which is what makes them show real names, as they always have.
+ * `ctx` is optional because not every caller has an event. A match
+ * (`openIfMutual`) passes it; a caller that does not leaves null pseudonyms,
+ * which is what makes the conversation show real names.
  */
 export async function openConversation(
   a: string,
@@ -306,39 +305,6 @@ export function isAfterReport(firstReports: ReadonlyMap<string, Date>, as: reado
       return first !== undefined && at >= first
     })
   )
-}
-
-/**
- * May these two hold a private conversation?
- *
- * DMs are gated behind a message request the other person accepted — that is the
- * product's stated guarantee, and the whole reason the room is pseudonymous.
- * `POST /conversations` bypassed it completely: it created a conversation from
- * nothing but two user ids, so the gate existed only on the screen that happened
- * to use it.
- *
- * An already-open conversation counts, so this stays true for pairs who
- * connected before the check existed.
- */
-export async function mayConverse(a: string, b: string): Promise<boolean> {
-  const [user1_id, user2_id] = conversationPair(a, b)
-  const [accepted, existing] = await Promise.all([
-    db.message_requests.findFirst({
-      where: {
-        status: "accepted",
-        OR: [
-          { sender_id: a, recipient_id: b },
-          { sender_id: b, recipient_id: a },
-        ],
-      },
-      select: { id: true },
-    }),
-    db.private_conversations.findUnique({
-      where: { user1_id_user2_id: { user1_id, user2_id } },
-      select: { id: true },
-    }),
-  ])
-  return accepted !== null || existing !== null
 }
 
 /**

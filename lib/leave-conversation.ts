@@ -6,9 +6,8 @@ import { conversationSeen } from "@/lib/block-seen"
 import { eitherWay, holdingPair, lockPair, matchSelect } from "@/lib/friends"
 
 /**
- * One person leaves a conversation: an unmatch, or a block. The app's only door
- * is `POST /conversations/:id/leave`; `DELETE /conversations/:id` is the older
- * one. Both close through here, so they cannot disagree about what leaving does.
+ * One person leaves a conversation: an unmatch, or a block. The only door is
+ * `POST /conversations/:id/leave`.
  *
  * Inside the caller's transaction, and **first the pair's lock** — the one a
  * friend request, an accept and a block already take (`lockPair`) — so a request

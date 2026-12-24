@@ -9,14 +9,11 @@ import { signAccessToken } from "@/lib/mobile-auth"
 import { closeDb, db, makeUser, testId } from "./helpers"
 
 /*
- * SCRUM-946: two inputs that answered 500. `sortBy=distance` with no
- * coordinates reached Prisma as `orderBy: { distance }` (not a column), and
- * `search?q=<` reached to_tsquery as an operator.
+ * SCRUM-946: `sortBy=distance` with no coordinates answered 500: it reached
+ * Prisma as `orderBy: { distance }`, which is not a column.
  */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const listRoute = require("@/app/api/mobile/events/route") as typeof import("@/app/api/mobile/events/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const searchRoute = require("@/app/api/mobile/events/search/route") as typeof import("@/app/api/mobile/events/search/route")
 
 let user = ""
 let auth = ""
@@ -40,9 +37,5 @@ const get = (route: { GET: (r: NextRequest) => Promise<Response> }, path: string
 describe("inputs that used to answer 500", () => {
   it("sortBy=distance without coordinates lists by start time", async () => {
     expect((await get(listRoute, "/api/mobile/events?sortBy=distance")).status).toBe(200)
-  })
-
-  it.each(["<", "<->", "a<b", "foo:bar", "!!", "(a"])("search q=%s answers 200", async (q) => {
-    expect((await get(searchRoute, `/api/mobile/events/search?q=${encodeURIComponent(q)}`)).status).toBe(200)
   })
 })

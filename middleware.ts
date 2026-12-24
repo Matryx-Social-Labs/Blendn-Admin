@@ -124,7 +124,7 @@ export async function middleware(req: NextRequest) {
 
   /*
    * Planned downtime and builds the server no longer serves, for every mobile
-   * request including the versioned ones (Flow 15). Only `/api/mobile` is
+   * request (Flow 15). Only `/api/mobile` is
    * asked: `/api/health` (Railway's healthcheck would fail the deploy), the
    * dashboard and the socket handshake never pass through here, by the
    * matcher below, and a preflight is answered by the CORS branch, which
@@ -147,20 +147,6 @@ export async function middleware(req: NextRequest) {
       Object.entries(getCorsHeaders(origin)).forEach(([key, value]) => refused.headers.set(key, value))
       return refused
     }
-  }
-
-  // API versioning: rewrite /api/mobile/v1/* to /api/mobile/*
-  if (pathname.startsWith("/api/mobile/v1/") || pathname === "/api/mobile/v1") {
-    const rewritten = pathname.replace("/api/mobile/v1", "/api/mobile")
-    const url = req.nextUrl.clone()
-    url.pathname = rewritten
-    const response = NextResponse.rewrite(url)
-    response.headers.set("X-API-Version", "v1")
-    const corsHeaders = getCorsHeaders(origin)
-    Object.entries(corsHeaders).forEach(([key, value]) => {
-      response.headers.set(key, value)
-    })
-    return response
   }
 
   // Handle CORS for mobile API routes
@@ -265,5 +251,4 @@ export const config = {
     "/api-docs",
     "/api/docs",
   ],
-  // Note: /api/mobile/v1/* is matched by /api/mobile/:path*
 }

@@ -30,64 +30,63 @@ import {
 } from "./presence"
 
 /**
- * Crew likes and Blends (plan v2 §6 "Matching: no voting", §8.3).
+ * Crew waves and Blends (plan v2 §6 "Matching: no voting", §8.3).
  *
  * ## The one writer of `crew_likes`
  *
- * Every like goes through here (`crew-matching-boundary.test.ts`), because
- * every like has to ask the same things first:
+ * Every wave goes through here (`crew-matching.test.ts`), because every wave
+ * has to ask the same things first. The row is a `crew_likes` row, and so are
+ * the functions named: until SCRUM-663 a secret like was written here too.
  *
  * - **Both sides here now.** A crew is here when two or more of its members
  *   are checked in at the occurrence (`presentMembersAt`); a person when they
- *   are. A like is a thing that happens in a room.
- * - **Any present member likes on the crew's behalf**, and for a like of a
- *   crew their crew chat says so ("liked Crew Nebula for the crew") — never
- *   for a like of a person, where the line would be the oracle the answer
- *   avoids (C7) — transparency instead of a
- *   vote. Nobody else is told, and nobody learns who liked first: the only
- *   outcome anybody outside the crew sees is a Blend.
+ *   are. A wave is a thing that happens in a room.
+ * - **Any present member waves on the crew's behalf**, and for a wave at a
+ *   crew their crew chat says so ("waved at Crew Nebula for the crew") — never
+ *   for a wave at a person, where the line would be the oracle the answer
+ *   avoids (C7) — transparency instead of a vote.
  * - **Crew ↔ person has guardrails** (`crewMayMeetSolo`): the person opted in
  *   for tonight, the crew has room for one more, and crews over 6 match crews
  *   only.
  * - **Anybody on one side kept apart from anybody on the other** — a block or
- *   a closed conversation, either way (C6) — refuses the like: the same 404
+ *   a closed conversation, either way (C6) — refuses the wave: the same 404
  *   as a crew that is not here, asked again inside the transaction that
- *   would write the like and the Blend, so a block landing in between aborts
+ *   would write the wave and the Blend, so a block landing in between aborts
  *   both and stores nothing.
  * - **A report across the two sides, either way, refuses nothing**
- *   (SCRUM-1631): the like is kept and answered as any is, and shown to the
- *   liker's side as any is. It makes no Blend, and the other side is told
+ *   (SCRUM-1631): the wave is kept and answered as any is, and shown to the
+ *   waver's side as any is. It makes no Blend, and the other side is told
  *   nothing. A Blend that is open already stays open.
- * - **A like of one person tells the liker nothing about them** (C7): not
- *   here, not opted in, kept apart — each is the same `{ liked: true, blend: null }`
- *   as a like that stood, and none is stored.
+ * - **A wave at one person tells the waver nothing about them** (C7): not
+ *   here, not opted in, kept apart — each is the same answer as a wave that
+ *   stood, and none is stored.
  *
- * ## One Blend per pair, however the likes land
+ * ## One Blend per pair, however the waves land
  *
- * A like and the check for the other side's like run in one transaction
+ * A wave and the check for the other side's run in one transaction
  * holding an advisory lock on the pair at this occurrence, so the second of
- * two simultaneous likes always sees the first, and the unique on
+ * two simultaneous waves always sees the first, and the unique on
  * (occurrence, side A, side B) makes the Blend exactly one row. The pair is
  * ordered by uuid — compared bytewise, so this and `blends_pair_order` agree.
- * A Blend that has closed stays the pair's one row for the occurrence: a like
+ * A Blend that has closed stays the pair's one row for the occurrence: a wave
  * after it answers `blend: null`, never a closed room.
  *
- * ## A wave is a like the other side is shown (crews 5-A, S5)
+ * ## Who is told (crews 5-A, S5)
  *
- * `POST …/crews/:id/wave` writes the same row with `is_wave`: the same
- * uniques, the same lock, the same Blend. The difference is who is told. The
- * receiving crew's chat gets "Nebula waved at your crew" (authored by the
+ * The receiving crew's chat gets "Nebula waved at your crew" (authored by the
  * system user, so no stranger's name is resolved in it) and its card pins
- * `wavedAtYou`; a like stays secret until mutual. A like from an installed
- * build and a wave from the other side make one Mix (decided per advisor,
- * 2026-11-21): a like is already consent to one. A like row of yours that a
- * wave repeats becomes a wave, and is told then. No push for a single wave;
- * the Mix push is "Nebula and Orbit both waved" when a wave made it.
+ * `wavedAtYou`. No push for a single wave; the Mix push is "Nebula and Orbit
+ * both waved".
+ *
+ * A row with `is_wave` false is a secret like from before. It is still read:
+ * a wave from the other side makes the Mix with it (decided per advisor,
+ * 2026-11-21: a like is already consent to one), and its own side's wave turns
+ * it into a wave, told then.
  *
  * A crew's wave at one PERSON (`POST /events/:id/waves` + `asCrewId`) is shown
  * to that person alone — their room list's `crewWaves`, Banter's `crewRooms`
  * (lib/crews/waves.ts), a `room:crew_wave` ping and the card's `wavedAtYou` —
- * and never in the crew's chat: the like's C7 rule holds for the waver.
+ * and never in the crew's chat (C7).
  *
  * ## Who is in a Blend: who was here when it matched (C3)
  *
@@ -113,9 +112,8 @@ const NO_ROOM_FOR_ONE: CrewRefusal = {
 
 export interface LikeOutcome {
   liked: true
-  /** A wave (`POST …/wave`), answered as sent. */
-  waved?: true
-  /** Present when this like made a Blend (or found the one it would have made). */
+  waved: true
+  /** Present when this wave made a Blend (or found the one it would have made). */
   blend: { blendId: string; chatGroupId: string } | null
 }
 
@@ -138,23 +136,22 @@ async function hereFor(likerId: string, eventId: string): Promise<Here | CrewRef
   return { eventId, occurrenceId, occurrenceEnd: occurrence.end_time }
 }
 
-/** The people on each side of a like, as the in-transaction block check reads them. */
+/** The people on each side of a wave, as the in-transaction block check reads them. */
 interface Sides {
   a: readonly string[]
   b: readonly string[]
 }
 
-/** What a like or wave says, and to whom. */
+/** What a wave says, and to whom. */
 interface Telling {
-  wave: boolean
-  /** The liker's own crew chat ("liked/waved at Orbit for the crew"); null for a like of a person (C7). */
+  /** The waver's own crew chat ("waved at Orbit for the crew"); null for a wave at a person (C7). */
   likerCrewRoom: { id: string; name: string } | null
   likedLabel: string | null
-  /** A wave's received line, in the target crew's chat. */
+  /** The received line, in the target crew's chat. */
   target: { room: { id: string; name: string } | null; content: string; metadata: Prisma.InputJsonObject } | null
   /** A crew's wave at one person: the ping to them (`room:crew_wave`). */
   toPerson?: { userId: string; crewId: string; crewName: string }
-  /** The two names the Mix push puts together, when a wave makes it. */
+  /** The two names the Mix push puts together. */
   mixNames: [string, string]
 }
 
@@ -172,17 +169,15 @@ async function crewHereNow(crewId: string, occurrenceId: string) {
 }
 
 /**
- * Like a crew here now — as one of your crews here (`asCrewId`), or as
+ * Wave at a crew here now — as one of your crews here (`asCrewId`), or as
  * yourself (crew ↔ person, with its guardrails).
  */
 export async function likeCrew(
   likerId: string,
   eventId: string,
   toCrewId: string,
-  asCrewId?: string,
-  opts: { wave?: boolean } = {}
+  asCrewId?: string
 ): Promise<LikeOutcome | CrewRefusal> {
-  const wave = opts.wave === true
   const here = await hereFor(likerId, eventId)
   if (isRefusal(here)) return here
   const target = await crewHereNow(toCrewId, here.occurrenceId)
@@ -200,7 +195,6 @@ export async function likeCrew(
     const [a, b] = mine.id < target.id ? [mine.id, target.id] : [target.id, mine.id]
     const sides = { a: mine.members, b: target.members }
     const telling: Telling = {
-      wave,
       likerCrewRoom: mine.room,
       likedLabel: target.name,
       target: { room: target.room, content: `${mine.name} waved at your crew`, metadata: { kind: "crew_waved", eventId, occurrenceId: here.occurrenceId, fromCrewId: mine.id } },
@@ -215,10 +209,9 @@ export async function likeCrew(
   if (!crewMayMeetSolo(target, target.members.length)) return NO_CREW
   if (blocksExclude([likerId], target.members, await strangersApartBetween([likerId], target.members, db, REPORTS_HANDLED_BY_CALLER))) return NO_CREW
   const sides = { a: target.members, b: [likerId] }
-  // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/matches/likes` + asCrewId).
-  const pseudonym = wave ? ((await pseudonymsForEvent(eventId, [likerId])).get(likerId) ?? "Someone here") : ""
+  // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/waves` + asCrewId).
+  const pseudonym = (await pseudonymsForEvent(eventId, [likerId])).get(likerId) ?? "Someone here"
   const telling: Telling = {
-    wave,
     likerCrewRoom: null,
     likedLabel: null,
     target: {
@@ -233,24 +226,22 @@ export async function likeCrew(
 }
 
 /**
- * Like one person here now on your crew's behalf (crew → person). The person
+ * Wave at one person here now on your crew's behalf (crew → person). The person
  * must be here, have opted in for tonight, be somebody the crew may meet
  * (`crewMayMeetSolo`) and be kept apart from nobody in it. Every refusal about
- * THEM answers exactly as a like that stood — `{ liked: true, blend: null }`,
- * nothing stored (C7) — so the like cannot be used to learn whether somebody
- * is here, opted in, or blocked one of you. Refusals about
- * the liker's own crew (not here, no room for one more) say so.
+ * THEM answers exactly as a wave that stood, nothing stored (C7), so the wave
+ * cannot be used to learn whether somebody is here, opted in, or blocked one
+ * of you. Refusals about the waver's own crew (not here, no room for one more)
+ * say so.
  */
 export async function likePersonAsCrew(
   likerId: string,
   eventId: string,
   asCrewId: string,
-  personId: string,
-  opts: { wave?: boolean } = {}
+  personId: string
 ): Promise<LikeOutcome | CrewRefusal> {
-  const wave = opts.wave === true
-  // Every refusal about THEM (C7): what a like or wave that stood answers, `waved` included.
-  const nothingTold: LikeOutcome = { liked: true as const, blend: null, ...(wave && { waved: true as const }) }
+  // Every refusal about THEM (C7): what a wave that stood answers.
+  const nothingTold: LikeOutcome = { liked: true, waved: true, blend: null }
   const here = await hereFor(likerId, eventId)
   if (isRefusal(here)) return here
   const mine = await crewHereNow(asCrewId, here.occurrenceId)
@@ -267,14 +258,14 @@ export async function likePersonAsCrew(
   if (mine.members.includes(personId)) return nothingTold
   if (!theirCheckIn || !them.openToCrews || !crewMayMeetSolo(mine, mine.members.length)) return nothingTold
   if (blocksExclude(mine.members, [personId], await strangersApartBetween(mine.members, [personId], db, REPORTS_HANDLED_BY_CALLER))) return nothingTold
-  // A person a host banned from the room is not here to be liked: the same answer, never which (review H2).
+  // A person a host banned from the room is not here to be waved at: the same answer, never which (review H2).
   if (await eventRoomBan(eventId, personId)) return nothingTold
 
   /*
-   * No line in the crew chat for a like of a person. A line only for a like
+   * No line in the crew chat for a wave at a person. A line only for a wave
    * that stood would tell the crew everything the answer hides — that the
    * person is here, opted in, and kept apart from none of them (the step 8
-   * review). A crew's like of a crew keeps its line: every refusal there is
+   * review). A crew's wave at a crew keeps its line: every refusal there is
    * said out loud anyway.
    */
   const outcome = await like(
@@ -285,7 +276,6 @@ export async function likePersonAsCrew(
     { a_crew_id: mine.id, b_user_id: personId },
     { a: mine.members, b: [personId] },
     {
-      wave,
       likerCrewRoom: null,
       likedLabel: null,
       target: null,
@@ -296,7 +286,7 @@ export async function likePersonAsCrew(
   return outcome ?? nothingTold
 }
 
-/** The where for a like, by its two sides. */
+/** The where for a row, by its two sides. */
 function likeWhere(occurrenceId: string, from: Side, to: Side): Prisma.crew_likesWhereInput {
   return {
     occurrence_id: occurrenceId,
@@ -306,11 +296,11 @@ function likeWhere(occurrenceId: string, from: Side, to: Side): Prisma.crew_like
 }
 
 /**
- * Record the like, and if the other side liked back, the Blend and its room —
+ * Record the wave, and if the other side waved too, the Blend and its room —
  * in one transaction holding the pair's lock. First, under that lock, the
  * sides are asked again whether anybody across them is kept apart: a block
- * that landed since the checks above aborts the whole thing, like and all
- * (null), and a report is read for what the like may do (above). Then, outside
+ * that landed since the checks above aborts the whole thing, wave and all
+ * (null), and a report is read for what the wave may do (above). Then, outside
  * it: the line in the liker's crew chat, and the "It's a Blend" push to
  * everyone the room admits but the liker.
  */
@@ -343,14 +333,14 @@ async function like(
           ...("crewId" in from ? { from_crew_id: from.crewId } : { from_user_id: from.userId }),
           ...("crewId" in to ? { to_crew_id: to.crewId } : { to_user_id: to.userId }),
           liked_by_user_id: likerId,
-          is_wave: telling.wave,
+          is_wave: true,
         },
       ],
       skipDuplicates: true,
     })
-    // A wave over this side's own like from before (an installed build's) is a wave from now: told once, here.
+    // A wave over this side's own like from before is a wave from now: told once, here.
     const upgraded =
-      telling.wave && fresh === 0
+      fresh === 0
         ? (await tx.crew_likes.updateMany({ where: { ...likeWhere(here.occurrenceId, from, to), is_wave: false }, data: { is_wave: true, created_at: new Date() } })).count
         : 0
     const isNew = fresh + upgraded > 0
@@ -361,8 +351,8 @@ async function like(
        * Only while it is news: a wave that met theirs (a new Mix, one already open, or one that closed) is told by the
        * Mix, not by a line. And never across a report.
        */
-      tellThem: telling.wave && isNew && !back && !reported,
-      bothWaved: telling.wave && back?.is_wave === true,
+      tellThem: isNew && !back && !reported,
+      bothWaved: back?.is_wave === true,
     }
     if (!back) return { ...outcome, blend: null }
 
@@ -417,32 +407,32 @@ async function like(
   // Each in its own chat, together. ponytail: a line that fails to write is not retried (the wave is stored, so a
   // second tap is not new); the pinned card still says it.
   await Promise.all([
-    result.isNew && likerCrewRoom && likedLabel ? sayInCrew(likerCrewRoom, likerId, likedLabel, telling.wave) : null,
+    result.isNew && likerCrewRoom && likedLabel ? sayInCrew(likerCrewRoom, likerId, likedLabel) : null,
     result.tellThem && target?.room ? tellCrewWaved(target.room, target.content, target.metadata, "crewId" in from ? from.crewId : null) : null,
   ])
   if (result.tellThem && telling.toPerson) {
     const { userId, crewId, crewName } = telling.toPerson
     emitCrewWave(userId, { eventId: here.eventId, fromCrewId: crewId, fromName: crewName })
   }
-  // "Both waved" only when both did: a like answered by a wave is the like's push, which says nothing of who did what.
+  // "Both waved" only when both did: an old like answered by a wave says nothing of who did what.
   if (result.blend?.created) await announceBlend(result.blend, likerId, result.bothWaved ? telling.mixNames : null)
   return {
     liked: true,
-    ...(telling.wave && { waved: true as const }),
+    waved: true,
     blend: result.blend && { blendId: result.blend.blendId, chatGroupId: result.blend.chatGroupId },
   }
 }
 
-/** "Rohan liked (waved at) Crew Nebula for the crew", in the liker's own crew chat — transparency, not a vote. */
-async function sayInCrew(room: { id: string; name: string }, likerId: string, likedLabel: string, wave: boolean): Promise<void> {
+/** "Rohan waved at Crew Nebula for the crew", in the waver's own crew chat — transparency, not a vote. */
+async function sayInCrew(room: { id: string; name: string }, likerId: string, likedLabel: string): Promise<void> {
   try {
     const message = await db.chat_messages.create({
       data: {
         chat_group_id: room.id,
         user_id: likerId,
         type: "system",
-        content: wave ? `waved at ${likedLabel} for the crew` : `liked ${likedLabel} for the crew`,
-        metadata: { kind: wave ? "crew_wave" : "crew_like" },
+        content: `waved at ${likedLabel} for the crew`,
+        metadata: { kind: "crew_wave" },
       },
     })
     await db.chat_groups.update({ where: { id: room.id }, data: { last_message_at: message.created_at } })
@@ -457,8 +447,8 @@ async function sayInCrew(room: { id: string; name: string }, likerId: string, li
       preview: message.content,
     })
   } catch (error) {
-    // The like stands; the line is a courtesy to the crew.
-    logger.warn("Crew like line failed", { error: error instanceof Error ? error.message : String(error) })
+    // The wave stands; the line is a courtesy to the crew.
+    logger.warn("Crew wave line failed", { error: error instanceof Error ? error.message : String(error) })
   }
 }
 
@@ -498,8 +488,8 @@ async function tellCrewWaved(
 }
 
 /**
- * "It's a Blend", to everyone the room admits but the person whose like made
- * it — they have the response. Names nobody and says nothing of who liked
+ * "It's a Blend", to everyone the room admits but the person whose wave made
+ * it — they have the response. Names nobody and says nothing of who waved
  * first: everyone on both sides is told the same thing at the same moment.
  */
 async function announceBlend(blend: { blendId: string; chatGroupId: string }, likerId: string, waved: [string, string] | null): Promise<void> {

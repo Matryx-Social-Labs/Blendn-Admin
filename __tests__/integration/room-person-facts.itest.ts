@@ -21,7 +21,6 @@ const usersRoute = require("@/app/api/mobile/users/[userId]/route") as typeof im
 const profilesRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 const matchesRoute = require("@/app/api/mobile/events/[eventId]/matches/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/route")
 const peopleRoute = require("@/app/api/mobile/events/[eventId]/people/route") as typeof import("@/app/api/mobile/events/[eventId]/people/route")
-const checkinsRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 const previewRoute = require("@/app/api/mobile/me/preview/route") as typeof import("@/app/api/mobile/me/preview/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -155,7 +154,7 @@ describe("GET /events/:id/matches — the roster the app reads", () => {
   })
 })
 
-describe("GET /events/:id/people and /checkins", () => {
+describe("GET /events/:id/people", () => {
   it("people: the same band and chip, no age", async () => {
     const res = await get(peopleRoute.GET, `/api/mobile/events/${eventId}/people`, viewer, { eventId })
     const byId = new Map((res.body.data.people as Record<string, unknown>[]).map((p) => [p.userId, p]))
@@ -167,16 +166,6 @@ describe("GET /events/:id/people and /checkins", () => {
     for (const row of hostRows) expect(row).toMatchObject({ age: null, ageBand: null, tenure: null })
   })
 
-  it("checkins: no age and no city before a reveal", async () => {
-    const res = await get(checkinsRoute.GET, `/api/mobile/events/${eventId}/checkins`, viewer, { eventId })
-    const byId = new Map((res.body.data.attendees as Record<string, unknown>[]).map((p) => [p.userId, p]))
-    expect(byId.get(h(a))).toMatchObject({ age: null, location: null, ageBand: "25-34", tenure: "regular" })
-    expect(byId.get(h(b))).toMatchObject({ age: 28, location: "Bengaluru" })
-    const asHost = await get(checkinsRoute.GET, `/api/mobile/events/${eventId}/checkins`, host, { eventId })
-    for (const row of asHost.body.data.attendees as Record<string, unknown>[]) {
-      if (row.userId !== host.id) expect(row).toMatchObject({ age: null, location: null, ageBand: null, tenure: null })
-    }
-  })
 })
 
 describe("the card a row opens", () => {

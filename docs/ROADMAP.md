@@ -402,8 +402,8 @@ made parent-aware so "Sports" and "IPL screening" stop scoring as strangers.
 That is Stage 2 of the post-signup plan and it is app-led, with server-side
 validation owed so an old client cannot keep writing bare leaves.
 
-Mostly app-side, but ours to make easy: decide whether `/events/:id/checkins`
-should carry interests so the client need not fan out, and whether
+Mostly app-side, but ours to make easy: decide whether a room's people
+list should carry interests so the client need not fan out, and whether
 `profiles.interests` becomes display-only or is retired.
 
 ### 3. Moderation is core product, not compliance
@@ -439,7 +439,7 @@ they are cheap, not before the three items above.
 
 | | API today | Work |
 |---|---|---|
-| **Search / Filter** | `/events/search` exists and is **never called**; `/events` filters on category, date, distance | Verify the surface covers the design — then it is app-only |
+| **Search / Filter** | `/events` searches, and filters on category, date, distance | Verify the surface covers the design — then it is app-only |
 | **Map** | Events carry lat/lng; `/events` sorts by distance from a point | **Step 2 of plan v2 (2026-10-01).** No new endpoint: the viewport becomes a centre and radius on the existing `lat`/`lon`/`radius` filter of `/events` and `/venues` |
 | ~~**Notifications centre**~~ | ~~Push tokens exist; no record of what was sent~~ | **Done, API side** (#242) — see 0.74.0. The bell's UI in The Pulse's top bar is the remaining half, and it is app-only |
 

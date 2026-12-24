@@ -1,5 +1,5 @@
 import { logger } from "./logger"
-import { Server as HttpServer } from "http"
+import { Server as HttpServer, type IncomingMessage } from "http"
 import { Server, Socket, type RemoteSocket } from "socket.io"
 import { verifyAccessToken, accountBlockReason } from "./mobile-auth"
 import { db } from "./db"
@@ -65,12 +65,16 @@ function currentIo(): Server<ClientToServerEvents, ServerToClientEvents> | null 
   return shared.__blendnSocketIo ?? null
 }
 
-// Kept in sync with ALLOWED_ORIGINS in middleware.ts
+// The socket server's own list, not middleware.ts's: a page passes by it or by the host it is served from.
 const ALLOWED_ORIGINS = [
   "https://api.blendn.app",
   "https://blendn.app",
   process.env.NEXTAUTH_URL,
 ].filter(Boolean) as string[]
+
+/** The one origin rule, for both transports and both of the library's gates in `initSocketServer`. */
+const originAllowed = (req: Pick<IncomingMessage, "headers">) =>
+  socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS)
 
 // Socket events
 export interface ServerToClientEvents {
@@ -998,23 +1002,14 @@ export function emitReads(readerId: string, reads: ReadonlyArray<readonly [strin
  */
 export function initSocketServer(httpServer: HttpServer): Server {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
-    cors: {
-      // Native mobile clients (Expo/React Native WebSocket) don't send an Origin
-      // header, so `origin` is undefined for them and always allowed. Browser
-      // clients (e.g. the admin dashboard) are restricted to the same allow-list
-      // middleware.ts uses for HTTP CORS.
-      origin: (origin, callback) => {
-        if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-          callback(null, true)
-        } else {
-          callback(new Error("Not allowed by CORS"))
-        }
-      },
-      methods: ["GET", "POST"],
-    },
-    // CORS covers the polling transport only; a WebSocket upgrade is not bound by it, so the handshake is checked here.
-    allowRequest: (req, callback) =>
-      callback(null, socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS)),
+    // The library asks `cors` before it answers any request of either transport, a WebSocket upgrade included, and an
+    // error is its 400.
+    cors: (req, callback) =>
+      originAllowed(req)
+        ? callback(null, { origin: true, methods: ["GET", "POST"] })
+        : callback(new Error("Not allowed by CORS")),
+    // The same question at the handshake, for a library version that does not run `cors` on an upgrade.
+    allowRequest: (req, callback) => callback(null, originAllowed(req)),
     pingTimeout: 60000,
     pingInterval: 25000,
   })
@@ -1456,7 +1451,7 @@ async function emitAsSeenBy<E extends keyof ServerToClientEvents>(
  *
  * The handle is per room: an event's room by its event (one room per event),
  * a room of another kind by its own id and kind (`roomScope`). A caller that
- * already holds the scope passes it — room delivery, the announce routes,
+ * already holds the scope passes it — room delivery, the announcements route,
  * polls and the organiser moderation routes all do — and the rest are looked
  * up here rather than asked for, since a handle minted from the wrong id
  * would be a different person. Never rejects, like the rest of this file's
@@ -1593,8 +1588,7 @@ export function emitEventCheckIn(
      * own check-in.
      *
      * The name goes only to `event:room:{id}`, which requires a check-in — the
-     * same gate `GET /events/:id/checkins` applies when it answers "Check in to
-     * see who else is here".
+     * same gate as the room's list of people.
      *
      * `hereCount` goes to both: a bare headcount of the room names nobody, and
      * `room-preview` serves the same number to anyone who can open the event.
@@ -1714,9 +1708,9 @@ export function emitEventCancelled(eventId: string): void {
 }
 
 /**
- * A mutual like, told to both people while they are still in the room.
+ * A match, told to both people while they are still in the room.
  *
- * `POST /matches/likes` answers the person who tapped; the earlier liker gets a
+ * `POST /events/:id/waves` answers the person who tapped; the one who waved first gets a
  * push, which says nothing (a lock screen is not an authenticated surface —
  * see `notifyMatch`). This is the in-app half: whoever has the Room open sees
  * the match land without polling.

@@ -32,7 +32,6 @@ export const routes = {
   linkPreview: require("@/app/api/mobile/crews/links/[token]/preview/route") as typeof import("@/app/api/mobile/crews/links/[token]/preview/route"),
   hide: require("@/app/api/mobile/crews/[crewId]/hide/route") as typeof import("@/app/api/mobile/crews/[crewId]/hide/route"),
   hidden: require("@/app/api/mobile/crews/hidden/route") as typeof import("@/app/api/mobile/crews/hidden/route"),
-  personLike: require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route"),
   waves: require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route"),
   wavesWaiting: require("@/app/api/mobile/waves/route") as typeof import("@/app/api/mobile/waves/route"),
   prefs: require("@/app/api/mobile/events/[eventId]/matches/preferences/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/preferences/route"),
@@ -44,7 +43,6 @@ export const routes = {
   block: require("@/app/api/mobile/users/[userId]/block/route") as typeof import("@/app/api/mobile/users/[userId]/block/route"),
   report: require("@/app/api/mobile/users/[userId]/report/route") as typeof import("@/app/api/mobile/users/[userId]/report/route"),
   account: require("@/app/api/mobile/account/route") as typeof import("@/app/api/mobile/account/route"),
-  checkins: require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route"),
 }
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -153,9 +151,6 @@ export const api = {
     call(routes.block.POST, `/api/mobile/users/${userId}/block`, as, { method: "POST", params: { userId } }),
   report: (as: Person, userId: string, reason = "harassment") =>
     call(routes.report.POST, `/api/mobile/users/${userId}/report`, as, { method: "POST", body: { reason }, params: { userId } }),
-  /** The event's roster: who is here, named only where the room's identity rule says so. */
-  checkins: (as: Person, eventId: string) =>
-    call(routes.checkins.GET, `/api/mobile/events/${eventId}/checkins?limit=100`, as, { params: { eventId } }),
   erase: (as: Person) => call(routes.account.DELETE, "/api/mobile/account", as, { method: "DELETE" }),
 }
 

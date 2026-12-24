@@ -2,7 +2,6 @@ import {
   blockedEitherWay,
   conversationPair,
   haveSharedAnEvent,
-  mayConverse,
   openConversation,
 } from "@/lib/conversations"
 
@@ -14,17 +13,15 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf } from "./helpe
  * The gate between "in the same room" and "talking privately".
  *
  * DMs are meant to be gated behind a message request the other person accepted —
- * that is the guarantee the pseudonymous room rests on. Four separate defects
+ * that is the guarantee the pseudonymous room rests on. Three separate defects
  * meant it was not:
  *
- *   - `POST /conversations` created a conversation from two user ids alone, so
- *     the gate existed only on the screen that happened to use it
  *   - responding "block" set a status and wrote no `blocked_users` row
  *   - the DM send path checked one direction of the block
  *   - the two conversation-creation paths ordered the pair differently, so
  *     `@@unique([user1_id, user2_id])` could be evaded
  *
- * All four are database-shaped, which is why these are integration tests: the
+ * All three are database-shaped, which is why these are integration tests: the
  * unit suite mocks `lib/db` and cannot tell a working query from one that throws.
  */
 
@@ -157,53 +154,6 @@ describe("blocks run both ways", () => {
     // the person who blocked could still message the person they blocked.
     expect(await blockedEitherWay(b, a)).toBe(true)
     expect(await blockedEitherWay(a, b)).toBe(true)
-  })
-})
-
-describe("a conversation needs an accepted request", () => {
-  it("refuses two strangers", async () => {
-    const [a, b] = await Promise.all([makeUser("mc-a"), makeUser("mc-b")])
-    users.push(a, b)
-    expect(await mayConverse(a, b)).toBe(false)
-  })
-
-  it("allows it once the request is accepted", async () => {
-    const [a, b] = await Promise.all([makeUser("mc-c"), makeUser("mc-d")])
-    users.push(a, b)
-
-    await db.message_requests.create({
-      data: { sender_id: a, recipient_id: b, status: "accepted", responded_at: new Date() },
-    })
-    expect(await mayConverse(a, b)).toBe(true)
-    expect(await mayConverse(b, a)).toBe(true)
-  })
-
-  it("does not count a request still pending or declined", async () => {
-    const [a, b, c] = await Promise.all([
-      makeUser("mc-e"),
-      makeUser("mc-f"),
-      makeUser("mc-g"),
-    ])
-    users.push(a, b, c)
-
-    await db.message_requests.create({
-      data: { sender_id: a, recipient_id: b, status: "pending" },
-    })
-    await db.message_requests.create({
-      data: { sender_id: a, recipient_id: c, status: "declined", responded_at: new Date() },
-    })
-
-    expect(await mayConverse(a, b)).toBe(false)
-    expect(await mayConverse(a, c)).toBe(false)
-  })
-
-  it("keeps existing conversations working", async () => {
-    // Pairs who connected before this check existed must not be cut off.
-    const [a, b] = await Promise.all([makeUser("mc-h"), makeUser("mc-i")])
-    users.push(a, b)
-
-    await openConversation(a, b)
-    expect(await mayConverse(a, b)).toBe(true)
   })
 })
 

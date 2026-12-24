@@ -51,8 +51,8 @@ export interface AmenityRow {
 /**
  * Every amenity, retired ones included.
  *
- * The mobile route filters to `is_active` because a picker should not offer a
- * withdrawn option. This is the admin view, where the retired ones are the
+ * The event and venue forms filter to `is_active` because a picker should not
+ * offer a withdrawn option. This is the admin view, where the retired ones are the
  * whole point — you cannot bring one back if you cannot see it.
  */
 export async function getAmenities(): Promise<AmenityRow[]> {
