@@ -46,6 +46,7 @@ import { locationToStore, storedCity } from "@/lib/location"
 import { readJson } from "@/lib/api-input"
 import { acquisitionSource } from "@/lib/product-events"
 import { notifyFriendsHere } from "@/lib/room-friends"
+import { REACHABLE } from "@/lib/room-people"
 import { screenUserText, textNotAllowedResponse } from "@/lib/moderation/user-text"
 
 interface RouteParams {
@@ -75,7 +76,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     // Fetch user with profile
     const user = await db.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, ...REACHABLE },
       include: {
         profile: true,
         user_interests: {

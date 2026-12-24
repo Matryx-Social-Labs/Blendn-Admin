@@ -7,6 +7,7 @@ import { blockedEitherWay } from "@/lib/conversations"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { identityForRef } from "@/lib/identity"
 import { userIdFromRef } from "@/lib/room-handle"
+import { REACHABLE } from "@/lib/room-people"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import {
   successResponse,
@@ -60,9 +61,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { room, identified } = await identityForRef(authUser.userId, ref)
     if (room && !identified) return successResponse({ interests: [] })
 
-    // Fetch user interests
+    // Fetch user interests: none for an account nobody can reach, as for an id nobody has
     const interests = await db.user_interests.findMany({
-      where: { user_id: userId },
+      where: { user_id: userId, user: REACHABLE },
       include: {
         category: true,
       },

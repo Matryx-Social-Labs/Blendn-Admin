@@ -2,6 +2,7 @@
 import { db } from "../db"
 import { inRoomWhere } from "../event-kind"
 import { notHostBannedFrom } from "../room-kind"
+import { REACHABLE } from "../room-people"
 
 /*
  * Crew presence, the query (plan v2 §6; the why is in ./presence.ts): kept
@@ -29,8 +30,7 @@ export async function presentMembersAt(occurrenceId: string, crewIds?: readonly 
       ...(crewIds && { crew_id: { in: [...crewIds] } }),
       crew: { dissolved_at: null, hidden_at: null },
       user: {
-        suspended_at: null,
-        deletedAt: null,
+        ...REACHABLE,
         event_check_ins: { some: hereNowAt(occurrenceId) },
         // A member a host banned from this room is no crew member here (review H2).
         // any-kind: the room is this occurrence's, an event's or a venue day's alike — a crew can be here at either (§6).

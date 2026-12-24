@@ -8,7 +8,6 @@ jest.mock("@/lib/constants", () => ({
     SIGNUP: 3_600_000,
     GOOGLE_AUTH: 900_000,
     REFRESH: 900_000,
-    BATCH: 60_000,
     ORGANISER_BROADCAST: 60_000,
     PRIVATE_MESSAGE: 60_000,
   },
@@ -17,7 +16,6 @@ jest.mock("@/lib/constants", () => ({
     SIGNUP: 3,
     GOOGLE_AUTH: 10,
     REFRESH: 20,
-    BATCH: 30,
     ORGANISER_BROADCAST: 3,
     PRIVATE_MESSAGE: 5,
   },
@@ -25,7 +23,6 @@ jest.mock("@/lib/constants", () => ({
 
 import {
   rateLimit,
-  createBatchRateLimit,
   createAuthRateLimit,
   createUserRateLimit,
 } from "@/lib/rate-limit"
@@ -96,14 +93,6 @@ describe("rateLimit", () => {
 
     expect(result1).toBeNull()
     expect(result2).toBeNull()
-  })
-})
-
-describe("createBatchRateLimit", () => {
-  it("returns a valid config", async () => {
-    const config = createBatchRateLimit()
-    expect(config.windowMs).toBeGreaterThan(0)
-    expect(config.maxRequests).toBeGreaterThan(0)
   })
 })
 

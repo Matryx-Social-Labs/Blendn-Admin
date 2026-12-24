@@ -10,6 +10,7 @@ import { db as appDb } from "@/lib/db"
 import { friendsHere } from "@/lib/friends-here"
 import { requestFriend, unfriend } from "@/lib/friends"
 import { blockPairIn } from "@/lib/block-pair"
+import { endStampedCheckIns, stampUnder18 } from "@/lib/under-18-lock"
 
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, testId } from "./helpers"
 
@@ -327,6 +328,23 @@ describe("room:friends (the signal) and who it reaches", () => {
   afterEach(() => void (shared.__blendnSocketIo = undefined))
   const signals = () => emitted.filter((e) => e.event === "room:friends")
   const settle = () => new Promise((r) => setTimeout(r, 600))
+
+  it("a friend locked as under 18 leaves the list, and their friends here are told to read it again", async () => {
+    const { eventId, occurrence } = await liveRoom()
+    const [viewer, friend] = [await person("fh-lkv"), await person("fh-lkf")]
+    for (const p of [viewer, friend]) await here(eventId, occurrence, p)
+    await friends(viewer, friend)
+    const listed = async () => (await friendsHere(eventId, viewer.id, { order: "recent", limit: 8 })).friends.map((f) => f.userId)
+    expect(await listed()).toEqual([friend.id])
+    install()
+
+    // As the profile write and the staff script do it: the stamp, then the check-out.
+    await stampUnder18(appDb, [friend.id], new Date())
+    expect((await endStampedCheckIns(appDb, new Date(), [friend.id])).checkedOut).toEqual([friend.id])
+    await settle()
+    expect(signals().filter((e) => e.rooms.includes(`user:${viewer.id}`))).toEqual([expect.objectContaining({ payload: { eventId } })])
+    expect(await listed()).toEqual([])
+  })
 
   it("an opted-in friend's check-in tells their friends who are here, content-free; a hidden friend's tells nobody", async () => {
     const { eventId, occurrence } = await liveRoom()

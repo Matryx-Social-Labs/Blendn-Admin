@@ -128,7 +128,7 @@ describe("per email, across networks", () => {
       offset += 16 * 60 * 1000
       await expect(authorize({ email, password: PASSWORD }, lone())).rejects.toThrow(SIGNIN_ACCOUNT_LOCKED)
       // The day's lockout is what a reset must end too.
-      await clearSigninCounters(email)
+      await clearSigninCounters(email, "192.0.2.1")
       await expect(authorize({ email, password: PASSWORD }, lone())).resolves.toMatchObject({ id: "u1" })
     } finally {
       jest.restoreAllMocks()
@@ -140,7 +140,7 @@ describe("per email, across networks", () => {
     asVictim(email)
     await spray(email, 20)
     await expect(authorize({ email, password: PASSWORD }, lone())).rejects.toThrow(SIGNIN_ACCOUNT_LOCKED)
-    await clearSigninCounters(email.toUpperCase())
+    await clearSigninCounters(email.toUpperCase(), "192.0.2.1")
     await expect(authorize({ email, password: PASSWORD }, lone())).resolves.toMatchObject({ id: "u1" })
   })
 

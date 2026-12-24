@@ -53,7 +53,7 @@ Use the tool each surface needs:
 |---|---|
 | iOS / Android app | Appium MCP (`select_device` → `appium_session_management` create → `appium_get_page_source` → `appium_gesture`); start `appium` if nothing answers on 4723. Maestro (MCP or CLI, `blendn/.maestro/`) is the fallback. Credentials only from env, never typed into a logged tool argument. iOS first, then shut it and do Android, under the one `sim` lock. |
 | Dashboard | Playwright MCP (`browser_navigate` → `browser_snapshot` → act), signed in as the role the unit names; gstack **browse** as fallback. |
-| Mobile API | `curl` with `$(npm run -s qa token <email>)` — never sign in by hand (5 per IP per 15 min, successes count). |
+| Mobile API | `curl` with `$(npm run -s qa token <email>)` — never sign in by hand (300 per IP per 15 min, successes count). |
 | Sockets | `npm run -s qa probe <chatGroupId> <email> [s] [post-as <email> <text>]`. |
 | Background jobs | arrange the rows, wait a tick, `railway logs --environment staging --service Blendn-Admin`. |
 | Email | the Resend API log (key from Railway, never printed). |

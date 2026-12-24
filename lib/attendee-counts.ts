@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "./db"
 import { ATTENDED } from "./counting"
 import { seenSince } from "./presence"
+import { reachableSql } from "./room-people"
 
 /**
  * How many *people* attended each of these events.
@@ -119,9 +120,9 @@ export async function hereNowFor(eventId: string): Promise<HereNow> {
  * question: who is here now, so a checkout has to make this go down.
  *
  * `checked_in` only, attendees only (staff are working, as everywhere else),
- * and no suspended account — suspension bans the chat membership but leaves
- * the check-in row, and a person who cannot enter the room should not be
- * counted in it. "Show online status" off is still counted: the roster's rule
+ * and nobody who cannot be reached (`reachableSql`, the roster's rule beside
+ * it): the check-in row can outlive a suspension or a lock, and a person who
+ * cannot enter the room should not be counted in it. "Show online status" off is still counted: the roster's rule
  * is "in the room, counted, not listed" (SCRUM-141), and a count names nobody.
  * At a venue day, a window still open (`hereNowWhere`), not the sweeper's lag
  * (SCRUM-922).
@@ -156,12 +157,11 @@ export async function hereNow(eventIds: readonly string[]): Promise<Map<string, 
            COUNT(*)::int AS in_room,
            COUNT(*) FILTER (WHERE e.kind <> 'event' OR c.last_seen_at > ${since})::int AS here
     FROM event_check_ins c
-    JOIN "User" u ON u.id = c.user_id
     JOIN events e ON e.id = c.event_id
     WHERE c.event_id IN (${Prisma.join(eventIds)})
       AND c.status = 'checked_in'
       AND c.kind = 'attendee'
-      AND u.suspended_at IS NULL
+      AND ${reachableSql("c.user_id")}
       AND (e.kind = 'event' OR c.expires_at > ${now})
     GROUP BY c.event_id
   `

@@ -54,6 +54,7 @@ import {
   emitRoomWave,
 } from "@/lib/socket-server"
 import { resolveUserRef, roomHandle } from "@/lib/room-handle"
+import { reachableSql } from "@/lib/room-people"
 
 const EVENT = "e0000000-0000-4000-8000-000000000001"
 const CHAT = "c0000000-0000-4000-8000-000000000001"
@@ -138,11 +139,12 @@ describe("hereCount", () => {
     for (const predicate of [
       "c.status = 'checked_in'",
       "c.kind = 'attendee'",
-      "u.suspended_at IS NULL",
       "(e.kind = 'event' OR c.expires_at > ?)",
       "COUNT(*) FILTER (WHERE e.kind <> 'event' OR c.last_seen_at > ?)",
     ])
       expect(sql).toContain(predicate)
+    // And nobody who cannot be reached, as the roster beside it.
+    expect(mockCount.mock.calls[0]).toContainEqual(reachableSql("c.user_id"))
   })
 
   it("a failed count still delivers the check-in, without a number, and throws nothing", async () => {
