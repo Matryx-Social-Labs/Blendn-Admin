@@ -3321,7 +3321,7 @@ un-reveal anything already seen — nothing can.
 |--------|----------|-------------|
 | GET | `/message-requests` | List pending requests |
 | POST | `/message-requests` | Send a message request |
-| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has; so is any answer to a request already declined |
+| POST | `/message-requests/:id/respond` | Accept / decline / block. From a deleted, suspended or locked sender, accept and decline are the same `404` as an id nobody has; so is an accept or a decline of a request already declined. A block is stored whatever became of the request |
 
 **Only an accept tells the sender** (SCRUM-621): a push and a bell row, "Message
 request accepted" / "Your message request was accepted", naming nobody (launch
@@ -3336,8 +3336,9 @@ checked in to the same event at some point. Ever, not currently: messaging
 someone the morning after is the ordinary case. An RSVP does not count; only an
 actual check-in puts you in the room.
 
-`respond` with `block` writes a real `blocked_users` row as well as setting the
-request status. A request that is not yours to answer is `404` — the same as one
+`respond` with `block` writes a real `blocked_users` row, whatever became of the
+request: one that still waits becomes `blocked`, an answered one keeps its
+status, and the answer is `200` each time. A request that is not yours to answer is `404` — the same as one
 that does not exist (it was `403`), so a sender cannot use `respond` to check
 which request ids are real.
 
