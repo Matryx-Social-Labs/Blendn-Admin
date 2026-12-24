@@ -219,7 +219,7 @@ export async function rankCrewsFor(input: {
    * - **Tier B set after the viewer checked in** — not used, for anybody (the
    *   H1 rule, per member): a crewmate cannot edit their way into probing the
    *   room on the viewer's behalf.
-   * - Suspended and erased members are not members here (`membersOf`), and a
+   * - Members nobody can reach are not members here (`membersOf`, `reachable`), and a
    *   crew with anyone kept apart from the viewer's side is not listed at all
    *   (`crewsAtEvent`).
    */

@@ -166,7 +166,7 @@ registry.registerPath({
   tags: ["Mobile Conversations"],
   summary: "Tap Swap names",
   description:
-    "A mutual swap (identity model). Nothing shows until BOTH sides have tapped; then each sees the other's FIRST name and one photo (`otherUser.image`), in this chat only -- never the full name, and the other person stays the chat's `rh_` handle (a swap never hands over the account id or opens the profile). Your tap is also the ask: the other side reads `revealRequested: true` (\"they want to swap\"). A repeat tap is a no-op and pushes nothing. There is no decline. `mutual` is true once both have tapped.\n\nTapping without a name and a photo is refused with `reveal_incomplete`. A conversation that was never pseudonymous (an accepted message request) is a 400. An accepted Lobby ask opens already swapped. The body takes nothing (`ask` was removed: the tap is the ask).",
+    "A mutual swap (identity model). Nothing shows until BOTH sides have tapped; then each sees the other's FIRST name and one photo (`otherUser.image`), in this chat only -- never the full name, and the other person stays the chat's `rh_` handle (a swap never hands over the account id or opens the profile). Your tap is also the ask: the other side reads `revealRequested: true` (\"they want to swap\"). A repeat tap is a no-op and pushes nothing. There is no decline. `mutual` is true once both have tapped.\n\nTapping without a name and a photo is refused with `reveal_incomplete`. A conversation that was never pseudonymous (an accepted message request) is a 400. An accepted Lobby ask opens already swapped. The body takes nothing (`ask` was removed: the tap is the ask).\n\nWith somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", as `GET /conversations/{conversationId}` answers, and nothing is written.",
   security: bearerAuth,
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {
@@ -185,7 +185,7 @@ registry.registerPath({
   tags: ["Mobile Conversations"],
   summary: "Take your Swap names tap back",
   description:
-    "Only while the other side has not tapped (\"Waiting for them to swap too\" · Cancel). Once both have tapped the names are seen: 409. With no tap to take back, 200 `{ revealed: false }` (a repeat is harmless). Pushes nothing; the other side's open DM is told over `private:revealed`.",
+    "Only while the other side has not tapped (\"Waiting for them to swap too\" · Cancel). Once both have tapped the names are seen: 409. With no tap to take back, 200 `{ revealed: false }` (a repeat is harmless). Pushes nothing; the other side's open DM is told over `private:revealed`.\n\nWith somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", as `GET /conversations/{conversationId}` answers, and nothing is written.",
   security: bearerAuth,
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {

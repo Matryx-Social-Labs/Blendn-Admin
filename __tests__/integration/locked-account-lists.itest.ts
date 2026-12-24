@@ -27,7 +27,6 @@ import { conversationPair } from "@/lib/conversations"
 import { hereNowFor } from "@/lib/attendee-counts"
 import { CREW } from "@/lib/constants"
 import { myCrewPlansAt } from "@/lib/crews/plans"
-import { membersOf, presentMembersAt } from "@/lib/crews/presence"
 import { acceptableInviteCrewIds } from "@/lib/crews/views"
 import { friendOffersFor } from "@/lib/friend-offer"
 import { inviteTokenFor } from "@/lib/friends"
@@ -59,6 +58,7 @@ const messageRequestsRoute = require("@/app/api/mobile/message-requests/route") 
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const conversationsRoute = require("@/app/api/mobile/conversations/route") as typeof import("@/app/api/mobile/conversations/route")
 const conversationRoute = require("@/app/api/mobile/conversations/[conversationId]/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/route")
+const swapRoute = require("@/app/api/mobile/conversations/[conversationId]/reveal/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/reveal/route")
 const messagesRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/messages/route")
 const boardRequestsRoute = require("@/app/api/mobile/board/requests/route") as typeof import("@/app/api/mobile/board/requests/route")
 const decideRoute = require("@/app/api/mobile/board/requests/[requestId]/route") as typeof import("@/app/api/mobile/board/requests/[requestId]/route")
@@ -130,6 +130,8 @@ const makeUnreachable = {
   deleted: (p: Person) => db.user.update({ where: { id: p.id }, data: { deletedAt: new Date() } }),
 }
 const STATES = ["locked", "suspended", "deleted"] as const
+/** The two that may be lifted, so whoever was kept apart from the account before still is. */
+const LIFTABLE = ["locked", "suspended"] as const
 
 /** A live event of a host's, and everybody given checked in at it. */
 async function liveRoom(label: string, ...people: Person[]) {
@@ -139,6 +141,13 @@ async function liveRoom(label: string, ...people: Person[]) {
   for (const p of people) await arrive(live.eventId, live.occurrenceId, p)
   const { id: roomId } = await db.chat_groups.findUniqueOrThrow({ where: { event_id: live.eventId }, select: { id: true } })
   return { ...live, roomId, host }
+}
+
+/** A crew that takes one more person tonight, so a guest without a crew is shown its card. */
+async function openCrew(owner: Person, members: Person[]) {
+  const crew = await crewOf(owner, members)
+  await db.crews.update({ where: { id: crew.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
+  return crew
 }
 
 const mentions = (body: unknown, id: string) => JSON.stringify(body).includes(id)
@@ -568,6 +577,34 @@ describe("a thread with an account nobody can reach", () => {
   })
 })
 
+describe("Swap names with an account nobody can reach", () => {
+  it.each(STATES)("a %s account: a tap and taking one back answer as for an id nobody has, and nothing is written", async (state) => {
+    const [viewer, adult, other] = [await person(`ll-sw-${state}-v`), await person(`ll-sw-${state}-a`), await person(`ll-sw-${state}-o`)]
+    await db.profiles.update({ where: { id: viewer.id }, data: { photos: ["https://img.invalid/a.jpg"] } })
+    const names = { user1_pseudonym: "Otter", user2_pseudonym: "Heron" }
+    const [withAdult, withOther] = [await conversationOf(viewer, adult, names), await conversationOf(viewer, other, names)]
+    const swap = (method: "POST" | "DELETE", conversationId: string) =>
+      call(swapRoute[method], `/api/mobile/conversations/${conversationId}/reveal`, viewer, { method, params: { conversationId } })
+    const stored = () => db.private_conversations.findUniqueOrThrow({ where: { id: withOther } })
+    const untapped = await stored()
+    await makeUnreachable[state](other)
+
+    const nobody = await swap("POST", randomUUID())
+    expect(nobody.status).toBe(404)
+    expect(await swap("POST", withOther)).toEqual(nobody)
+    expect(await stored()).toEqual(untapped)
+    // A tap made before stays as it was: taking it back writes nothing either.
+    const mine = untapped.user1_id === viewer.id ? "user1_revealed" : "user2_revealed"
+    await db.private_conversations.update({ where: { id: withOther }, data: { [mine]: true } })
+    const tapped = await stored()
+    expect(await swap("DELETE", withOther)).toEqual(nobody)
+    expect(await stored()).toEqual(tapped)
+
+    expect((await swap("POST", withAdult)).body.data).toEqual({ revealed: true, mutual: false })
+    expect((await swap("DELETE", withAdult)).body.data).toEqual({ revealed: false })
+  })
+})
+
 describe("answering a stamped account's request", () => {
   it("a message request: decline answers as accept does, and as for an erased sender", async () => {
     const c = await cast("ll-respond")
@@ -819,19 +856,19 @@ describe("a crew's lists hold nobody who is locked", () => {
 
   it("who of it is at an event, and its size there", async () => {
     const c = await cast("ll-at")
-    const { crewId } = await crewOf(c.viewer, [c.adult, c.minor])
-    const { occurrenceId } = await liveRoom("ll-at", c.viewer, c.adult, c.minor)
-    const both = async () => [(await presentMembersAt(occurrenceId, [crewId])).get(crewId)?.sort(), (await membersOf([crewId])).get(crewId)?.sort()]
-    const all = [c.viewer.id, c.adult.id, c.minor.id].sort()
-    expect(await both()).toEqual([all, all])
+    const guest = await person("ll-at-g")
+    const { crewId } = await openCrew(c.viewer, [c.adult, c.minor])
+    const { eventId } = await liveRoom("ll-at", c.viewer, c.adult, c.minor, guest)
+    await api.prefs(guest, eventId, { openToCrews: true })
+    const card = async () => (await api.atEvent(guest, eventId)).body.data.crews.map((crew: { size: number; presentCount: number }) => [crew.size, crew.presentCount])
+    expect(await card()).toEqual([[3, 3]])
     await stamp(c.minor)
-    const left = [c.viewer.id, c.adult.id].sort()
-    expect(await both()).toEqual([left, left])
+    expect(await card()).toEqual([[2, 2]])
   })
 })
 
 describe("a crew's door asks about everybody in it, whoever can be reached", () => {
-  it.each(["locked", "suspended"] as const)("somebody kept apart from a %s member is not asked in, sees no invite, and neither an invite nor a link lets them in", async (state) => {
+  it.each(LIFTABLE)("somebody kept apart from a %s member is not asked in, sees no invite, and neither an invite nor a link lets them in", async (state) => {
     const [owner, member] = [await person(`ll-door-${state}-o`), await person(`ll-door-${state}-m`)]
     // Two kept apart from the member, by a block either way, and two who are not (the control); one of each holds an invite.
     const [apart, fine] = [await person(`ll-door-${state}-a`), await person(`ll-door-${state}-f`)]
@@ -865,6 +902,48 @@ describe("a crew's door asks about everybody in it, whoever can be reached", () 
     expect(inside.map((m) => m.user_id).sort()).toEqual([owner.id, member.id, fine.id, guest.id].sort())
   })
 
+  it.each(LIFTABLE)("whoever blocked or reported a %s member sees neither the crew's card nor its wave, and anybody else sees both", async (state) => {
+    const [owner, mate, member] = await Promise.all(["o", "m", "x"].map((l) => person(`ll-card-${state}-${l}`)))
+    const [blocker, reporter, fine] = await Promise.all(["b", "r", "f"].map((l) => person(`ll-card-${state}-${l}`)))
+    const { crewId } = await openCrew(owner, [mate, member])
+    const { eventId } = await liveRoom(`ll-card-${state}`, owner, mate, member, blocker, reporter, fine)
+    for (const p of [blocker, reporter, fine]) {
+      await api.prefs(p, eventId, { openToCrews: true })
+      await api.wave(owner, eventId, roomHandle(eventId, p.id), crewId)
+    }
+    const seen = async (p: Person) => ({
+      cards: (await api.atEvent(p, eventId)).body.data.crews.map((c: { crewId: string; size: number }) => [c.crewId, c.size]),
+      waves: (await api.waves(p, eventId)).body.data.crewWaves.map((w: { crewId: string }) => w.crewId),
+    })
+    await makeUnreachable[state](member)
+    const shown = { cards: [[crewId, 2]], waves: [crewId] }
+    for (const p of [blocker, reporter, fine]) expect(await seen(p)).toEqual(shown)
+    await db.blocked_users.create({ data: { blocker_id: blocker.id, blocked_id: member.id } })
+    await db.user_reports.create({ data: { reporter_id: reporter.id, reported_id: member.id, reason: "harassment" } })
+
+    for (const p of [blocker, reporter]) expect(await seen(p)).toEqual({ cards: [], waves: [] })
+    expect(await seen(fine)).toEqual(shown)
+    // A wave at it and hiding it: the 404 of a crew not there, for the one who blocked.
+    const answers = async (p: Person) => [(await api.waveCrew(p, eventId, crewId)).status, (await api.hide(p, crewId)).status]
+    expect(await answers(blocker)).toEqual([404, 404])
+    expect(await answers(fine)).toEqual([200, 200])
+  })
+
+  it.each(LIFTABLE)("somebody in the crew who blocked a %s member: its link's card is shut to them, and open to the others in it", async (state) => {
+    const [owner, member, apart, fine] = await Promise.all(["o", "m", "a", "f"].map((l) => person(`ll-in-${state}-${l}`)))
+    const { crewId } = await crewOf(owner, [member, apart, fine])
+    const token = (await api.makeLink(owner, crewId)).body.data.token as string
+    await makeUnreachable[state](member)
+    const card = async (p: Person) => {
+      const { status, body } = await api.openLink(p, token)
+      return status === 200 ? [body.data.member, body.data.size] : status
+    }
+    expect(await card(apart)).toEqual([true, 3])
+    await db.blocked_users.create({ data: { blocker_id: apart.id, blocked_id: member.id } })
+    expect(await card(apart)).toBe(404)
+    expect(await card(fine)).toEqual([true, 3])
+  })
+
   it("a suspended member keeps their seat: a full crew takes nobody by a link", async () => {
     const [owner, member, joiner] = [await person("ll-seat-o"), await person("ll-seat-m"), await person("ll-seat-j")]
     const { crewId } = await crewOf(owner, [member])
@@ -888,8 +967,9 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
   }
   const handles = (viewer: Person, kind: "crew" | "board_post" | "blend", groupId: string, ...people: Person[]) =>
     people.map((p) => idForViewer(viewer.id, { kind, groupId }, p.id)).sort()
-  /** The Blend rooms whose door opens for this person, of the one given. */
-  const doors = async (p: Person, blendId: string) => (await admittingBlendRooms([blendId], p.id, new Set())).map((r) => r.id)
+  /** The Blend rooms whose door opens for this person, of the one given; `apart` is who they are kept apart from. */
+  const doors = async (p: Person, blendId: string, ...apart: Person[]) =>
+    (await admittingBlendRooms([blendId], p.id, new Set(apart.map((a) => a.id)))).map((r) => r.id)
 
   /** Whether the room's own door, the one a socket's join asks, lets this person in. */
   const mayJoin = async (p: Person, groupId: string) => (await chatJoinDenial(p.id, groupId)) === null
@@ -960,7 +1040,7 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
       await api.waveCrew(viewer, eventId, B.crewId, A.crewId)
       return (await api.waveCrew(other, eventId, A.crewId, B.crewId)).body.data.blend as { blendId: string; chatGroupId: string }
     }
-    return { viewer, mate, other, second, minor, blend }
+    return { viewer, mate, other, second, minor, blend, eventId, A: A.crewId, B: B.crewId }
   }
 
   it("a Blend's room made before the lock, its door, and who a reveal in it names", async () => {
@@ -978,6 +1058,23 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     expect((await api.reveal(w.other, blendId)).status).toBe(200)
     const revealed = await db.blend_reveals.findMany({ where: { blend_id: blendId }, select: { user_id: true } })
     expect(revealed.map((r) => r.user_id).sort()).toEqual([w.other.id, w.second.id].sort())
+  })
+
+  it.each(LIFTABLE)("a Blend with a %s person: a block on them shuts it to whoever blocked them, and takes each crew off the other's cards", async (state) => {
+    const w = await twoCrews(`ll-blk-${state}`)
+    const { blendId, chatGroupId } = await w.blend()
+    await makeUnreachable[state](w.minor)
+    const opens = async (p: Person, ...apart: Person[]) => [await mayJoin(p, chatGroupId), await doors(p, blendId, ...apart)]
+    const cards = async (p: Person) => (await api.atEvent(p, w.eventId)).body.data.crews.map((c: { crewId: string }) => c.crewId)
+    const open = [true, [chatGroupId]]
+    expect([await opens(w.viewer), await opens(w.mate)]).toEqual([open, open])
+    expect([await cards(w.viewer), await cards(w.other)]).toEqual([[w.B], [w.A]])
+    await db.blocked_users.create({ data: { blocker_id: w.viewer.id, blocked_id: w.minor.id } })
+
+    expect(await opens(w.viewer, w.minor)).toEqual([false, []])
+    expect(await opens(w.mate)).toEqual(open)
+    expect(await listed(w.mate, chatGroupId)).toEqual(handles(w.mate, "blend", chatGroupId, w.mate, w.other, w.second))
+    expect([await cards(w.viewer), await cards(w.other)]).toEqual([[], []])
   })
 
   it("a Blend's room made after it", async () => {

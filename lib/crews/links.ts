@@ -164,7 +164,7 @@ function previewOf(found: NonNullable<Awaited<ReturnType<typeof openLink>>>): Cr
 
 /** Does the join refuse this person for somebody in the crew (`crewApartBetween`; for a member, a block alone) or, unless they are in it, for the sharer (`mayConnect`)? */
 async function keptApart(viewerId: string, { link, members }: NonNullable<Awaited<ReturnType<typeof openLink>>>): Promise<boolean> {
-  if (members.active.includes(viewerId)) return (await blocksBetween([viewerId], members.active)).size > 0
+  if (members.all.includes(viewerId)) return (await blocksBetween([viewerId], members.all)).size > 0
   return (await crewApartBetween([viewerId], members.all)).size > 0 || !(await mayConnect(viewerId, link.created_by))
 }
 

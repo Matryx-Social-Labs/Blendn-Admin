@@ -4503,10 +4503,14 @@ Five consequences worth knowing about:
   preview answer it with their own 404; `GET /profiles/:id/interests` and `GET
   /users/:id/shared-events` with an empty list, as they answer an id nobody has. A conversation that already exists with it is
   `404` "Conversation not found", as a closed one is, to a read of the thread,
-  a read of its messages and a send. Nothing is written or closed, so the thread
-  is back, with its messages, once a suspension or a lock is lifted. Declining its message
-  request or Lobby ask answers as accepting does, `404`, as for an id nobody
+  a read of its messages, a send and Swap names (a tap or taking it back).
+  Nothing is written or closed, so the thread is back, with its messages, once a
+  suspension or a lock is lifted. Declining its message request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
+- **Who is kept apart asks everybody, whoever can be reached.** A block, a
+  report or a closed conversation with somebody in a crew counts as it did before
+  once that account is suspended or locked: on the crew's card and its waves, its
+  invites and links, and a Mix with it.
 
 ### Events can require a minimum age
 

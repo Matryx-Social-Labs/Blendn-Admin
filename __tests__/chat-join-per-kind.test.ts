@@ -255,7 +255,6 @@ function blendRoom(
         ? {
             suspended_at: null,
             deletedAt: null,
-            profile: null,
             ...(over.blockedBy?.side === "solo" ? apartFrom(viewer, over.blockedBy.how) : none),
           }
         : null,
