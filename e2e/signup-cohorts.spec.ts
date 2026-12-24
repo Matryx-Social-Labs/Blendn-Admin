@@ -299,7 +299,8 @@ test("where onboarding stopped: accounts stopped through the API sit at their st
     await expect(page.getByText(`Together the rows are the${named ? ` ${formatNumber(cohort.length)}` : ""} sign-ups above.`).filter({ visible: true })).toBeVisible()
     expect(await overflow(page), `overflow at ${width}`).toBeLessThanOrEqual(0)
     await table.scrollIntoViewIfNeeded()
-    await test.info().attach(`onboarding-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" })
+    // Kept on a green run too (the `e2e-screens` artifact). The viewport, not the page: the table stays readable at 375.
+    await page.screenshot({ path: `test-results/screens/onboarding-${width}.png` })
     await ctx.close()
   }
 })
