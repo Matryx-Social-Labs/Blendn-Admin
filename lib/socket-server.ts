@@ -1593,8 +1593,7 @@ export function emitEventCheckIn(
      * own check-in.
      *
      * The name goes only to `event:room:{id}`, which requires a check-in — the
-     * same gate `GET /events/:id/checkins` applies when it answers "Check in to
-     * see who else is here".
+     * same gate as the room's list of people.
      *
      * `hereCount` goes to both: a bare headcount of the room names nobody, and
      * `room-preview` serves the same number to anyone who can open the event.
@@ -1714,9 +1713,9 @@ export function emitEventCancelled(eventId: string): void {
 }
 
 /**
- * A mutual like, told to both people while they are still in the room.
+ * A match, told to both people while they are still in the room.
  *
- * `POST /matches/likes` answers the person who tapped; the earlier liker gets a
+ * `POST /events/:id/waves` answers the person who tapped; the one who waved first gets a
  * push, which says nothing (a lock screen is not an authenticated surface —
  * see `notifyMatch`). This is the in-app half: whoever has the Room open sees
  * the match land without polling.

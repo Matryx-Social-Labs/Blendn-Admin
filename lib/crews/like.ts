@@ -215,7 +215,7 @@ export async function likeCrew(
   if (!crewMayMeetSolo(target, target.members.length, me.intents)) return NO_CREW
   if (blocksExclude([likerId], target.members, await strangersApartBetween([likerId], target.members, db, REPORTS_HANDLED_BY_CALLER))) return NO_CREW
   const sides = { a: target.members, b: [likerId] }
-  // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/matches/likes` + asCrewId).
+  // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/waves` + asCrewId).
   const pseudonym = wave ? ((await pseudonymsForEvent(eventId, [likerId])).get(likerId) ?? "Someone here") : ""
   const telling: Telling = {
     wave,

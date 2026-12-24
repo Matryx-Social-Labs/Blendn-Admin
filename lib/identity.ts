@@ -289,8 +289,8 @@ export async function maySeeIdentity(
  * A room handle names somebody as they appear in one room. Most routes can
  * take it at face value — a block, a report, a like answer the same whoever it
  * is. These cannot: `GET /friends/:id` answers 200 for a friend and 404 for
- * anyone else, and `POST /conversations` returns an open friend DM's other
- * side by name. Handed every handle on a roster, either one picks out which
+ * anyone else, and `POST /friends/:id/conversation` opens a friend's DM.
+ * Handed every handle on a roster, either one picks out which
  * pseudonym is your friend — past the `friends_see_me_in_rooms` switch, whose
  * whole point is that they cannot.
  *

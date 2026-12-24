@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
-import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema, UserRefParamSchema } from "./common"
+import { EARLIER_COUNT_DESCRIPTION, FriendOfferSchema, HERE_CONFIRMED_DEPRECATED, PaginationMetaSchema, RoomLensSchema, RoomUserRefSchema } from "./common"
 
 // Request schemas
 export const SendMessageRequestSchema = z
@@ -24,15 +24,6 @@ export const SendDMRequestSchema = z
     description:
       "Words only (SCRUM-1165). A send carrying `mediaUrl`, with or without `text`, is 403 FORBIDDEN \"Photos can’t be sent in messages yet.\" and nothing is stored.",
   })
-
-export const CreateConversationRequestSchema = z
-  .object({
-    otherUserId: UserRefParamSchema.openapi({
-      description:
-        "A user id, or a room handle for someone the caller may already see (`identityVisible`). Any other handle is answered as an unknown user (SCRUM-371).",
-    }),
-  })
-  .openapi("CreateConversationRequest")
 
 // Response schemas
 const ChatUserSchema = z.object({
@@ -436,15 +427,6 @@ export const ConversationDetailSchema = z
   })
   .openapi("ConversationDetail")
 
-export const CreateConversationResponseSchema = z
-  .object({
-    id: z.string().uuid(),
-    otherUser: DmUserSchema,
-    createdAt: z.string().datetime(),
-    isNew: z.boolean(),
-  })
-  .openapi("CreateConversationResponse")
-
 export const DMMessageSchema = z
   .object({
     id: z.string().uuid(),
@@ -472,7 +454,6 @@ export const DMMessagesResponseSchema = z
 const schemas = {
   SendMessageRequest: SendMessageRequestSchema,
   SendDMRequest: SendDMRequestSchema,
-  CreateConversationRequest: CreateConversationRequestSchema,
   ChatMessage: ChatMessageSchema,
   RoomWrite: RoomWriteSchema,
   EventChatResponse: EventChatResponseSchema,
@@ -485,7 +466,6 @@ const schemas = {
   ParticipantsResponse: ParticipantsResponseSchema,
   Conversation: ConversationSchema,
   ConversationDetail: ConversationDetailSchema,
-  CreateConversationResponse: CreateConversationResponseSchema,
   DMMessage: DMMessageSchema,
   DMMessagesResponse: DMMessagesResponseSchema,
 }

@@ -380,28 +380,6 @@ registry.registerPath({
 })
 
 registry.registerPath({
-  method: "post",
-  path: "/api/mobile/crews/{crewId}/here",
-  tags,
-  summary: "\"We're here\"",
-  description:
-    CREW_404 +
-    "You must be checked in at the event now (403 otherwise); nobody else is checked in by this — each member checks in by their own GPS. " +
-    "Writes a line in the crew chat (type `system`, metadata `{ kind: \"crew_here\", eventId, occurrenceId }`) and pushes every other " +
-    "member who has not muted the crew chat or blocked you — once per person per crew per occurrence (`repeated: true` after that; the " +
-    "line itself is the record, so it holds across restarts). Somebody who turned notifications off gets the bell line, not a push. " +
-    "The push (`data`: `crewId`, `chatGroupId`, `occurrenceId`, `count` — how many it names) names who is in with the crew by first name (\"Priya and Arjun are in. Hold to Blend’n when you get there.\"; a member " +
-    "already in gets the names only), never who is not, never a place, and never anybody kept apart from that recipient. " +
-    "`POST /events/{eventId}/checkin` with `withCrewId` runs this same write. 403 when the host turned crews off.",
-  security: bearerAuth,
-  request: { params: crewParams, body: json(z.object({ eventId: z.string().uuid() })) },
-  responses: {
-    200: { description: "Told", ...json(wrap(z.object({ notified: z.number().int(), repeated: z.boolean() }))) },
-    ...standardErrors,
-  },
-})
-
-registry.registerPath({
   method: "get",
   path: "/api/mobile/events/{eventId}/crews",
   tags,
@@ -459,33 +437,6 @@ registry.registerPath({
 })
 
 const BlendRef = z.object({ blendId: z.string().uuid(), chatGroupId: z.string().uuid() })
-
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/events/{eventId}/crews/{crewId}/like",
-  tags,
-  summary: "Like a crew here now",
-  description:
-    "You must be checked in here now (403). With `asCrewId` (one of your crews here — two of you checked in, 403 otherwise) it is crew → crew, " +
-    "on your crew's behalf: no vote, and your crew chat says \"liked <crew> for the crew\". Without it, it is you → crew: you must have opted in " +
-    "to crews tonight (403), and the crew must have room for one more, be 6 or fewer active members, and not be out for dating unless you are. " +
-    "403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept apart from anybody on the other (a block or a " +
-    "closed conversation — asked again inside the transaction that would write the like, so nothing is stored), two crews sharing a member, " +
-    "or a guardrail about the other side is the same 404. If they liked you back, `blend` is the one Mix room it made — two likes at the " +
-    "same instant still make one; a Mix between you that has closed answers `blend: null`, and a like may stay without a Mix for good, one liked back included, answered like any other. Liking twice is liking once. Nothing anywhere " +
-    "says who liked first. The Mix's room is the people checked in on either side at that moment (and the person): somebody who arrives " +
-    "later is not in it. 30 crew likes a day per person, this door and a like of a person with `asCrewId` together: 429 " +
-    "`RATE_LIMITED` with `retryAfter`, before anything is looked at.",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),
-    body: json(z.object({ asCrewId: z.string().uuid().optional() })),
-  },
-  responses: {
-    200: { description: "Liked", ...json(wrap(z.object({ liked: z.literal(true), blend: BlendRef.nullable() }))) },
-    ...standardErrors,
-  },
-})
 
 registry.registerPath({
   method: "post",

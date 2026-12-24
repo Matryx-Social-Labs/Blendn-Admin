@@ -9,7 +9,7 @@ import { operatesEvent } from "@/lib/tonight"
 /**
  * What a room row may say about somebody before they reveal (D-030, SCRUM-1384): a wide age band and a new / regular
  * chip, and nothing else — no exact age, no city, no join date, no counts. In a room of 20, age plus city plus tenure
- * names people. Every room surface takes both from here: the roster (`/matches`), the night's people, `/checkins`,
+ * names people. Every room surface takes both from here: the roster (`/matches`), the night's people,
  * the room card on `/users/:id` and `/profiles/:id`, and your own "See as others do".
  *
  * - `ageBand`: null unless `AGE_BAND_FLOOR` people who ever checked in at this event as attendees share it. That

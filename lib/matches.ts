@@ -664,7 +664,7 @@ export async function matchesForEvent(
       /*
        * Their handle in this room, never the real id (SCRUM-371). The viewer is
        * never in their own deck, so every card is somebody else's. The same
-       * string as the roster's and `room:match`'s, and `POST /matches/likes`
+       * string as the roster's and `room:match`'s, and `POST /events/:id/waves`
        * takes it back.
        */
       userId: roomHandle(eventId, m.userId),
@@ -699,7 +699,7 @@ export async function matchesForEvent(
       tonightAnswer: answers.get(m.userId)?.tonightAnswer ?? null,
       workIntent: answers.get(m.userId)?.workIntent ?? null,
       /*
-       * When they checked in here, as the roster (`GET /events/:id/checkins`) already says beside the same handle: the
+       * When they checked in here: the
        * person sheet's "Here 40 min" (SCRUM-1042). Never to a host, who gets arrivals as counts, never a minute per person.
        */
       checkInTime: operates ? null : (checkedInOf.get(m.userId)?.toISOString() ?? null),
@@ -788,7 +788,7 @@ export interface LikeOutcome {
    * have to fetch the conversation before it could paint — a round trip in the
    * middle of the one moment in the product that should feel instant.
    *
-   * Free to send: `likeAtEvent` already loads both rows to snapshot them onto
+   * Free to send: `openIfMutual` already loads both rows to snapshot them onto
    * the conversation. This returns what it just computed.
    *
    * Pseudonyms, never names. `you` is the caller's own, which they already know.
@@ -797,38 +797,14 @@ export interface LikeOutcome {
 }
 
 /**
- * Like someone you were in a room with.
- *
- * A mutual like is the moment a conversation opens, and the only moment
- * identity is exchanged. It stands in for the message request rather than
- * bypassing it: a request exists to establish that both people consented to
- * talk, and two likes are exactly that, arrived at without either side having to
- * compose an opener to a stranger.
- *
- * **What this deliberately never tells you is whether they liked you first.**
- * Surfacing that turns the whole thing into a different product — one where the
- * interesting information is behind a payment — and it removes the only reason
- * the gesture means anything.
- */
-export async function likeAtEvent(
-  eventId: string,
-  likerId: string,
-  likedId: string
-): Promise<LikeOutcome> {
-  await db.event_likes.upsert({
-    where: { event_id_liker_id_liked_id: { event_id: eventId, liker_id: likerId, liked_id: likedId } },
-    create: { event_id: eventId, liker_id: likerId, liked_id: likedId },
-    update: {},
-  })
-  return openIfMutual(eventId, likerId, likedId)
-}
-
-/**
  * The second gesture of a pair at one event opens their anonymous
- * conversation: `actorId` just liked or waved at `otherId`, and `otherId` had
- * already waved at or liked them here (SCRUM-1042: an old like counts as a
- * hidden wave, so a like still waiting is answered by a wave and the other way
- * round). Called by `likeAtEvent` and by `POST /events/:id/waves`.
+ * conversation: `actorId` just waved at `otherId`, and `otherId` had already
+ * waved at them here, or liked them from an older build (SCRUM-1042: an old
+ * like counts as a hidden wave). Called by `POST /events/:id/waves`.
+ *
+ * It stands in for the message request rather than bypassing it: a request
+ * exists to establish that both people consented to talk, and two waves are
+ * exactly that.
  */
 export async function openIfMutual(eventId: string, actorId: string, otherId: string): Promise<LikeOutcome> {
   const likerId = actorId
@@ -849,8 +825,8 @@ export async function openIfMutual(eventId: string, actorId: string, otherId: st
    * about whether the other person liked back.
    *
    * A closed pair is linked too, and this is the ONLY thing that keeps an
-   * unmatch permanent: the like and wave routes answer a closed pair as a
-   * stranger (SCRUM-1476), store the gesture, and call in here.
+   * unmatch permanent: the wave route answers a closed pair as a
+   * stranger (SCRUM-1476), stores the wave, and calls in here.
    */
   try {
     const opened = await db.$transaction(async (tx) => {

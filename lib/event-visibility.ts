@@ -14,13 +14,10 @@ import { actorFor } from "./org-membership"
  * The clauses mirror `eventPermissions.canOperate` exactly, and getting
  * them slightly wrong has a signature that nobody reports as a bug: a colleague
  * at the same organisation opens the list and it is **empty**, because they
- * personally created nothing. That is H2 in the register, and `GET /api/events`
- * carries a long comment about having fixed it — while
- * `app/dashboard/events/page.tsx` fetched from that route and the dashboard's
- * own actions scoped a different way.
+ * personally created nothing. That is H2 in the register.
  *
- * Two readers of one question is the shape this codebase keeps paying for. The
- * dashboard list and the API now call this, so they cannot answer differently.
+ * Two readers of one question is the shape this codebase keeps paying for.
+ * Every dashboard list of events calls this, so they cannot answer differently.
  *
  * ## Not `eventPermissions`
  *

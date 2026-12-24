@@ -42,57 +42,6 @@ interface RouteContext {
   }>
 }
 
-export async function GET(_: Request, { params }: RouteContext) {
-  try {
-    const resolvedParams = await params
-    if (!isUuid(resolvedParams.id)) return errorResponse("Invalid event ID format", 400)
-
-    /*
-     * PATCH and DELETE below both authenticate and run `eventPermissions`.
-     * This one did neither, and `middleware.ts` does not match `/api/events`,
-     * so it was the only gate and there was none: an unauthenticated GET
-     * returned the whole row for any event id, drafts and private events
-     * included.
-     *
-     * The row carries `geofence`, `latitude`/`longitude` and
-     * `check_in_radius` -- the server-side check-in boundary. Reading it tells
-     * you exactly which coordinates to submit to the mobile check-in route to
-     * pass `evaluateCheckIn` from anywhere, which turns the one guarantee the
-     * organiser's numbers rest on into a formality.
-     */
-    const session = await getAuth()
-    if (!session?.user) {
-      return errorResponse("Unauthorized", 401)
-    }
-
-    const event = await db.events.findFirst({
-      where: {
-        id: resolvedParams.id,
-        deleted_at: null,
-      },
-      include: {
-        venue: { select: { owner_org_id: true, claimed_at: true } },
-      },
-    })
-
-    if (!event) {
-      return errorResponse("Event not found", 404)
-    }
-
-    const { canOperate, canEdit } = eventPermissions(await actorFor(session.user), event)
-    if (!canOperate) {
-      return errorResponse("Forbidden", 403)
-    }
-
-    // A venue owner operates the event but does not edit it: who created it is not theirs to read.
-    const { organizer_id: _creator, ...operable } = event
-    return NextResponse.json(canEdit ? event : operable)
-  } catch (error) {
-    logger.error("Error fetching event", { error: error instanceof Error ? error.message : String(error) })
-    return errorResponse("Internal error", 500)
-  }
-}
-
 export async function PATCH(req: Request, { params }: RouteContext) {
   try {
     const session = await getAuth()

@@ -6,9 +6,7 @@ import {
   EventCheckinRequestSchema,
   RatingRequestSchema,
   RsvpRequestSchema,
-  AnnounceRequestSchema,
   BatchEventIdsSchema,
-  EventSearchQuerySchema,
   EventCitiesResponseSchema,
   CityDemandRequestSchema,
   EventListResponseSchema,
@@ -20,11 +18,6 @@ import {
   FavoriteResponseSchema,
   RatingResponseSchema,
   BatchCheckinsResponseSchema,
-  BatchInterestsResponseSchema,
-  BatchInterestCountsResponseSchema,
-  AttendeeListResponseSchema,
-  LikeRequestSchema,
-  LikeResponseSchema,
   ReceivedWavesResponseSchema,
   WavesWaitingResponseSchema,
   RoomPreviewResponseSchema,
@@ -35,8 +28,6 @@ import {
   RatablePeersResponseSchema,
   MatchPreferencesSchema,
   MatchPreferencesStateSchema,
-  InterestedUsersResponseSchema,
-  EventSummarySchema,
 } from "@/lib/openapi/schemas/event"
 import { EventChatResponseSchema, SendMessageRequestSchema, ChatMessageSchema } from "@/lib/openapi/schemas/chat"
 
@@ -171,36 +162,6 @@ registry.registerPath({
   },
 })
 
-// GET /api/mobile/events/search
-registry.registerPath({
-  method: "get",
-  path: "/api/mobile/events/search",
-  tags: ["Mobile Events"],
-  summary: "Full-text search events",
-  security: bearerAuth,
-  request: { query: EventSearchQuerySchema },
-  responses: {
-    200: {
-      description: "Search results",
-      content: {
-        "application/json": {
-          schema: wrap(z.object({
-            events: z.array(EventSummarySchema),
-            pagination: z.object({
-              page: z.number(),
-              limit: z.number(),
-              totalCount: z.number(),
-              totalPages: z.number(),
-              hasMore: z.boolean(),
-            }),
-          })),
-        },
-      },
-    },
-    ...standardErrors,
-  },
-})
-
 // GET /api/mobile/events/{eventId}
 registry.registerPath({
   method: "get",
@@ -236,66 +197,6 @@ registry.registerPath({
       description: "Event detail",
       content: { "application/json": { schema: wrap(EventDetailSchema) } },
     },
-    ...standardErrors,
-  },
-})
-
-// PATCH /api/mobile/events/{eventId}
-registry.registerPath({
-  method: "patch",
-  path: "/api/mobile/events/{eventId}",
-  tags: ["Mobile Events"],
-  summary: "Update event (organizer only)",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid() }),
-    body: {
-      content: {
-        "application/json": {
-          schema: z.object({
-            title: z.string().optional(),
-            description: z.string().optional(),
-            shortDescription: z.string().optional(),
-            status: z.string().optional(),
-          }),
-        },
-      },
-    },
-  },
-  responses: {
-    200: {
-      description: "Updated event",
-      content: { "application/json": { schema: wrap(z.object({ id: z.string(), title: z.string(), description: z.string().nullable(), shortDescription: z.string().nullable(), status: z.string() })) } },
-    },
-    ...standardErrors,
-    400: {
-      description:
-        "Validation error, or a status move a client may not make (lib/event-status-move.ts): `published` only from a draft, " +
-        "`draft` only from published, `cancelled` from published (or from a draft somebody has RSVP'd to), never out of `cancelled`, never into or out of `completed`.",
-      content: { "application/json": { schema: ErrorResponseSchema } },
-    },
-    403: {
-      description:
-        "Not the organisation's event, or the organisation is Razorpay's review demo, which may take no event out of draft (lib/review-demo-org.ts).",
-      content: { "application/json": { schema: ErrorResponseSchema } },
-    },
-    409: {
-      description: "The event's status moved between the read and the write (a cancel landed mid-edit); nothing was written. Reload and try again.",
-      content: { "application/json": { schema: ErrorResponseSchema } },
-    },
-  },
-})
-
-// DELETE /api/mobile/events/{eventId}
-registry.registerPath({
-  method: "delete",
-  path: "/api/mobile/events/{eventId}",
-  tags: ["Mobile Events"],
-  summary: "Delete event (organizer only)",
-  security: bearerAuth,
-  request: { params: z.object({ eventId: z.string().uuid() }) },
-  responses: {
-    200: { description: "Deleted", content: { "application/json": { schema: z.object({ success: z.literal(true) }) } } },
     ...standardErrors,
   },
 })
@@ -537,20 +438,6 @@ registry.registerPath({
   },
 })
 
-// GET /api/mobile/events/{eventId}/interest
-registry.registerPath({
-  method: "get",
-  path: "/api/mobile/events/{eventId}/interest",
-  tags: ["Mobile Events"],
-  summary: "Get interest status",
-  security: bearerAuth,
-  request: { params: z.object({ eventId: z.string().uuid() }) },
-  responses: {
-    200: { description: "Interest status", content: { "application/json": { schema: wrap(InterestResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
 // POST /api/mobile/events/{eventId}/favorite
 registry.registerPath({
   method: "post",
@@ -631,30 +518,6 @@ registry.registerPath({
   },
 })
 
-
-// GET /api/mobile/events/{eventId}/checkins
-registry.registerPath({
-  method: "get",
-  path: "/api/mobile/events/{eventId}/checkins",
-  tags: ["Mobile Events"],
-  summary: "List event attendees",
-  description:
-    "Who is in the room now, by the name the room gives them. Leaves out who the deck leaves out (one list, " +
-    "`hiddenInRooms`): anyone in a block with you either way, anyone you closed a conversation with, anyone you " +
-    "reported, your friends; and Show online status off. `pagination.totalCount` is the people listed, not `hereCount`.\n\n" +
-    ROOM_BAN_GATE,
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid() }),
-    query: z.object({ page: z.number().optional(), limit: z.number().optional() }),
-  },
-  responses: {
-    200: { description: "Attendee list", content: { "application/json": { schema: wrap(AttendeeListResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
-
 // GET /api/mobile/events/{eventId}/matches
 registry.registerPath({
   method: "get",
@@ -670,31 +533,6 @@ registry.registerPath({
   },
   responses: {
     200: { description: "Ranked matches", content: { "application/json": { schema: wrap(MatchListResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
-// POST /api/mobile/events/{eventId}/matches/likes
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/events/{eventId}/matches/likes",
-  tags: ["Mobile Events"],
-  summary: "Like someone from this event",
-  description: ROOM_BAN_GATE +
-    "A mutual like opens a conversation. The response never reveals whether the other person liked you first.\n\n" +
-    "`userId` must be the handle this event's deck or roster gave you (SCRUM-371). A raw user id, another event's handle or a forged one is answered exactly as an unknown person — 404 `User not found` — because a raw-id like would say whether that account is in this room. Your own id is 400. A pair that left each other (an unmatch) is liked as a stranger: stored, `{ mutual: false }`, and never a match, a like back included (SCRUM-1476)." +
-    "\n\nWith `asCrewId` it is a **crew → person** like, on your crew's behalf (step 8): your crew must be here (two of you checked in; 403 otherwise) with " +
-    "\"Room for one more\" on and 6 or fewer active members (403). About the person, nothing is said: if they are not here now, not opted in " +
-    "to crews tonight, kept apart from anybody in the crew (a block or a closed conversation), a member of your own crew, or — when your crew is out for dating — not " +
-    "out for dating too, the answer is `{ liked: true, blend: null }`, exactly as for a like that stood, and nothing is stored. " +
-    "Answers `{ liked: true, blend }`: `blend` is the Mix room when they had liked your crew. Nothing is said in your crew chat: a line only for a like that stood would tell the crew what the answer hides.",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid() }),
-    body: { content: { "application/json": { schema: LikeRequestSchema } } },
-  },
-  responses: {
-    200: { description: "Like recorded", content: { "application/json": { schema: wrap(LikeResponseSchema) } } },
     ...standardErrors,
   },
 })
@@ -810,7 +648,6 @@ registry.registerPath({
   },
 })
 
-
 // GET + POST /api/mobile/events/{eventId}/peer-ratings
 registry.registerPath({
   method: "get",
@@ -841,45 +678,6 @@ registry.registerPath({
   },
   responses: {
     200: { description: "Recorded", content: { "application/json": { schema: wrap(z.object({ recorded: z.boolean() })) } } },
-    ...standardErrors,
-  },
-})
-
-
-// GET /api/mobile/events/{eventId}/interested-users
-registry.registerPath({
-  method: "get",
-  path: "/api/mobile/events/{eventId}/interested-users",
-  tags: ["Mobile Events"],
-  summary: "List interested users",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid() }),
-    query: z.object({ page: z.number().optional(), limit: z.number().optional() }),
-  },
-  responses: {
-    200: { description: "Interested users", content: { "application/json": { schema: wrap(InterestedUsersResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
-
-// POST /api/mobile/events/{eventId}/announce
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/events/{eventId}/announce",
-  tags: ["Mobile Events"],
-  summary: "Send announcement (organizer only)",
-  description:
-    "Text only, up to 1000 characters: media is refused with 400. `kind: \"sponsored\"` is refused with 400 " +
-    "`Sponsored content goes out through a campaign` and writes nothing; sponsored content reaches a room only through a campaign.",
-  security: bearerAuth,
-  request: {
-    params: z.object({ eventId: z.string().uuid() }),
-    body: { content: { "application/json": { schema: AnnounceRequestSchema } } },
-  },
-  responses: {
-    200: { description: "Announcement sent", content: { "application/json": { schema: wrap(z.object({ id: z.string().uuid() })) } } },
     ...standardErrors,
   },
 })
@@ -971,34 +769,6 @@ registry.registerPath({
   request: { body: { content: { "application/json": { schema: BatchEventIdsSchema } } } },
   responses: {
     200: { description: "Batch statuses", content: { "application/json": { schema: wrap(BatchCheckinsResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/events/interests/batch",
-  tags: ["Mobile Events"],
-  summary: "Batch interest status lookup",
-  description: "Get interest status for multiple events. Max 50 event IDs.",
-  security: bearerAuth,
-  request: { body: { content: { "application/json": { schema: BatchEventIdsSchema } } } },
-  responses: {
-    200: { description: "Batch interests", content: { "application/json": { schema: wrap(BatchInterestsResponseSchema) } } },
-    ...standardErrors,
-  },
-})
-
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/events/interest-counts/batch",
-  tags: ["Mobile Events"],
-  summary: "Batch interest count lookup",
-  description: "Get interest counts for multiple events. Max 50 event IDs.",
-  security: bearerAuth,
-  request: { body: { content: { "application/json": { schema: BatchEventIdsSchema } } } },
-  responses: {
-    200: { description: "Batch counts", content: { "application/json": { schema: wrap(BatchInterestCountsResponseSchema) } } },
     ...standardErrors,
   },
 })

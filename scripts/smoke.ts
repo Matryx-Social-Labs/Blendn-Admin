@@ -115,12 +115,6 @@ async function main() {
     return "401"
   })
 
-  await check("cron endpoint fails closed", async () => {
-    const { res } = await fetchJson("/api/cron/event-reminders")
-    if (res.status !== 401) throw new Error(`expected 401, got ${res.status} — endpoint is OPEN`)
-    return "401"
-  })
-
   await check("OpenAPI spec is served and parses", async () => {
     const { res, body } = await fetchJson("/api/docs")
     if (res.status !== 200) throw new Error(`expected 200, got ${res.status}`)

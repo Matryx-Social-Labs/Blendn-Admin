@@ -47,17 +47,6 @@ async function hostDoor(eventId: string) {
   return { userId: session.user.id, event }
 }
 
-export async function GET(_: Request, { params }: RouteContext) {
-  try {
-    const door = await hostDoor((await params).id)
-    if (door instanceof Response) return door
-    return NextResponse.json({ pinned: await hostPostFor(door.event), state: lobbyState(door.event) })
-  } catch (error) {
-    logger.error("Lobby pin read error", { error: error instanceof Error ? error.message : String(error) })
-    return errorResponse("Internal error", 500)
-  }
-}
-
 const pinSchema = z.object({ body: z.string().trim().min(1, "Say something").max(BOARD.MAX_HOST_POST_LENGTH) }).strict()
 
 export async function PUT(request: Request, { params }: RouteContext) {
