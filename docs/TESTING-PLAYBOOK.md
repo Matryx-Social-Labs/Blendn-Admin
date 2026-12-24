@@ -132,9 +132,11 @@ The leftovers that were there when the step came are in
 `npx knip --production --prune-suppressions` and lower the number in that test;
 an entry whose code is gone fails the job.
 
-It does not see an export that only its own file uses, any export of an `entry`
-file, a script in `scripts/` that nobody runs, an unused devDependency, or a
-line of `knip.jsonc` that nothing needs any more.
+It does not see an export that only its own file uses, any export of an entry
+file (Next's pages and routes are entry files too), a script in `scripts/` that
+nobody runs, an unused devDependency, or a line of `knip.jsonc` that nothing
+needs any more. It also skips an export whose comment is tagged `@public`,
+`@beta`, `@alias` or `@internal`: do not tag one to get past the step.
 
 ---
 
