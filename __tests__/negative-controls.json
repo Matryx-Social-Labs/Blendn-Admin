@@ -3678,6 +3678,18 @@
       "mutation": "(M1) `auditLog` writes the row 400 ms late; (M2) recordDashboardSignin in lib/auth.ts starts a second row, 400 ms late; (M3) it starts none; (M4) the insert throws; (M5) the refusal \"linked to another Google account or row\" starts a row, 400 ms late; (M6) recordDashboardSignin writes through another export of lib/audit-log.ts, which the suite does not count",
       "observed": "in CI, runs 51141009122 and 51142579615 (M6 in the second only). M1 passes, where the suite before this change fails 4 tests, two of them with the empty list of run 51129972527. M2 fails both \"exactly one row\" tests with two rows, where the suite before passes both and fails two refusal tests by accident. M3 and M6 fail the same two. M4 fails the three tests that sign somebody in, `0 of the 1 sign-in rows started are in the table after 5 s`. M5 fails the two refusals it is in, which the suite before let through. Not mutated, passing in both runs",
       "date": "2026-12-22"
+    },
+    "membership-end-boundary.test.ts": {
+      "guards": "a membership is deleted by `endMembership` (lib/membership-end.ts) and by nothing else: no other `organisation_members` delete, no delete nested in an update, no organisation delete (its memberships go by cascade) and no raw SQL one in app, lib, scripts, services, prisma or server.ts, scripts/seed-room.ts excepted by name (SCRUM-1576)",
+      "mutation": "`export const stray = (id: string) => db.organisation_members.delete({ where: { id } })` added at the end of lib/event-ownership.ts; and, alone, one that does it by `db.user.update` with `org_memberships: { create: { org: { connect: { id } } }, deleteMany: {} }`",
+      "observed": "fails: each alone, 1 failing of 11, \"nothing else deletes one\", which names lib/event-ownership.ts; not mutated, 11 of 11 passing",
+      "date": "2026-12-24"
+    },
+    "membership-end.itest.ts": {
+      "guards": "a role ends with the person's last membership of any organisation, in the transaction that deletes it (SCRUM-1576): what is counted, who keeps the role, the two records and who reads them, one write or none, and four races held on real row locks",
+      "mutation": "in lib/membership-end.ts: (M1) `FOR UPDATE` weakened to `FOR NO KEY UPDATE`; (M2) no lock; (M3) the count spreads activeMembership; (M4) an app_admin is not spared; (M5) the removal's row written after the delete; (M6) the role's row filed under the organisation. (M7) in lib/org-actions.ts the sockets evicted before the transaction. (M8) `profiles.update` in lib/account-erasure.ts. (M9) the role's row written with `db`, outside the transaction",
+      "observed": "on Postgres 17, each mutation alone. Before the change (the delete and its record only) 11 of 17 fail. M1 fails 3, the three races with an invite: nobody waits. M2 fails 4, those and the two removals at once. M3 fails 1: the suspended organisation's member became an attendee. M4 fails 1: the app_admin did. M5 fails 1: the self-removal's row has no organisation. M6 fails 6: the role's row is not where only the platform reads it. M7 fails 2: sockets evicted for a removal that rolled back (and 2 in org-remove-member-evicts.test.ts). M8 fails 1: the deletion of an account with no profile answers 500. M9 fails 1: the role's row is seen before the commit. Not mutated, 17 of 17 passing",
+      "date": "2026-12-24"
     }
   },
   "grandfathered": [
