@@ -195,8 +195,9 @@ it("keeps the check-out of somebody who had already left, and the room hears not
 it("ends their access at once, before the room or the person who reported them is told", async () => {
   const { eventId, guest, report } = await atAnEvent()
   const blocked = () => recentlyBlocked(guest, Math.floor(Date.now() / 1000))
-  // Read now, so the answer below is what the action said and not a fresh read of the database.
+  // Read now and good for 30 s, so the answer below is what the action said and not a fresh read of the database.
   expect(await blocked()).toBe(false)
+  ;(globalThis as typeof globalThis & { __blendnBlocklist: { fetchedAt: number } }).__blendnBlocklist.fetchedAt = Date.now()
   let arrive = () => {}
   let answer = () => {}
   // Both waits are held: the room's, for the broadcast of their arrival (2 s at most), and the reporter's push.
