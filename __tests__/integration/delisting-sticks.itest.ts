@@ -213,6 +213,8 @@ it("no answer to the organizer says which moderator delisted it", async () => {
   const stored = await row(eventId)
   expect(stored.delisted_at).not.toBeNull()
   expect(stored.delisted_by).toBe(admin)
+  // And the save answered with the event, not with a refusal.
+  expect(saved).toMatchObject({ id: eventId, delisted_at: expect.any(String) })
   for (const answer of [saved, page.props.rows.find((e) => e.id === eventId)]) {
     expect(answer).toBeDefined()
     expect(JSON.stringify(answer)).not.toContain(admin)
