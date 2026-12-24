@@ -7,6 +7,7 @@ import { blockedEitherWay } from "@/lib/conversations"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { identityForRef } from "@/lib/identity"
 import { userIdFromRef } from "@/lib/room-handle"
+import { REACHABLE } from "@/lib/room-people"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import {
   successResponse,
@@ -41,12 +42,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const banned = await refRoomBanRefusal(ref, authUser.userId)
     if (banned) return banned
 
-    // The same answer as the profile and the card: a block, either way, and
-    // this person does not exist to you (SCRUM-299). This read never asked, so
-    // the person you blocked could still see what you are into, and when you
-    // added it.
-    if (authUser.userId !== userId && (await blockedEitherWay(authUser.userId, userId))) {
-      return notFoundResponse("User not found")
+    // The same answer as the profile and the card: a block, either way, or an
+    // account nobody can reach, and this person does not exist to you (SCRUM-299).
+    if (authUser.userId !== userId) {
+      const [blocked, there] = await Promise.all([
+        blockedEitherWay(authUser.userId, userId),
+        db.user.findUnique({ where: { id: userId, ...REACHABLE }, select: { id: true } }),
+      ])
+      if (blocked || !there) return notFoundResponse("User not found")
     }
 
     /*

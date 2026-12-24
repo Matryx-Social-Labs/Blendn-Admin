@@ -17,6 +17,7 @@ import {
 } from "./chat-window"
 import { operatesEvent } from "./org-membership"
 import type { RoomScope } from "./room-handle"
+import { REACHABLE } from "./room-people"
 
 /**
  * The door of a room of any kind (plan v2 §7, F8).
@@ -109,9 +110,9 @@ function crewSelect(viewerIds: string[]) {
   return {
     select: {
       dissolved_at: true,
-      // The suspended and the erased are on no crew surface (§6 Safety).
+      // An account nobody can reach is on no crew surface (§6 Safety).
       members: {
-        where: { user_id: { in: viewerIds }, user: { suspended_at: null, deletedAt: null } },
+        where: { user_id: { in: viewerIds }, user: REACHABLE },
         select: { user_id: true },
       },
     },

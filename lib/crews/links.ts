@@ -5,6 +5,7 @@ import { publicSiteOrigin } from "../env"
 import { befriendIn, firstName, INVITE_TOKEN, lockPair, mayConnect, newInviteToken, personCard, personSelect } from "../friends"
 import { logger } from "../logger"
 import { notifyFriendshipChanged } from "../room-friends"
+import { REACHABLE } from "../room-people"
 import { getAccessibleMediaUrl } from "../tigris"
 import { blocksBetween, crewApartBetween } from "./blocks"
 import { ADULTS, admitLocked, isRefusal, mayJoinCrews, tagView, type CrewRefusal } from "./crews"
@@ -57,7 +58,7 @@ const linkSelect = {
 /** The crew's active members: a link is only as good as the member who shared it. */
 async function activeMembers(crewId: string, client: Pick<typeof db, "crew_members"> = db): Promise<string[]> {
   const rows = await client.crew_members.findMany({
-    where: { crew_id: crewId, user: { suspended_at: null, deletedAt: null } },
+    where: { crew_id: crewId, user: REACHABLE },
     select: { user_id: true },
   })
   return rows.map((r) => r.user_id)
@@ -220,11 +221,9 @@ export async function joinByLink(
         where: { id: first.link.id, used_at: null, revoked_at: null, created_at: { gt: new Date(now.getTime() - CREW.LINK_TTL_MS) } },
         select: { id: true },
       })
-      const members = await tx.crew_members.findMany({
-        where: { crew_id: crewId },
-        select: { user_id: true, user: { select: { suspended_at: true, deletedAt: true } } },
-      })
-      const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
+      // Every member holds a seat; only a reachable one is somebody the joiner meets.
+      const members = await tx.crew_members.findMany({ where: { crew_id: crewId }, select: { user_id: true } })
+      const active = await activeMembers(crewId, tx)
       if (!link || !active.includes(sharerId)) return NO_LINK
       if (members.some((m) => m.user_id === userId)) {
         const room = await tx.chat_groups.findUniqueOrThrow({ where: { crew_id: crewId }, select: { id: true } })

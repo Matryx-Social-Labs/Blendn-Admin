@@ -514,7 +514,8 @@ an opaque, url-safe string. Field names and shapes did not change.
   outside that chat). Never an event your organisation ran or
   whose venue it owns. The ref is gated as `GET /users/:userId` gates the name:
   one that does not name them to you (or only by their pending request) answers
-  an empty list, so a list never names a pseudonym. A block either way is a 404.
+  an empty list, so a list never names a pseudonym. A block either way, an account
+  nobody can reach (`REACHABLE`) and an id nobody has are the same 404.
 - **Echoes stay handles.** `GET /users/:userId`, `GET /profiles/:userId` (`id`
   and `profile.id`) and `POST /message-requests` (`recipientId`, `recipient.id`)
   return the ref you sent — a handle in, the same handle out — except for your
@@ -1542,8 +1543,8 @@ GET /events/:eventId/people?limit=30&cursor=rh_…
 - **Never listed:** you; staff; anyone in a block with you, either way; anyone
   you closed a conversation with; anyone you reported; **your friends**, whatever their "friends can
   see me in rooms" setting — friends never meet as stranger cards (owner,
-  2026-10-22); Show online status off; a member a host banned from the room; a
-  suspended or deleted account. `total` counts who may be listed.
+  2026-10-22); Show online status off; a member a host banned from the room; an
+  account nobody can reach (`REACHABLE`). `total` counts who may be listed.
 - **Until the room's chat closes** (24 hours after the end). After that
   `{ open: false, total, people: [], nextCursor: null }` — the count only. A
   `total` of 0 means nobody to show: leave the row out.
@@ -3859,6 +3860,9 @@ not listed). Erased with your account. "Hide this crew tonight" is the app's.
 | POST | `/crews/links/:token` | Join by it: `{ revealConsent: true, keepMeAnonymous? }` → `{ crewId, chatGroupId }` |
 | GET | `/crews/links/:token/preview` | No sign-in (20/min per visitor: the landing's `x-share-client` when it sends the `x-share-proxy` secret, otherwise the caller's network): `{ name, emblemSeed, size, invitedBy: { name, photoUrl } }` |
 
+`size` counts the members who can be reached (`REACHABLE`), and a link shared by
+one who cannot is the 404 of a link that never existed.
+
 `url` is `https://www.blendn.app/c/<token>` — `/c/`, never `/f/`, which an
 installed build reads as a friend's link. A link works **once, for 7 days**, and
 only while its sharer is still an active member of a standing, unhidden crew (a
@@ -4487,8 +4491,9 @@ Five consequences worth knowing about:
   the add-friend offer on a match and the people to rate after one. The counts
   follow the lists: the app icon's badge (unread threads, message requests,
   Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
-  /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
-  their own 404. A send into a conversation that already exists with it is
+  /users/:id`, `GET /profiles/:id` (and its `/interests`), `GET
+  /users/:id/shared-events`, `GET /friends/:id` and a friend's invite preview
+  answer it with their own 404. A send into a conversation that already exists with it is
   `404` "Conversation not found", as for a closed conversation, and writes
   nothing; reading the thread's history is unchanged. Declining its message
   request or Lobby ask answers as accepting does, `404`, as for an id nobody
@@ -4638,7 +4643,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | GET | `/users/:userId/favorites` | Get your saved events, each with `visibility` — your own id only (403 otherwise); drafts are dropped, cancelled ones stay with `status` set (SCRUM-176); also `changedAt`/`changedFields`, as on `GET /me/rsvps`, and `organizer` as `GET /events/:eventId` sends it (the org, never the creating user) |
 | GET | `/profiles/:userId` | Get a profile. Your own carries `email` and the whole `profile` row except `date_of_birth` (`age` derived) — `name`, `gender`, `interested_in`, `intent_default`, `reveal_by_default`, `blur_photo`, `interests`, `created_at`, `updated_at` included, and `expertise` as slugs. Anybody else's `profile` is `id, age, onboarded, location, interests, work_field, expertise` (labels), plus `bio, occupation, education, photos` if you can see who they are, else `blurPhoto` with `age`/`location`/`ageBand`/`tenure` null and no `createdAt` (D-030); no `email`, and `image` only if you can see who they are |
 | PUT | `/profiles/:userId` | Update profile |
-| GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, as the profile answers (SCRUM-299); empty through a room handle for somebody that room keeps anonymous |
+| GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, or for an account nobody can reach (`REACHABLE`), as the profile answers (SCRUM-299); empty through a room handle for somebody that room keeps anonymous |
 | PUT | `/profiles/:userId/interests` | Update interests |
 | POST | `/profiles/:userId/interests` | Add interests (`categoryIds`, at most 10 held, `TOO_MANY_INTERESTS`). Leaves only: a category with children is a group heading and is refused, `400 VALIDATION_FAILED` with a `categoryIds` field error and `reasonCode: CATEGORY_IS_A_GROUP`, storing nothing (S-9). A top-level category with no children is its own option |
 
