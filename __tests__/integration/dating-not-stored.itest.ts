@@ -217,7 +217,7 @@ describe("somebody whose only intent was dating is somebody who never stated one
     }
   })
 
-  it("a crew with no intent left is on the cards and can be liked", async () => {
+  it("a crew with no intent left is on the cards and can be waved at", async () => {
     const { eventId, occurrenceId } = await night("dns-empty")
     const [owner, friend, guest] = [await person("dns-eo"), await person("dns-ef"), await person("dns-eg")]
     const { crewId } = await crewOf(owner, [friend])
@@ -226,6 +226,6 @@ describe("somebody whose only intent was dating is somebody who never stated one
     await api.prefs(guest, eventId, { openToCrews: true, intent: ["dating"] })
 
     expect((await api.atEvent(guest, eventId)).body.data.crews).toMatchObject([{ intent: [] }])
-    expect((await api.likeCrew(guest, eventId, crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.waveCrew(guest, eventId, crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
   })
 })

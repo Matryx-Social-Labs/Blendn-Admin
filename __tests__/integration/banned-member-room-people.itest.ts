@@ -146,21 +146,20 @@ describe("a member the room banned is refused the room's people, as the chat ref
     expect(await db.chat_group_members.findFirstOrThrow({ where: { chat_group_id: w.groupId, user_id: back.id } })).toMatchObject({ status: "banned", banned_by: null })
 
     const token = signAccessToken(back.id, `${back.id}@itest.invalid`)
-    expect((await call(R.roster.GET, `events/${w.eventId}/checkins`, token, ev())).status).toBe(200)
     expect((await call(R.matches.GET, `events/${w.eventId}/matches`, token, ev())).status).toBe(200)
-    const like = await call(R.likes.POST, `events/${w.eventId}/matches/likes`, token, ev(), "POST", { userId: handleOf(w.here) })
-    expect(like.status).toBe(200)
-    const roster = await call(R.roster.GET, `events/${w.eventId}/checkins`, w.here.token, ev())
-    expect(JSON.stringify(roster.json)).toContain(handleOf(back))
+    const wave = await call(R.waves.POST, `events/${w.eventId}/waves`, token, ev(), "POST", { toUserId: handleOf(w.here) })
+    expect(wave.status).toBe(200)
+    const deck = await call(R.matches.GET, `events/${w.eventId}/matches`, w.here.token, ev())
+    expect(JSON.stringify(deck.json)).toContain(handleOf(back))
   })
 
   it("leaves everybody in good standing as they were, and opens again when the ban is lifted", async () => {
-    expect((await call(R.roster.GET, `events/${w.eventId}/checkins`, w.here.token, ev())).status).toBe(200)
+    expect((await call(R.matches.GET, `events/${w.eventId}/matches`, w.here.token, ev())).status).toBe(200)
     expect((await call(R.crews.GET, `events/${w.eventId}/crews`, w.here.token, ev())).status).toBe(200)
     expect((await call(R.user.GET, `users/${handleOf(w.banned)}`, w.here.token, { userId: handleOf(w.banned) })).status).toBe(200)
 
     await db.chat_group_members.updateMany({ where: { chat_group_id: w.groupId, user_id: w.banned.id }, data: { status: "active", banned_by: null } })
-    expect((await call(R.roster.GET, `events/${w.eventId}/checkins`, w.banned.token, ev())).status).toBe(200)
+    expect((await call(R.matches.GET, `events/${w.eventId}/matches`, w.banned.token, ev())).status).toBe(200)
     expect((await call(R.user.GET, `users/${handleOf(w.here)}`, w.banned.token, { userId: handleOf(w.here) })).status).toBe(200)
     await db.chat_group_members.updateMany({ where: { chat_group_id: w.groupId, user_id: w.banned.id }, data: { status: "banned", banned_by: "itest" } })
   })

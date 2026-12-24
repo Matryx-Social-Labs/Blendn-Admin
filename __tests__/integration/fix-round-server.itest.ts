@@ -242,8 +242,8 @@ describe("no photo in a room that is not a crew's (SCRUM-812)", () => {
     const A = await crewOf(a1, [a2], "Crew Two")
     const B = await crewOf(b1, [b2], "Crew Five")
     for (const p of [a1, a2, b1, b2]) await arrive(eventId, occurrenceId, p)
-    await api.likeCrew(a1, eventId, B.crewId, A.crewId)
-    const roomId = (await api.likeCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend.chatGroupId as string
+    await api.waveCrew(a1, eventId, B.crewId, A.crewId)
+    const roomId = (await api.waveCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend.chatGroupId as string
     await speak(roomId, b1)
     noneOf(await photosIn(a1, roomId))
   })

@@ -2,7 +2,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 process.env.NEXTAUTH_SECRET ??= "itest-crew-room-ban-secret-of-32-characters"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
-import { presentMembersAt } from "@/lib/crews/presence"
+import { presentMembersAt, tellCrewAtTheHold } from "@/lib/crews/presence"
 import { roomHandle } from "@/lib/room-handle"
 
 import { db } from "./helpers"
@@ -10,9 +10,9 @@ import { api, arrive, cleanupCrewWorld, crewOf, liveEvent, person, type Person }
 
 /**
  * Crews and a host's ban (review H2): a member a host banned from the room is
- * not here for their crew, may not like a crew or say "we're here" for one,
- * and is not here to be liked by one — answered as a like that stood, with
- * nothing stored.
+ * not here for their crew, may not wave at a crew, is not told to their own
+ * crew as having arrived, and is not here to be waved at by one — answered as
+ * a wave that stood, with nothing stored.
  */
 
 afterAll(async () => {
@@ -44,24 +44,25 @@ it("a member a host banned is not here for their crew", async () => {
   expect((await presentMembersAt(w.occurrenceId, [w.C.crewId])).get(w.C.crewId)?.sort()).toEqual([w.crew[0].id, w.crew[1].id].sort())
 })
 
-it("refuses a banned member a crew like and \"we're here\", as the chat does", async () => {
+it("refuses a banned member a crew wave, as the chat does, and their crew hears nothing of their arrival", async () => {
   const w = await world("gate")
   await hostBan(w.eventId, w.solo)
-  const like = await api.likeCrew(w.solo, w.eventId, w.C.crewId)
-  expect(like.status).toBe(403)
-  expect(like.body).toMatchObject(REFUSED)
+  const wave = await api.waveCrew(w.solo, w.eventId, w.C.crewId)
+  expect(wave.status).toBe(403)
+  expect(wave.body).toMatchObject(REFUSED)
 
   await hostBan(w.eventId, w.crew[1])
-  const here = await api.here(w.crew[1], w.C.crewId, w.eventId)
-  expect(here.status).toBe(403)
-  expect(here.body).toMatchObject(REFUSED)
+  expect(await tellCrewAtTheHold(w.crew[1].id, w.C.crewId, w.eventId)).toBe(false)
+  expect(await db.chat_messages.count({ where: { chat_group_id: w.C.roomId, type: "system" } })).toBe(0)
+  // Control: a crewmate nobody banned tells the crew.
+  expect(await tellCrewAtTheHold(w.crew[0].id, w.C.crewId, w.eventId)).toBe(true)
 })
 
-it("a banned person is not here to be liked by a crew: the answer of a like that stood, and nothing stored", async () => {
+it("a banned person is not here to be waved at by a crew: the answer of a wave that stood, and nothing stored", async () => {
   const w = await world("liked")
   await api.prefs(w.solo, w.eventId, { openToCrews: true })
   await hostBan(w.eventId, w.solo)
-  const res = await api.likePerson(w.crew[0], w.eventId, roomHandle(w.eventId, w.solo.id), w.C.crewId)
-  expect(res).toEqual({ status: 200, body: expect.objectContaining({ data: { liked: true, blend: null } }) })
+  const res = await api.wave(w.crew[0], w.eventId, roomHandle(w.eventId, w.solo.id), w.C.crewId)
+  expect(res).toEqual({ status: 200, body: expect.objectContaining({ data: { sent: true, mutual: false } }) })
   expect(await db.crew_likes.count({ where: { occurrence_id: w.occurrenceId, to_user_id: w.solo.id } })).toBe(0)
 })

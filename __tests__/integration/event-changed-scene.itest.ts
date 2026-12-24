@@ -525,6 +525,30 @@ describe("every route that refuses a suspended organiser's event says why (SCRUM
   })
 })
 
+describe("the amenities of GET /events/:id", () => {
+  it("carries the event's own, in the vocabulary's order, and [] for an event with none", async () => {
+    const viewer = await person("scn-amenities")
+    const [id, bare] = [await event(), await event()]
+    const [later, first] = await Promise.all(
+      [["Open bar", 2], ["Step-free entry", 1]].map(([name, sort_order]) =>
+        db.amenities.create({ data: { name: name as string, slug: testId("scn-am"), sort_order: sort_order as number, icon: "check" } })
+      )
+    )
+    try {
+      await db.event_amenities.createMany({ data: [later, first].map((a) => ({ event_id: id, amenity_id: a.id })) })
+      const { json } = await read(viewer, id)
+      const row = (a: typeof first) => ({ id: a.id, name: a.name, slug: a.slug, subtitle: null, icon: "check" })
+      expect(json.data.amenities).toEqual([row(first), row(later)])
+      expect((await read(viewer, bare)).json.data.amenities).toEqual([])
+      const stored = await db.event_amenities.count({ where: { event_id: id } })
+      console.log(`SCRUM-663 read back: event_amenities rows ${stored}; GET /events/:id amenities ${json.data.amenities.map((a: { name: string }) => a.name).join(", ")}`)
+    } finally {
+      await db.event_amenities.deleteMany({ where: { event_id: id } })
+      await db.amenities.deleteMany({ where: { id: { in: [later.id, first.id] } } })
+    }
+  })
+})
+
 describe("the whole key set of GET /events/:id", () => {
   // origin/dev's detail, before this branch: every key an installed build may read.
   const OLD_KEYS = [
