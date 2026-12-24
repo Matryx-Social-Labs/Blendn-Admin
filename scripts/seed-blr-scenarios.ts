@@ -54,10 +54,10 @@ import {
  * Times are offsets from the moment of the run, so the live event is live for
  * a few hours after `--apply`. Re-run `--apply` to put the clock back; it is
  * idempotent, and it resets the seeded RSVPs, check-ins and rooms on these
- * events (and only these events): the seed's accounts' rows, and in a room the
- * QA accounts', never anybody else's. It prints how many of those it left, per
- * event, and a capped night counts real people going against its scenario
- * (`resetSeededSocial`, SCRUM-1599).
+ * events (and only these events): the seed's accounts' rows, those older seeds
+ * wrote as a staff account, and in a room the QA accounts', never anybody
+ * else's. It prints how many of those it left, per event, and a capped night
+ * counts real people going against its scenario (`resetSeededSocial`, SCRUM-1599).
  *
  * ## What it removes
  *
