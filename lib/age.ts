@@ -13,14 +13,12 @@ import { COMPANY } from "./company"
  *  0. **An account is an adult.** `ACCOUNT_MIN_AGE`, below. Blend'n is 18+ —
  *     the store listings say so, and the owner ruled it on 2026-09-27
  *     (SCRUM-330). The floor used to be 13. An account with a known age under
- *     18 takes part nowhere (`participationDenial`, SCRUM-1169); rule 1 still
- *     guards the dating fields of every account whose age is unknown.
+ *     18 takes part nowhere (`participationDenial`, SCRUM-1169); rule 1 is
+ *     what is left for an account whose age is unknown.
  *
- *  1. **Dating intent requires 18.** It gated the dating tag, not the account,
- *     while the floor was 13 — a 14-year-old could tick "open to dating" and be
- *     ranked into the same pool as adults. No new account can be under 18 now,
- *     but the ones already on file can, and so can an OAuth account whose age
- *     is still unknown.
+ *  1. **The dating answers need 18.** Dating is not offered and no answer to it
+ *     is stored (SCRUM-1470); an age that changes to under 18, or to unknown,
+ *     still clears any on the row.
  *
  *  2. **An event can require a minimum age.** A club night is 21+ whatever
  *     anyone ticked, and the organiser is the one who knows.
@@ -118,11 +116,9 @@ export function mayParticipate(profile: ParticipationProfile | null | undefined)
 }
 
 /**
- * May this account carry `dating` as an intent?
- *
- * Unknown age is a no. That is a real refusal for OAuth users, who have no age
- * until the app asks for one — and the alternative is a pool where "we do not
- * know how old you are" is treated as "you are an adult".
+ * Is this account known to be 18 or over? Unknown age is a no. Its one caller is
+ * the clearing of the dating answers when an age changes (rule 1); it lets
+ * nobody store one.
  */
 export function mayDate(age: number | null | undefined): boolean {
   return typeof age === "number" && age >= DATING_MIN_AGE
@@ -145,8 +141,8 @@ const isDating = (value: string) =>
  * The same choices without `dating`, which Blend'n does not offer (D-002).
  *
  * Installed builds still send it, so every write takes it and stores the rest;
- * a crew's intent is read through this too, so a row written while a deploy was
- * swapping servers never shows it. Refusing it waits for the minimum build.
+ * a stored intent is read through this too. Refusing it waits for the minimum
+ * build.
  */
 export function stripDating<T extends string>(intents: readonly T[]): T[] {
   return intents.filter((i) => !isDating(i))
