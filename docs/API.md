@@ -52,10 +52,10 @@ the route's catch-all called the caller's mistake an outage.
 
 | Method | Endpoint | Description | Rate Limit |
 |--------|----------|-------------|------------|
-| POST | `/auth/signup` | Register with email/password | 3/hr |
-| POST | `/auth/signin` | Login with email/password | 5/15min per IP; 10/15min per email, wrong passwords only, cleared by a password reset (SCRUM-944) |
-| POST | `/auth/google` | Google OAuth login | 10/15min |
-| POST | `/auth/apple` | Apple Sign In | 10/15min |
+| POST | `/auth/signup` | Register with email/password | 20/10min per network address |
+| POST | `/auth/signin` | Login with email/password | Per email, wrong passwords only: 5/15min on one network address and 10/15min from any. A password reset clears the second, and the first for the network it was done from. Per network address, every try: 30/min and 300/15min |
+| POST | `/auth/google` | Google OAuth login | 100/10min per network address |
+| POST | `/auth/apple` | Apple Sign In | 100/10min per network address |
 | POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
 | POST | `/auth/signout` | Revoke refresh token (none given: every phone session) | - |
@@ -113,8 +113,8 @@ Returns: `{ accessToken, refreshToken, knownDevice, user: { id, email, name, pro
 **Known device (owner ruling A-18 (1)).** `knownDevice` is a signed proof that this installation signed in to this
 account; it is returned only when the sign-in sent `deviceInfo.installationId`, otherwise `null`. Keep it, and send it
 with the next sign-in to the same address from the same installation: that sign-in is counted in the phone's own window
-(10 in 15 minutes, and 50 a day) instead of the account's and the per-email windows, so strangers' wrong guesses cannot
-lock its owner out while the phone's own still count, and each one is logged against the account. The per-IP limit still applies and the password is still checked. The proof dies
+(5 in 15 minutes on one network address, 10 from any, and 50 a day) instead of the account's and the per-email windows, so strangers' wrong guesses cannot
+lock its owner out while the phone's own still count, and each one is logged against the account. The per-IP limits still apply and the password is still checked. The proof dies
 with a password change and with "sign out of every device"; one for another address or installation, or a forged one,
 is ignored.
 
@@ -2388,11 +2388,11 @@ gets `live:ended { reason: "switched_event" }` on your sockets, as before.
 
 ---
 
-## Batch Operations (30 req/min)
+## Batch Operations
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/events/checkins/batch` | Batch check-in statuses |
+| Method | Endpoint | Description | Rate Limit |
+|--------|----------|-------------|------------|
+| POST | `/events/checkins/batch` | Batch check-in statuses | 60/min per person; 3,000/min per network address |
 
 Body: `{ "eventIds": ["uuid", ...] }` (max 50)
 
