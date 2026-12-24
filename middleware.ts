@@ -124,7 +124,7 @@ export async function middleware(req: NextRequest) {
 
   /*
    * Planned downtime and builds the server no longer serves, for every mobile
-   * request including the versioned ones (Flow 15). Only `/api/mobile` is
+   * request (Flow 15). Only `/api/mobile` is
    * asked: `/api/health` (Railway's healthcheck would fail the deploy), the
    * dashboard and the socket handshake never pass through here, by the
    * matcher below, and a preflight is answered by the CORS branch, which
