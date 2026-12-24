@@ -156,7 +156,7 @@ describe("a friend who is also an unrevealed match is a handle in the DM", () =>
     expect(handle).not.toBe(ben.id)
   })
 
-  it("is accepted by block, report and the conversation lookup, and the block ends the friendship", async () => {
+  it("is accepted by block and report, and the block ends the friendship", async () => {
     const { ana, ben, id } = await friendsWhoMatched("dmh-2")
     const handle = (await inbox(ana)).data.conversations.find((c: { id: string }) => c.id === id).otherUser.id as string
 
@@ -167,10 +167,6 @@ describe("a friend who is also an unrevealed match is a handle in the DM", () =>
     })
     expect(report.status).toBe(201)
     expect(await db.user_reports.count({ where: { reporter_id: ana.id, reported_id: ben.id } })).toBeGreaterThanOrEqual(1)
-
-    const again = await call(inboxRoute.POST as Handler, "/api/mobile/conversations", ana, { method: "POST", body: { otherUserId: handle } })
-    expect(again.body.data.id).toBe(id)
-    expect(again.body.data.otherUser.id).toBe(handle)
 
     const blocked = await call(blockRoute.POST as Handler, `/api/mobile/users/${handle}/block`, ana, { method: "POST", params: { userId: handle } })
     expect(blocked.status).toBeLessThan(300)

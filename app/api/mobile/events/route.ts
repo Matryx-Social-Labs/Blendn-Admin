@@ -102,10 +102,8 @@ export async function GET(request: NextRequest) {
       return validationErrorResponse(parsed.error, searchRefused ? "SEARCH_TOO_LONG" : undefined)
     }
 
-    // The Pulse's search box calls this route with `search=`, not
-    // `/events/search` — so every search from the app's own search box was
-    // missing from the funnel's one stream-only signal. Deduped per person
-    // per day like `feed_browsed`; the words are still never recorded.
+    // The Pulse's search box is this route with `search=`. Deduped per person
+    // per day like `feed_browsed`; the words are never recorded.
     if (parsed.data.search) {
       record({ name: PRODUCT_EVENTS.searched, userId: authUser.userId })
     }
@@ -157,7 +155,6 @@ export async function GET(request: NextRequest) {
      * public draft from creation until it is published -- so
      * `?status=draft&includePast=true` returned every unannounced event on the
      * platform to any attendee, line-up, venue, date and capacity included.
-     * `/events/search` gets this right and pins both columns in SQL.
      *
      * Discovery serves published public events. A host reads their own drafts
      * through the dashboard, which scopes by organisation.

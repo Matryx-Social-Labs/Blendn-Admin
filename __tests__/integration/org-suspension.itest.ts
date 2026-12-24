@@ -41,11 +41,7 @@ const eventRoute = require("@/app/api/mobile/events/[eventId]/route") as typeof 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const rsvpRoute = require("@/app/api/mobile/events/[eventId]/rsvp/route") as typeof import("@/app/api/mobile/events/[eventId]/rsvp/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const searchRoute = require("@/app/api/mobile/events/search/route") as typeof import("@/app/api/mobile/events/search/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const dashboardSearch = require("@/app/api/search/route") as typeof import("@/app/api/search/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const rosterRoute = require("@/app/api/mobile/events/[eventId]/checkins/route") as typeof import("@/app/api/mobile/events/[eventId]/checkins/route")
 
 const users: string[] = []
 const events: string[] = []
@@ -109,11 +105,6 @@ const listedIds = async (token: string) => {
   const json = await res.json()
   return new Set(((json.data?.events ?? json.data ?? []) as { id: string }[]).map((e) => e.id))
 }
-const searchedIds = async (token: string, q: string) => {
-  const res = await searchRoute.GET(new NextRequest(`http://localhost/api/mobile/events/search?q=${encodeURIComponent(q)}`, { headers: { authorization: `Bearer ${token}` } }))
-  const json = await res.json()
-  return new Set(((json.data?.events ?? json.data?.results ?? json.data ?? []) as { id: string }[]).map((e) => e.id))
-}
 
 describe("suspending an organisation", () => {
   it("hides its published events everywhere, closes its members' doors and its rooms, tells the people going, and reinstating undoes exactly that", async () => {
@@ -142,15 +133,13 @@ describe("suspending an organisation", () => {
     expect(await db.event_rsvps.count({ where: { event_id: f.upcoming, user_id: f.stranger } })).toBe(1)
     expect(await db.event_check_ins.count({ where: { event_id: f.live, user_id: f.stranger } })).toBe(1)
 
-    // Every attendee surface: the list, the search (raw SQL), the event, the RSVP, the roster, the room.
+    // Every attendee surface: the list, the event, the RSVP, the room.
     const listed = await listedIds(f.token)
     expect(listed.has(f.upcoming)).toBe(false)
     expect(listed.has(f.live)).toBe(false)
     expect(listed.has(f.legacy)).toBe(true)
-    expect((await searchedIds(f.token, "Hidden")).has(f.upcoming)).toBe(false)
     expect((await eventRoute.GET(authed(`/api/mobile/events/${f.upcoming}`, f.token), params(f.upcoming))).status).toBe(404)
     expect((await rsvpRoute.POST(authed(`/api/mobile/events/${f.upcoming}/rsvp`, f.token, "POST", { status: "going" }), params(f.upcoming))).status).toBe(404)
-    expect((await rosterRoute.GET(authed(`/api/mobile/events/${f.live}/checkins`, f.token), params(f.live))).status).toBe(404)
     expect(await chatJoinDenial(f.stranger, f.group.id)).not.toBeNull()
     expect(await canJoinEvent(f.stranger, f.live)).toBe(false)
     expect(await canJoinEventRoom(f.stranger, f.live)).toBe(false)

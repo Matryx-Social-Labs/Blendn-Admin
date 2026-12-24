@@ -6,10 +6,8 @@ import { execFileSync } from "child_process"
  * must go through that helper. This list makes the choice deliberate.
  */
 const KNOWN = [
-  "app/api/mobile/events/[eventId]/checkins/route.ts",
   "app/api/mobile/events/cities/route.ts",
   "app/api/mobile/events/route.ts",
-  "app/api/mobile/events/search/route.ts",
   "app/api/mobile/friends/[userId]/route.ts",
   "app/api/mobile/profiles/[userId]/route.ts",
   "app/api/mobile/venues/[venueId]/live/route.ts",

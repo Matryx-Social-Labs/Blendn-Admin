@@ -50,7 +50,6 @@ const leaveRoute = require("@/app/api/mobile/chat/groups/[chatGroupId]/leave/rou
 const chatListRoute = require("@/app/api/mobile/chat/groups/route") as typeof import("@/app/api/mobile/chat/groups/route")
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
 const wavesRoute = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
-const likesRoute = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
 const withdrawRoute = require("@/app/api/mobile/events/[eventId]/board/[postId]/route") as typeof import("@/app/api/mobile/events/[eventId]/board/[postId]/route")
 const userRoute = require("@/app/api/mobile/users/[userId]/route") as typeof import("@/app/api/mobile/users/[userId]/route")
 const userReportRoute = require("@/app/api/mobile/users/[userId]/report/route") as typeof import("@/app/api/mobile/users/[userId]/report/route")
@@ -697,8 +696,6 @@ describe("a board room's handle names nobody outside it (CR-I12, SEC-06)", () =>
     const nobody = `cnobody${testId("x").replace(/[^a-z0-9]/g, "")}`
     const asker = w.people.sameEvent
     const routes = {
-      like: (ref: string) =>
-        call(likesRoute.POST, `/api/mobile/events/${w.eventId}/matches/likes`, asker, { method: "POST", body: { userId: ref }, params: { eventId: w.eventId } }),
       user: (ref: string) => call(userRoute.GET, `/api/mobile/users/${ref}`, asker, { params: { userId: ref } }),
       profile: (ref: string) => call(profileRoute.GET, `/api/mobile/profiles/${ref}`, asker, { params: { userId: ref } }),
       report: (ref: string) =>

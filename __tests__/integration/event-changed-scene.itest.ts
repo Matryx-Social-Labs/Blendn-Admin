@@ -246,15 +246,12 @@ describe("GET /events/:id — what changed", () => {
     expect(row.changed_from).toBeNull()
   })
 
-  it("a cancel from the phone records it, and the going are told", async () => {
+  it("a cancel records it, and the going are told", async () => {
     const viewer = await person("scn-v4")
     const id = await event()
     const goer = await going(id, "scn-cgoer", "going", 2)
 
-    const res = await routes.event.PATCH(req(`/api/mobile/events/${id}`, tokenOf(admin), "PATCH", { status: "cancelled" }), eventParams(id))
-    expect(res.status).toBe(200)
-    // The PATCH response is the shape it was.
-    expect(Object.keys((await res.json()).data).sort()).toEqual(["description", "id", "shortDescription", "status", "title"])
+    await dashboardPatch(id, { status: "cancelled" })
 
     const { json } = await read(viewer, id)
     expect(json.data.changedFields).toEqual(["cancelled"])
@@ -474,7 +471,6 @@ describe("every route that refuses a suspended organiser's event says why (SCRUM
     "GET /board": (id, who) => boardRoute.GET(at(id, "/board", who), eventParams(id)),
     "GET /room-preview": (id, who) => previewRoute.GET(at(id, "/room-preview", who), eventParams(id)),
     "POST /checkin": (id, who) => routes.checkin.POST(at(id, "/checkin", who, "POST", COORDS), eventParams(id)),
-    "GET /checkins": (id, who) => routes.roster.GET(at(id, "/checkins", who), eventParams(id)),
     "GET /crews": (id, who) => crewsRoute.GET(at(id, "/crews", who), eventParams(id)),
     "GET /chat": (id, who) => routes.eventChat.GET(at(id, "/chat", who), eventParams(id)),
     "POST /chat": (id, who) => routes.eventChat.POST(at(id, "/chat", who, "POST", { content: "hello" }), eventParams(id)),

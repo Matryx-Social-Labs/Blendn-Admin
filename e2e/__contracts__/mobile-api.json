@@ -76,17 +76,6 @@
       "device"
     ]
   },
-  "/api/mobile/events/search?q=sessions": {
-    "status": 200,
-    "envelope": [
-      "data",
-      "success"
-    ],
-    "data": [
-      "events",
-      "pagination"
-    ]
-  },
   "/api/mobile/categories": {
     "status": 200,
     "envelope": [
@@ -95,16 +84,6 @@
     ],
     "data": [
       "categories"
-    ]
-  },
-  "/api/mobile/amenities": {
-    "status": 200,
-    "envelope": [
-      "data",
-      "success"
-    ],
-    "data": [
-      "amenities"
     ]
   },
   "/api/mobile/work-fields": {
@@ -437,18 +416,6 @@
         "status"
       ]
     }
-  },
-  "/api/mobile/events/:eventId/interested-users": {
-    "status": 200,
-    "envelope": [
-      "data",
-      "success"
-    ],
-    "data": [
-      "interestedCount",
-      "pagination",
-      "users"
-    ]
   },
   "/api/mobile/events/:eventId/chat": {
     "status": 200,

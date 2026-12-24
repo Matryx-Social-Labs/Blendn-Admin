@@ -70,8 +70,7 @@ class AcceptRefused extends Error {}
  * ## Why the co-presence rule needs no exception
  *
  * `USER_JOURNEY.md` lists as non-negotiable that a conversation requires having
- * been in the same room, and `mayConverse` enforces it — but it returns true
- * when a conversation already exists. So accepting simply opens one, and every
+ * been in the same room. Accepting opens the conversation itself, and every
  * later check passes on the strength of the row rather than on an exception
  * carved into the rule. The plan anticipated needing a distinct conversation
  * kind that graduates; it does not, and the rule survives untouched.

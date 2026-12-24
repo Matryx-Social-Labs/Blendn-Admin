@@ -24,7 +24,7 @@ jest.mock("@/lib/block-pair", () => {
 jest.mock("@/lib/socket-server", () => ({ ...jest.requireActual("@/lib/socket-server"), closeConversationRoom: jest.fn() }))
 
 import { blockPairIn } from "@/lib/block-pair"
-import { blockedEitherWay, conversationPair, mayConverse, openConversation } from "@/lib/conversations"
+import { blockedEitherWay, conversationPair, openConversation } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 import { closeConversationRoom } from "@/lib/socket-server"
@@ -132,7 +132,7 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
   async function expectNothingOpened(w: Pair) {
     await settle()
     expect(await conversations(w)).toEqual([])
-    expect(await mayConverse(w.sender, w.recipient)).toBe(false)
+    expect(await statusOf(w)).not.toBe("accepted")
     expect(sendPushNotification).not.toHaveBeenCalled()
     expect(await bellFor(w.sender)).toEqual([])
   }

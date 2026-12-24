@@ -31,7 +31,7 @@ import { stripComments } from "./support/strip-comments"
  *
  * If you are here because this test failed: you almost certainly want
  * `eventPermissions(actor, event)` with `actorFor()` and `eventPermissionSelect`.
- * See `app/api/mobile/events/[eventId]/route.ts` for the shape.
+ * See `app/api/events/[id]/route.ts` for the shape.
  */
 
 const ROOT = join(__dirname, "..")

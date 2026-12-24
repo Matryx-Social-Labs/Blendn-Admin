@@ -13,17 +13,13 @@ const GATE = /\b(attendeeEventAccess|mayOpenEvent|mayOpenCity|inClosedCity|lobby
 const IN_THE_ROOM = "needs a live check-in, whose door is gated; somebody inside keeps it when a city closes"
 
 const NOT_THE_GATE: Record<string, string> = {
-  "events/[eventId]/announce": "a host's broadcast, authorised by eventPermissions; hosts are never gated by launch state",
   "events/[eventId]/board/[postId]/block": "acts on a post already seen; safety is never gated",
   "events/[eventId]/board/[postId]/report": "acts on a post already seen; safety is never gated",
   "events/[eventId]/chat": IN_THE_ROOM,
-  "events/[eventId]/checkins": IN_THE_ROOM,
   "events/[eventId]/checkout": "leaving: refusing it would hold a person in a closed room",
-  "events/[eventId]/crews/[crewId]/like": IN_THE_ROOM,
   "events/[eventId]/crews/[crewId]/wave": IN_THE_ROOM,
   "events/[eventId]/crews": IN_THE_ROOM,
   "events/[eventId]/friends-here": IN_THE_ROOM,
-  "events/[eventId]/matches/likes": IN_THE_ROOM,
   "events/[eventId]/matches/preferences": IN_THE_ROOM,
   "events/[eventId]/matches": IN_THE_ROOM,
   "events/[eventId]/peer-ratings": "about a night the person already attended",

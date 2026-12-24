@@ -145,9 +145,7 @@ export async function POST(req: Request, { params }: RouteContext) {
       data: {
         chat_group_id: chatGroupId,
         user_id: session.user.id,
-        // See the mobile twin: `announcement` is the enum value that has always
-        // existed and never been written. Text-only by rule, so the column
-        // costs nothing to spend on the kind.
+        // Text-only by rule, so the column costs nothing to spend on the kind.
         type: "announcement",
         content: chatContent,
         metadata: { announcement_id: announcement.id },

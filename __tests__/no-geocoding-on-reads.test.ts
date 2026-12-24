@@ -120,8 +120,8 @@ describe("resolveEventCity: an event write", () => {
 const GEOCODERS = /\b(locationToStore|resolveEventCity|reverseGeocodeCity)\b/
 
 const WRITERS = [
-  "app/api/events/[id]/route.ts", // PATCH, when the pin moves (its GET is checked below)
-  "app/api/events/route.ts", // POST (its GET is checked below)
+  "app/api/events/[id]/route.ts", // PATCH, when the pin moves
+  "app/api/events/route.ts", // POST
   "app/api/mobile/profiles/[userId]/route.ts", // PUT (its GET is checked below)
   "app/dashboard/users/actions.ts", // updateUser (getUsers is checked below)
 ]
@@ -157,8 +157,6 @@ describe("no read reaches a geocoder", () => {
   it.each([
     ["app/api/mobile/profiles/[userId]/route.ts", /export async function GET\(/, /await locationToStore\(location\)/, /export async function PUT\(/],
     ["app/dashboard/users/actions.ts", /export async function getUsers\(/, /locationToStore\(/, /export async function updateUser\(/],
-    ["app/api/events/route.ts", /export async function GET\(/, /resolveEventCity\(city, latitude, longitude\)/, /export async function POST\(/],
-    ["app/api/events/[id]/route.ts", /export async function GET\(/, /resolveEventCity\(city, latitude, longitude\)/, /export async function PATCH\(/],
   ])("%s: the read does not, the write does", (file, read, writeCall, write) => {
     const src = code(file)
     expect(bodyOf(src, read, /export async function /)).not.toMatch(GEOCODERS)

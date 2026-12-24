@@ -2,11 +2,9 @@ import { z } from "zod"
 import { registry } from "@/lib/openapi/registry"
 import { ListPaginationSchema, ListQuerySchema, PARTICIPATION_GATE, standardErrors, wrap, bearerAuth, ReportReasonSchema } from "@/lib/openapi/schemas/common"
 import {
-  CreateConversationRequestSchema,
   SendDMRequestSchema,
   ConversationSchema,
   ConversationDetailSchema,
-  CreateConversationResponseSchema,
   DMMessageSchema,
   DMMessagesResponseSchema,
 } from "@/lib/openapi/schemas/chat"
@@ -41,26 +39,6 @@ registry.registerPath({
   },
 })
 
-// POST /api/mobile/conversations
-registry.registerPath({
-  method: "post",
-  path: "/api/mobile/conversations",
-  tags: ["Mobile Conversations"],
-  summary: "Create or get conversation",
-  description:
-    PARTICIPATION_GATE +
-    "Start a conversation with another user. Returns existing one if already exists. Needs an accepted message request. A pair that was closed (unmatch, leave, block) stays closed: **409**.",
-  security: bearerAuth,
-  request: {
-    body: { content: { "application/json": { schema: CreateConversationRequestSchema } } },
-  },
-  responses: {
-    ...standardErrors,
-    200: { description: "Conversation", content: { "application/json": { schema: wrap(CreateConversationResponseSchema) } } },
-    409: { description: "This conversation was closed and cannot be reopened" },
-  },
-})
-
 // POST /api/mobile/conversations/read
 registry.registerPath({
   method: "post",
@@ -89,22 +67,6 @@ registry.registerPath({
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {
     200: { description: "Conversation detail", content: { "application/json": { schema: wrap(ConversationDetailSchema) } } },
-    ...standardErrors,
-  },
-})
-
-// DELETE /api/mobile/conversations/{conversationId}
-registry.registerPath({
-  method: "delete",
-  path: "/api/mobile/conversations/{conversationId}",
-  tags: ["Mobile Conversations"],
-  summary: "Leave the conversation (closes it for both people)",
-  description:
-    "Closes the conversation for BOTH participants: it leaves both inboxes, refuses new messages, and neither person appears on the other's match cards again. It is not reversible.\n\nThis used to hard-delete the row and cascade every message, which let the subject of a report destroy the evidence against them. Rows are now retained for moderation. Old clients calling DELETE get the safe behaviour.",
-  security: bearerAuth,
-  request: { params: z.object({ conversationId: z.string().uuid() }) },
-  responses: {
-    200: { description: "Closed", content: { "application/json": { schema: wrap(z.object({ closed: z.literal(true) })) } } },
     ...standardErrors,
   },
 })

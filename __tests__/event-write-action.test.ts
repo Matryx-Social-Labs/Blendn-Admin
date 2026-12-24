@@ -2,8 +2,8 @@ import { eventWriteAction } from "@/lib/event-cancellation"
 
 /*
  * One name per transition, for both doors (SCRUM-89): the dashboard PATCH and
- * the mobile one audit through this, so a cancel from a phone and a cancel
- * from the dashboard read the same in the audit log.
+ * an admin's status move audit through this, so the same move reads the same
+ * in the audit log.
  */
 it.each([
   ["cancelled", "published", "event.cancelled"],

@@ -32,8 +32,8 @@ export async function GET(request: NextRequest) {
     const limited = await rateLimit(request, userLimit("read", "chat-groups", authUser.userId))
     if (limited) return limited
 
-    // Archiving moved to app/api/cron/archive-chats. Doing it here meant it
-    // only ran when somebody happened to open their chat list, so a room
+    // Archiving is the sweeper's (`lib/chat-lifecycle.ts`). Doing it here meant
+    // it only ran when somebody happened to open their chat list, so a room
     // nobody looked at stayed active indefinitely.
 
     // Parse pagination params
