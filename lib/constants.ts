@@ -7,7 +7,6 @@ export const RATE_LIMIT_WINDOW = {
   SIGNUP: 10 * 60 * 1000, // 10 minutes
   GOOGLE_AUTH: 10 * 60 * 1000, // 10 minutes
   REFRESH: 15 * 60 * 1000, // 15 minutes
-  BATCH: 60 * 1000, // 1 minute
   CHECKINS_BATCH: 60 * 1000, // 1 minute
   DASHBOARD_SIGNIN: 15 * 60 * 1000, // 15 minutes
   DASHBOARD_SIGNIN_ACCOUNT_DAY: 24 * 60 * 60 * 1000, // 24 hours
@@ -34,7 +33,6 @@ export const RATE_LIMIT_MAX_REQUESTS = {
   REFRESH: 10_000,
   // Per account on one network.
   REFRESH_ACCOUNT: 20,
-  BATCH: 30,
   // Per client network, beside the per-person `read` policy.
   CHECKINS_BATCH: 3_000,
   DASHBOARD_SIGNIN: 5,

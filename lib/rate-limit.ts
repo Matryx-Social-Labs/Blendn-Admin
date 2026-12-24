@@ -96,16 +96,6 @@ export async function withReasonCode(limited: NextResponse, reasonCode: string):
 }
 
 /**
- * Create a rate limit configuration for batch endpoints
- */
-export function createBatchRateLimit(): RateLimitConfig {
-  return {
-    windowMs: RATE_LIMIT_WINDOW.BATCH,
-    maxRequests: RATE_LIMIT_MAX_REQUESTS.BATCH,
-  }
-}
-
-/**
  * Rate limit keyed on the authenticated user rather than the client IP.
  *
  * Use this for endpoints where the caller is already authenticated and the
