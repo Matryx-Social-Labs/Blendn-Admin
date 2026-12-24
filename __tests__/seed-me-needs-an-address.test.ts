@@ -110,7 +110,7 @@ describe("the shared environmentRefusal", () => {
       for (const scheme of ["postgres", "postgresql"]) {
         expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL: `${scheme}://u:p@localhost:5432/x` })).toBeNull()
       }
-      for (const DATABASE_URL of [undefined, "", "http://localhost:5432/x", `mysql://u:${PASSWORD}@localhost:5432/x`]) {
+      for (const DATABASE_URL of [undefined, "", "http://localhost:5432/x", "http://localhost:5432/x?u=postgres://", `mysql://u:${PASSWORD}@localhost:5432/x`]) {
         expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL })).toBe("DATABASE_URL must be a postgres:// or postgresql:// URL.")
       }
     }

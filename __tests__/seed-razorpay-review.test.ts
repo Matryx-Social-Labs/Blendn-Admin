@@ -53,7 +53,7 @@ describe("environmentRefusal", () => {
     for (const RAILWAY_ENVIRONMENT_NAME of [undefined, "staging"]) {
       for (const production of [false, true]) {
         expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL: "postgres://u:p@localhost:5432/x" }, { production })).toBeNull()
-        for (const DATABASE_URL of [undefined, "", "http://localhost:5432/x", "mysql://u:p@localhost:5432/x"]) {
+        for (const DATABASE_URL of [undefined, "", "http://localhost:5432/x", "http://localhost:5432/x?u=postgres://", "mysql://u:p@localhost:5432/x"]) {
           expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL }, { production })).toBe("DATABASE_URL must be a postgres:// or postgresql:// URL.")
         }
       }
