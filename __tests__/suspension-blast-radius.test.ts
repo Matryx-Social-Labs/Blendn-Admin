@@ -1,3 +1,6 @@
+// lib/suspension.ts checks out through lib/checkout.ts, which loads the socket server, and that the ESM-only jose.
+jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+
 import { readFileSync } from "fs"
 import { join } from "path"
 
@@ -49,6 +52,7 @@ describe("every write channel is actually written", () => {
       "user.suspended_at",
       "mobile_refresh_tokens",
       "push_tokens",
+      "event_check_ins",
       "chat_group_members",
       "socket.disconnect",
     ])
@@ -86,6 +90,11 @@ describe("every write channel is actually written", () => {
     // A suspended account that keeps receiving notifications is still being
     // told about a room it cannot enter.
     expect(src).toMatch(/push_tokens\.deleteMany/)
+  })
+
+  it("checks them out through the one checkout, on the decision's transaction", () => {
+    // Driven in integration/suspension-checks-out.itest.ts.
+    expect(src).toMatch(/writeCheckouts\(tx,/)
   })
 
   it("bans chat membership rather than leaving it active", () => {

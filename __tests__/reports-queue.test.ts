@@ -15,6 +15,7 @@ const tx = {
   user: { update: jest.fn() },
   mobile_refresh_tokens: { updateMany: jest.fn() },
   push_tokens: { deleteMany: jest.fn() },
+  event_check_ins: { findFirst: jest.fn().mockResolvedValue(null) },
   chat_group_members: { updateMany: jest.fn() },
 }
 
@@ -307,7 +308,7 @@ describe("resolveReport", () => {
      * were wrong, while the reviewer's UI said suspension "blocks the account
      * everywhere and signs it out".
      *
-     * Four channels now, and the assertion names each one, because "everywhere"
+     * Each channel has its own assertion, because "everywhere"
      * is only checkable as a list. `__tests__/suspension-blast-radius.test.ts`
      * holds the other half: the four gates that have to read it.
      */
@@ -328,6 +329,10 @@ describe("resolveReport", () => {
     )
     // No notifications.
     expect(tx.push_tokens.deleteMany).toHaveBeenCalledWith({ where: { user_id: "u9" } })
+    // Out of the event or venue they are in (here, none is open).
+    expect(tx.event_check_ins.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { user_id: "u9", status: "checked_in" } })
+    )
     // And the connection that already exists, which no row reaches.
     expect(evictUserSockets).toHaveBeenCalledWith("u9")
     // No posting, in any room.

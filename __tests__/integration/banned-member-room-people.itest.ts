@@ -138,6 +138,8 @@ describe("a member the room banned is refused the room's people, as the chat ref
       await applySuspension(tx, back.id, "itest-admin")
       await liftSuspension(tx, back.id)
     })
+    // The suspension checked them out, and lifting it does not check them in: they do that again.
+    await db.event_check_ins.updateMany({ where: { event_id: w.eventId, user_id: back.id }, data: { status: "checked_in", check_out_time: null } })
     expect(await db.chat_group_members.findFirstOrThrow({ where: { chat_group_id: w.groupId, user_id: back.id } })).toMatchObject({ status: "banned", banned_by: null })
 
     const token = signAccessToken(back.id, `${back.id}@itest.invalid`)
