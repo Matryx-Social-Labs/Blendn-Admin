@@ -28,7 +28,8 @@
  * which cascades to their occurrences and check-ins.
  *
  * Dry run by default: it prints the database host, the account it found and
- * what it would do, and writes nothing without `--apply`.
+ * what it would do, and writes nothing without `--apply`. Staging or a
+ * database on this machine only, in every mode (`environmentRefusal`).
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -36,6 +37,7 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { syncOccurrences } from "../lib/occurrences"
 import { realEventsWhere } from "../lib/event-kind"
+import { environmentRefusal } from "./test-accounts"
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -134,6 +136,11 @@ async function main() {
   })()
   console.log(`database  ${host}`)
   console.log(`mode      ${UNDO ? "UNDO" : APPLY ? "APPLY" : "dry run (pass --apply to write)"}`)
+  const refusal = environmentRefusal(process.env)
+  if (refusal) {
+    console.error(`REFUSING: ${refusal}`)
+    process.exit(1)
+  }
 
   const user = await db.user.findUnique({ where: { email: EMAIL }, include: { profile: true } })
   if (!user) {
