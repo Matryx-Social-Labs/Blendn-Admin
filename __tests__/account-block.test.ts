@@ -23,6 +23,7 @@ jest.mock("@/lib/db", () => ({ db: mockDb }))
 jest.mock("@/lib/rate-limit", () => ({
   rateLimit: jest.fn().mockResolvedValue(null),
   createAuthRateLimit: jest.fn().mockReturnValue({ windowMs: 1, maxRequests: 99 }),
+  networkLimit: jest.fn().mockReturnValue({ windowMs: 1, maxRequests: 99 }),
 }))
 
 import bcrypt from "bcryptjs"

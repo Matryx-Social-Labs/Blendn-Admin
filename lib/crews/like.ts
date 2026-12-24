@@ -155,7 +155,7 @@ interface Telling {
   mixNames: [string, string]
 }
 
-/** A crew here now: its row, its active members, and those of them here. Null if it is not here. */
+/** A crew here now: its row, everybody in it, its `size` (those who can be reached) and those here. Null if it is not here. */
 async function crewHereNow(crewId: string, occurrenceId: string) {
   const present = (await presentMembersAt(occurrenceId, [crewId])).get(crewId) ?? []
   if (present.length < CREW.MIN_MEMBERS) return null
@@ -164,8 +164,8 @@ async function crewHereNow(crewId: string, occurrenceId: string) {
     select: { id: true, name: true, open_to_solo: true, room: { select: { id: true, name: true } } },
   })
   if (!crew) return null
-  const members = (await membersOf([crewId])).get(crewId) ?? []
-  return { ...crew, members, present }
+  const [everybody, active] = await Promise.all([membersOf([crewId]), membersOf([crewId], { reachable: true })])
+  return { ...crew, members: everybody.get(crewId) ?? [], size: active.get(crewId)?.length ?? 0, present }
 }
 
 /**
@@ -206,7 +206,7 @@ export async function likeCrew(
 
   const me = await intentsAt(eventId, likerId)
   if (!me.openToCrews) return NOT_OPTED_IN
-  if (!crewMayMeetSolo(target, target.members.length)) return NO_CREW
+  if (!crewMayMeetSolo(target, target.size)) return NO_CREW
   if (blocksExclude([likerId], target.members, await strangersApartBetween([likerId], target.members, db, REPORTS_HANDLED_BY_CALLER))) return NO_CREW
   const sides = { a: target.members, b: [likerId] }
   // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/waves` + asCrewId).
@@ -246,7 +246,7 @@ export async function likePersonAsCrew(
   if (isRefusal(here)) return here
   const mine = await crewHereNow(asCrewId, here.occurrenceId)
   if (!mine || !mine.present.includes(likerId)) return MY_CREW_NOT_HERE
-  if (!mine.open_to_solo || mine.members.length > CREW.MAX_SOLO_MATCH) return NO_ROOM_FOR_ONE
+  if (!mine.open_to_solo || mine.size > CREW.MAX_SOLO_MATCH) return NO_ROOM_FOR_ONE
   if (personId === likerId) return NO_PERSON
 
   const [theirCheckIn, them] = await Promise.all([
@@ -256,7 +256,7 @@ export async function likePersonAsCrew(
   // Your own crewmate, by their room handle: the answer about anybody not opted in, after the same reads; a 404 said
   // "this handle is in my crew" (SCRUM-1476).
   if (mine.members.includes(personId)) return nothingTold
-  if (!theirCheckIn || !them.openToCrews || !crewMayMeetSolo(mine, mine.members.length)) return nothingTold
+  if (!theirCheckIn || !them.openToCrews || !crewMayMeetSolo(mine, mine.size)) return nothingTold
   if (blocksExclude(mine.members, [personId], await strangersApartBetween(mine.members, [personId], db, REPORTS_HANDLED_BY_CALLER))) return nothingTold
   // A person a host banned from the room is not here to be waved at: the same answer, never which (review H2).
   if (await eventRoomBan(eventId, personId)) return nothingTold
@@ -382,7 +382,7 @@ async function like(
       tx.crew_members.findMany({
         where: {
           crew_id: { in: crewIds },
-          user: { suspended_at: null, deletedAt: null, event_check_ins: { some: hereNowAt(here.occurrenceId) } },
+          user: { ...REACHABLE, event_check_ins: { some: hereNowAt(here.occurrenceId) } },
         },
         select: { user_id: true },
       }),

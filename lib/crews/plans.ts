@@ -10,6 +10,7 @@ import { sendBulkPushNotifications } from "../push-notifications"
 import { deliverToRoom } from "../room-delivery"
 import { idForViewer } from "../room-handle"
 import { isRoomMuted } from "../room-mute"
+import { REACHABLE } from "../room-people"
 import { UNNAMED } from "../conversation-identity"
 import { blocksBetween } from "./blocks"
 import { CREWS_OFF, NO_CREW, NO_EVENT, type CrewRefusal } from "./crews"
@@ -213,7 +214,7 @@ export async function myCrewPlansAt(viewerId: string, eventId: string, now: Date
           name: true,
           emblem_seed: true,
           room: { select: { id: true } },
-          members: { where: { user: { suspended_at: null, deletedAt: null } }, select: { user_id: true } },
+          members: { where: { user: REACHABLE }, select: { user_id: true } },
         },
       },
     },

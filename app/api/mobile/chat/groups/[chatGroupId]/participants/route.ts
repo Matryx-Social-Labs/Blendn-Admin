@@ -9,7 +9,7 @@ import { checkInDoorFor } from "@/lib/event-access"
 import { admittedTo, ownerRoster, withOwnerDoor, roomReadDenialFor, roomScope } from "@/lib/room-kind"
 import { bannedRefusal } from "@/lib/moderation/actions"
 import { idForViewer } from "@/lib/room-handle"
-import { hiddenInRooms } from "@/lib/room-people"
+import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import { crewMemberImages, namesInRoom, visibleInRoom } from "@/lib/identity"
 import {
   successResponse,
@@ -129,7 +129,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      */
     const insideNow =
       chatGroup.kind === "event" && chatGroup.event_id
-        ? [{ OR: [{ role: { not: "member" as const } }, { user: { event_check_ins: { some: { event_id: chatGroup.event_id, kind: "attendee" as const, user: { suspended_at: null }, ...hereNowWhere() } } } }] }]
+        ? [{ OR: [{ role: { not: "member" as const } }, { user: { event_check_ins: { some: { event_id: chatGroup.event_id, kind: "attendee" as const, ...hereNowWhere() } } } }] }]
         : []
     const visibleMembers = {
       chat_group_id: chatGroupId,
@@ -137,8 +137,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       ...(hidden.length > 0 && { user_id: { notIn: hidden } }),
       // Under AND, so neither replaces the block filter's `user_id` above.
       AND: [...(admitted ? [{ user_id: { in: [...admitted] } }] : []), ...insideNow],
-      // Show online status off: in the room, counted in the headcount, listed nowhere.
-      ...(chatGroup.kind === "event" && { user: { OR: [{ profile: { is: null } }, { profile: { show_online: true } }] } }),
+      user: {
+        ...REACHABLE,
+        // Show online status off: in the room, counted in the headcount, listed nowhere.
+        ...(chatGroup.kind === "event" && { OR: [{ profile: { is: null } }, { profile: { show_online: true } }] }),
+      },
     }
 
     // Get total count

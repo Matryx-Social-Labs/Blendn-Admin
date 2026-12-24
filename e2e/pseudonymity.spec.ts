@@ -109,13 +109,18 @@ test.describe("a room never carries another attendee's real name", () => {
     })
 
     /*
-     * The two surfaces reached through the event that a checked-in attendee
-     * reads about the people around them. Each has leaked in the past: `/chat`
-     * through the message author, `/matches` through the card.
+     * The three surfaces a checked-in attendee reads about the people around
+     * them. `/chat` leaked through the message author, `/matches` through the
+     * card, and the list of who is here through its `{ userId, pseudonym }`
+     * pair. The chat is opened first: it gives the room's id, and puts the
+     * viewer in the room, which the list asks for.
      */
+    const opened = await ctx.get(`/api/mobile/events/${room!.event.id}/chat`)
+    expect(opened.status(), "the room must open for somebody checked in").toBe(200)
     const surfaces = [
       `/api/mobile/events/${room!.event.id}/chat`,
       `/api/mobile/events/${room!.event.id}/matches`,
+      `/api/mobile/chat/groups/${(await opened.json()).data.chatGroupId}/participants`,
     ]
 
     const leaked: string[] = []

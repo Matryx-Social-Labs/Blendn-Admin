@@ -96,16 +96,6 @@ export async function withReasonCode(limited: NextResponse, reasonCode: string):
 }
 
 /**
- * Create a rate limit configuration for batch endpoints
- */
-export function createBatchRateLimit(): RateLimitConfig {
-  return {
-    windowMs: RATE_LIMIT_WINDOW.BATCH,
-    maxRequests: RATE_LIMIT_MAX_REQUESTS.BATCH,
-  }
-}
-
-/**
  * Rate limit keyed on the authenticated user rather than the client IP.
  *
  * Use this for endpoints where the caller is already authenticated and the
@@ -149,9 +139,8 @@ export function createAuthRateLimit(
         /*
          * Per-IP only, and that is all this hook can be: `keyGenerator` is
          * synchronous and runs before the route reads the body, so the email
-         * is not available here. The per-account limit lives in the signin
-         * route itself, after parsing — see the second `rateLimit` call in
-         * `app/api/mobile/auth/signin/route.ts`.
+         * is not available here. The per-account limits live in the signin
+         * route itself, after parsing (`app/api/mobile/auth/signin/route.ts`).
          */
         return `auth:signin:${ip}`
       },

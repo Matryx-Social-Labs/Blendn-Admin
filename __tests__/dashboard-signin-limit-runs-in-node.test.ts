@@ -39,7 +39,7 @@ describe("where it does", () => {
 
   it("a completed password reset clears the email's sign-in counters", () => {
     const src = read("app/api/auth/reset-password/route.ts")
-    expect(src).toMatch(/clearSigninCounters\(row\.user\.email\)/)
+    expect(src).toMatch(/clearSigninCounters\(row\.user\.email, clientNetworkFrom\(req\.headers\)\)/)
     expect(src.indexOf("await clearSigninCounters")).toBeGreaterThan(src.indexOf("endPhoneSessions(tx"))
   })
 })

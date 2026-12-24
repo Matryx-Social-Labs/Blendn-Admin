@@ -13,7 +13,7 @@ import { blocksBetween, blocksExclude } from "./blocks"
 import { hiddenOf } from "./hides"
 import { UNNAMED } from "../conversation-identity"
 import { idForViewer } from "../room-handle"
-import { REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
+import { REACHABLE, REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
 import { CREWS_OFF, NO_CREW, NO_EVENT, tagView, type CrewRefusal } from "./crews"
 import { crewBadges, nightsTogether, rankCrewsFor, type RankedCrew } from "./signals"
 import type { Badge, Overlap } from "../overlaps"
@@ -31,7 +31,7 @@ import { eventRoomBan } from "../room-kind"
  *
  * "Checked in now" is the room's own idea of it: `checked_in` with no
  * checkout, and at a venue day only while the Go Live is open
- * (`inRoomWhere`). The suspended and the erased are on no crew surface.
+ * (`inRoomWhere`). An account nobody can reach (`REACHABLE`) is on no crew surface.
  */
 
 export { hereNowAt, presentMembersAt } from "./here"
@@ -57,10 +57,15 @@ export async function crewEvent(eventId: string) {
   })
 }
 
-/** Active members, by crew, for these crews. */
-export async function membersOf(crewIds: readonly string[]): Promise<Map<string, string[]>> {
+/**
+ * Members, by crew, for these crews: everybody, which is who a crew's kept-apart
+ * check asks (a block outlives a lock), or only those who can be reached, which
+ * is a crew's size and what it holds.
+ */
+export async function membersOf(crewIds: readonly string[], { reachable = false } = {}): Promise<Map<string, string[]>> {
+  if (crewIds.length === 0) return new Map()
   const rows = await db.crew_members.findMany({
-    where: { crew_id: { in: [...crewIds] }, user: { suspended_at: null, deletedAt: null } },
+    where: { crew_id: { in: [...crewIds] }, ...(reachable && { user: REACHABLE }) },
     select: { crew_id: true, user_id: true },
   })
   const byCrew = new Map<string, string[]>()
@@ -245,22 +250,23 @@ export async function crewsAtEvent(
     where: { id: { in: [...present.keys()] } },
     select: { id: true, name: true, bio: true, emblem_seed: true, tags: true, intent: true, open_to_solo: true, room: { select: { id: true } } },
   })
-  const members = await membersOf(crews.map((c) => c.id))
+  const crewIds = crews.map((c) => c.id)
+  const [everybody, members] = await Promise.all([membersOf(crewIds), membersOf(crewIds, { reachable: true })])
   const mine = crews.filter((c) => present.get(c.id)?.includes(viewerId))
   const others = crews.filter((c) => !present.get(c.id)?.includes(viewerId))
 
-  const mySide = [...new Set([viewerId, ...mine.flatMap((c) => members.get(c.id) ?? [])])]
+  const mySide = [...new Set([viewerId, ...mine.flatMap((c) => everybody.get(c.id) ?? [])])]
   // Kept apart: blocks and closed pairs, AND friendships across the two sides (D18): a friend
   // across would be a stranger to the other inside a pseudonymous crew room.
   const [blocked, notForYou, hidden] = await Promise.all([
-    strangersApartBetween(mySide, [...new Set(others.flatMap((c) => members.get(c.id) ?? []))], db, REPORTS_HANDLED_BY_CALLER),
+    strangersApartBetween(mySide, [...new Set(others.flatMap((c) => everybody.get(c.id) ?? []))], db, REPORTS_HANDLED_BY_CALLER),
     // Whoever you reported among them: your list alone leaves their crew out.
     keptApartIn(viewerId).then((ids) => new Set(ids)),
     // A crew you hid ("Block" on a crew) is never on your cards; a crewmate's hide is theirs alone.
     hiddenOf(viewerId, others.map((c) => c.id)),
   ])
   let visible = others.filter((c) => {
-    const people = members.get(c.id) ?? []
+    const people = everybody.get(c.id) ?? []
     return !hidden.has(c.id) && !blocksExclude(mySide, people, blocked) && !people.some((id) => notForYou.has(id))
   })
 
@@ -309,7 +315,7 @@ export async function crewsAtEvent(
         })
       : new Map<string, RankedCrew>()
   // Both ways, tonight, across every visible crew (the pin reorders pages): bounded by the crews here.
-  const { liked, waved, wavedAtYou } = await gesturesBetween(occurrenceId, viewerId, mine.map((c) => c.id), visible.map((c) => c.id), members)
+  const { liked, waved, wavedAtYou } = await gesturesBetween(occurrenceId, viewerId, mine.map((c) => c.id), visible.map((c) => c.id), everybody)
   const pinned = (id: string) => (wavedAtYou.has(id) && !liked.has(id) ? 1 : 0)
   const scoreOf = (id: string) => ranked.get(id)?.score ?? 0
   visible.sort(

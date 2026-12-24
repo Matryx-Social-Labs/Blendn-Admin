@@ -50,7 +50,7 @@ const PostSchema = z
     createdAt: z.string(),
     author: z.string().describe("The event's pseudonym, never a name."),
     mine: z.boolean(),
-    requestCount: z.number(),
+    requestCount: z.number().describe("How many have asked, of the people who can be reached."),
     photo: PhotoSchema,
   })
   .openapi("LobbyPost")
@@ -253,7 +253,7 @@ registry.registerPath({
                   body: z.string(),
                   mine: z.boolean().describe("Your post, which others joined."),
                   author: z.string(),
-                  others: z.number().int().describe("How many others are in it with you."),
+                  others: z.number().int().describe("How many others who can be reached are in it with you."),
                   chatGroupId: z.string().uuid().nullable().describe("The post's room (`/chat/groups/{id}`), once it has one and you are seated in it."),
                   requestId: z.string().uuid().nullable().describe("Your accepted ask on it."),
                   conversationId: z.string().uuid().nullable().describe("The 1:1 conversation your accepted ask opened (`/conversations/{id}`), while it exists; null on your own post and on a group room."),
