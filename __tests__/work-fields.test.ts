@@ -95,7 +95,6 @@ describe("the small-room floor", () => {
     interestIds: [],
     intents: [],
     workField: null,
-    dating: { gender: null, interestedIn: [] },
     insideNow: true,
     checkedInAt: new Date("2026-08-10T21:00:00.000Z"),
     revealed: false,
@@ -109,7 +108,6 @@ describe("the small-room floor", () => {
     interestIds: [],
     intents: [],
     workField: "design",
-    dating: { gender: null, interestedIn: [] },
   }
   const rank = (population: number) =>
     rankMatches(viewer, [candidate({ userId: "x", workField: "design" })], {
@@ -147,7 +145,6 @@ describe("the bonus", () => {
     interestIds: [],
     intents: [],
     workField: null,
-    dating: { gender: null, interestedIn: [] },
     insideNow: true,
     checkedInAt: new Date("2026-08-10T21:00:00.000Z"),
     revealed: false,
@@ -169,7 +166,6 @@ describe("the bonus", () => {
         interestIds: [],
         intents: [],
         workField: "design",
-        dating: { gender: null, interestedIn: [] },
       },
       [candidate({ userId: "other", workField: "finance" }), candidate({ userId: "same", workField: "design" })],
       { interestHolders: new Map(), population: 20 }
@@ -186,7 +182,6 @@ describe("the bonus", () => {
         interestIds: [],
         intents: [],
         workField: null,
-        dating: { gender: null, interestedIn: [] },
       },
       [candidate({ userId: "a", workField: null }), candidate({ userId: "b", workField: "design" })],
       { interestHolders: new Map(), population: 20 }
@@ -204,7 +199,6 @@ describe("the bonus", () => {
         interestIds: [],
         intents: [],
         workField: "finance",
-        dating: { gender: null, interestedIn: [] },
       },
       [candidate({ userId: "x", workField: "design" })],
       { interestHolders: new Map(), population: 20 }

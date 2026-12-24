@@ -79,6 +79,11 @@ const CALLER_FILES = [
 const KNOWN_UNREACHABLE = new Map<string, string>([
   ["maySeeIdentity", "the one-person wrapper over maySeeIdentityFor, kept for its five test files; routes ask identityForRef, which also needs askedOnly (SCRUM-975, A-32)"],
 
+  // --- Dating is not offered in 1.0 (SCRUM-1470) ----------------------------
+  ["deriveInterestedIn", "dating is not offered in 1.0; lib/dating.ts and its unit test are kept for the later removal step, SCRUM-1470 step 2"],
+  ["orientationsAreCoherent", "same: goes with lib/dating.ts in step 2"],
+  ["matchCompatibleForDating", "same: goes with lib/dating.ts in step 2"],
+
   // --- Safety and moderation: built, documented, never on screen ------------
   ["contactInfoWarning", "CLIENT-BLOCKED: it is a *pre-send* confirm — \"everyone here sees it. Send anyway?\" — so it needs the API to return a warning and the client to offer a second step. Both server paths flag silently today, which is correct until that exists"],
 

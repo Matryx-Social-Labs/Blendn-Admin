@@ -5,7 +5,7 @@ import type { Prisma, connection_intent } from "@prisma/client"
 import { NextResponse } from "next/server"
 import { z } from "zod"
 
-import { ageFrom, isAdult, mayParticipate, participationSelect } from "../age"
+import { ageFrom, isAdult, mayParticipate, participationSelect, stripDating } from "../age"
 import { ErrorCode, errorResponse } from "../api-response"
 import { CREW } from "../constants"
 import { conversationPair } from "../conversations"
@@ -146,7 +146,12 @@ const crewBio = z
 const crewFields = {
   name: crewName,
   bio: crewBio.nullable().optional(),
-  intent: z.array(z.enum(["dating", "networking", "friendship", "just_here"])).max(4).optional(),
+  // `dating` is accepted and not stored (`stripDating`): installed builds still offer it.
+  intent: z
+    .array(z.enum(["dating", "networking", "friendship", "just_here"]))
+    .max(4)
+    .transform((intents) => stripDating(intents))
+    .optional(),
   tags: crewTags.optional(),
   openToSolo: z.boolean().optional(),
 }

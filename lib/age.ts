@@ -13,14 +13,12 @@ import { COMPANY } from "./company"
  *  0. **An account is an adult.** `ACCOUNT_MIN_AGE`, below. Blend'n is 18+ —
  *     the store listings say so, and the owner ruled it on 2026-09-27
  *     (SCRUM-330). The floor used to be 13. An account with a known age under
- *     18 takes part nowhere (`participationDenial`, SCRUM-1169); rule 1 still
- *     guards the dating fields of every account whose age is unknown.
+ *     18 takes part nowhere (`participationDenial`, SCRUM-1169); rule 1 is
+ *     what is left for an account whose age is unknown.
  *
- *  1. **Dating intent requires 18.** It gated the dating tag, not the account,
- *     while the floor was 13 — a 14-year-old could tick "open to dating" and be
- *     ranked into the same pool as adults. No new account can be under 18 now,
- *     but the ones already on file can, and so can an OAuth account whose age
- *     is still unknown.
+ *  1. **The dating answers need 18.** Dating is not offered and no answer to it
+ *     is stored (SCRUM-1470); an age that changes to under 18, or to unknown,
+ *     still clears any on the row.
  *
  *  2. **An event can require a minimum age.** A club night is 21+ whatever
  *     anyone ticked, and the organiser is the one who knows.
@@ -117,95 +115,37 @@ export function mayParticipate(profile: ParticipationProfile | null | undefined)
   return participationDenial(profile) === null
 }
 
-/** Every intent that is gated on age. `dating` is currently the only one. */
-const AGE_GATED_INTENTS = ["dating"] as const
-
 /**
- * May this account carry `dating` as an intent?
- *
- * Unknown age is a no. That is a real refusal for OAuth users, who have no age
- * until the app asks for one — and the alternative is a pool where "we do not
- * know how old you are" is treated as "you are an adult".
+ * Is this account known to be 18 or over? Unknown age is a no. Its one caller is
+ * the clearing of the dating answers when an age changes (rule 1); it lets
+ * nobody store one.
  */
 export function mayDate(age: number | null | undefined): boolean {
   return typeof age === "number" && age >= DATING_MIN_AGE
 }
 
 /**
- * Why this set of intents is refused, or `null` if it is allowed.
- *
- * Returns prose because every caller shows it to the person: a refusal that
- * does not say what rule was broken reads as a bug, and the two cases need
- * different actions from the user — one adds their age, the other cannot
- * proceed at all.
- */
-/**
  * Whether a choice is dating, however it was written. The intent is an enum,
- * but `looking_for` is free text — "Dating", " dating " — and a gate that only
+ * but `looking_for` is free text — "Dating", " dating " — and a rule that only
  * matched the exact lowercase word would be one capital letter wide (SCRUM-294).
  */
-const AGE_GATED_WORD = new RegExp(`\\b(?:${AGE_GATED_INTENTS.join("|")})\\b`)
+const DATING_WORD = /\bdating\b/
 // Compatibility-folded (fullwidth → ASCII), accents and invisible format
 // characters dropped ("DATİNG", "dat​ing"), lower-cased, then matched as a
 // word — "casual dating" counts, "updating" does not. Found by the security
 // review: an exact match let look-alikes through for a minor.
-const isAgeGated = (value: string) =>
-  AGE_GATED_WORD.test(value.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase())
-
-export function datingAgeRefusal(
-  intents: readonly string[] | undefined,
-  age: number | null | undefined
-): string | null {
-  if (!intents?.some(isAgeGated)) return null
-  if (mayDate(age)) return null
-  return age == null
-    ? "Add your age to your profile before choosing dating."
-    : `Dating is for ${DATING_MIN_AGE}+ only. Your other choices are fine.`
-}
+const isDating = (value: string) =>
+  DATING_WORD.test(value.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase())
 
 /**
- * Why orientation and "interested in" are refused for this account, or `null`.
+ * The same choices without `dating`, which Blend'n does not offer (D-002).
  *
- * They exist for dating, and dating is 18+ — so under 18 the app never asks
- * (SCRUM-200) and this refuses a write that arrives anyway. Special-category
- * data from a child, held for a feature they cannot use, is the one field
- * worth being strict about. `show_orientation` is consent to show a value
- * that must not exist; refused on the same rule.
+ * Installed builds still send it, so every write takes it and stores the rest;
+ * a stored intent is read through this too. Refusing it waits for the minimum
+ * build.
  */
-export function orientationAgeRefusal(
-  input: {
-    orientations?: readonly string[]
-    interested_in?: readonly string[]
-    show_orientation?: boolean
-  },
-  age: number | null | undefined
-): string | null {
-  const carries =
-    (input.orientations?.length ?? 0) > 0 ||
-    (input.interested_in?.length ?? 0) > 0 ||
-    input.show_orientation === true
-  if (!carries) return null
-  if (mayDate(age)) return null
-  return age == null
-    ? "Add your age to your profile first."
-    : `Orientation and who you’re interested in are for ${DATING_MIN_AGE}+ only.`
-}
-
-/**
- * The same intents with `dating` removed when the account may not carry it.
- *
- * For the paths that seed rather than accept — check-in copies
- * `profiles.intent_default` onto the check-in row, and a profile written before
- * this rule existed can still hold `dating`. Dropping it quietly is right there:
- * the person is not making a choice at that moment, and refusing the check-in
- * over a stale profile field would keep them out of the room entirely.
- */
-export function stripDating<T extends string>(
-  intents: readonly T[],
-  age: number | null | undefined
-): T[] {
-  if (mayDate(age)) return [...intents]
-  return intents.filter((i) => !isAgeGated(i))
+export function stripDating<T extends string>(intents: readonly T[]): T[] {
+  return intents.filter((i) => !isDating(i))
 }
 
 /**

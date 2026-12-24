@@ -1,6 +1,6 @@
 # Blendn Mobile API Reference
 
-Base URL: `/api/mobile` (or `/api/mobile/v1` with versioning)
+Base URL: `/api/mobile`
 
 All endpoints require `Authorization: Bearer <access_token>` unless noted.
 
@@ -379,7 +379,7 @@ survives the room closing, because historical messages resolve their author
 through it.
 
 Crossing from one column to the other is the message request, and it is the only
-crossing: `GET /events/:eventId/checkins` returns pseudonyms, never real names or
+crossing: a room's people lists return pseudonyms, never real names or
 photos — except for someone who turned on "Show who I am" in that room
 (`event_match_preferences.revealed`), who is listed by name with `image`, the
 same rule the Grid card already applied. Beside a pseudonym `age` and
@@ -435,37 +435,34 @@ an opaque, url-safe string. Field names and shapes did not change.
 - **Every endpoint that takes a user id accepts a handle**: `GET /users/:userId`,
   `POST|DELETE /users/:userId/block`, `POST /users/:userId/report`,
   `GET /profiles/:userId`, `GET /profiles/:userId/interests`,
-  `POST /message-requests` (`recipientId`), `POST /conversations`
-  (`otherUserId`), `POST /friends/requests` (`userId`), `GET|DELETE
-  /friends/:userId` and `POST /friends/:userId/conversation`. Raw ids still work
+  `POST /message-requests` (`recipientId`), `POST /friends/requests`
+  (`userId`), `GET|DELETE /friends/:userId` and `POST /friends/:userId/conversation`. Raw ids still work
   on these.
 - **Staff are out of matching (SCRUM-891).** Somebody checked in as staff has no deck (`GET /events/:id/matches`), no
-  `GET /events/:id/people` (`not_attended`), an empty `GET /events/:id/checkins`, and `POST /events/:id/matches/likes` and `/waves`
-  answer 403 (or a crew refusal with `asCrewId`). Their latest check-in decides. Nobody can wave at them.
-- **Likes and waves take only this event's handles.** `POST /events/:id/matches/likes`
-  (`userId`) and `POST /events/:id/waves` (`toUserId`) name somebody only by the
-  handle that event's roster or deck gave you — or you by your own id, which is
-  refused as "not yourself". A raw id, another event's handle and a forged
-  handle are all answered exactly as an unknown person (likes `404 User not
-  found`, waves `403 RECIPIENT_NOT_HERE`): these two answer from who is in the
-  room right now, so a raw id asked "is this account here", and the per-pair
+  `GET /events/:id/people` (`not_attended`), and `POST /events/:id/waves`
+  answers 403 (or a crew refusal with `asCrewId`). Their latest check-in decides. Nobody can wave at them.
+- **A wave takes only this event's handles.** `POST /events/:id/waves`
+  (`toUserId`) names somebody only by the handle that event's deck or people
+  list gave you — or you by your own id, which is refused as "not yourself". A
+  raw id, another event's handle and a forged handle are all answered exactly as
+  an unknown person (`403 RECIPIENT_NOT_HERE`): a wave answers from who is in
+  the room right now, so a raw id asked "is this account here", and the per-pair
   wave window turned one raw-id wave into a way to find which handle it was.
-  A pair that left each other (an unmatch) is answered as a stranger by both:
-  stored, `200`, never a match (SCRUM-1476; see Waves below).
+  A pair that left each other (an unmatch) is answered as a stranger: stored,
+  `200`, never a match (SCRUM-1476; see Waves below).
 - **A handle belongs to one room, of one kind.** An event's room scopes its
   handles by the event, exactly as before. A room of another kind scopes them
   by its own id and kind, so its handles are refused in every other room (an
-  event's likes and waves included) and are not accepted by the profile,
+  event's waves included) and are not accepted by the profile,
   friend, block, report or message-request routes above: there they read as an
   unknown id, until those rooms say who may recognise whom.
 - **A handle is not a lookup key for what the room hides.** The friends routes
-  and `POST /conversations` resolve a handle only for someone you may already
-  see (`identityVisible`); otherwise they answer exactly as for a stranger. A
+  resolve a handle only for someone you may already see (`identityVisible`); otherwise they answer exactly as for a stranger. A
   forged or tampered handle is answered exactly as an unknown user id.
 - **A handle is answered in its own room's terms.** Whether you may see who a
   handle is follows what that event's roster shows: they chose "show who I am"
   in *that* event (and you checked in there), or they are a friend who turned
-  on `friends_see_me_in_rooms`. A reveal at another event, a mutual like or an
+  on `friends_see_me_in_rooms`. A reveal at another event, a mutual wave or an
   open conversation does not name them through this room's handle — a raw id
   still answers as before. For somebody the room keeps anonymous,
   `GET /users/:userId` returns only `{ id, name, pseudonym, age: null, location:
@@ -727,10 +724,9 @@ that does not know it.
 
 `session`, `startTime`, `endTime` and the rest are exactly what they were.
 
-A change is recorded (`events.changed_at`, `events.changed_from`) by the three
-doors that can move one: the dashboard `PATCH /api/events/:id` (time and venue
-live only there), the mobile `PATCH /events/:eventId` (title, description,
-status: so only a cancel) and the admin status dropdown. Only a **published**
+A change is recorded (`events.changed_at`, `events.changed_from`) by the two
+doors that can move one: the dashboard `PATCH /api/events/:id` and the admin
+status dropdown. Only a **published**
 event records one, into published or cancelled; a draft has nobody going. The
 first value of a field wins, so a time moved twice is struck from what people
 were first told. No door writes a cancelled *day* (`event_occurrences.cancelled_at`
@@ -768,7 +764,7 @@ it in the old kind and shape (`kind` and `data.type` `event_update`, the rest of
 | The event was live and its organisation was suspended, and you are going (or maybe, or waitlisted) or are of the organisation | 404 | `NOT_FOUND` | `ORGANISER_SUSPENDED` |
 | The same event, and you are a stranger or said `not_going` (public or private alike) | 404 | `NOT_FOUND` | none |
 | The same event, on the door (`POST /events/:id/checkin`) and you have a stake in it | 400 | none | `ORGANISER_SUSPENDED` |
-| The same event, on `GET /events/:id/checkins`, `/crews`, `/chat` (and `POST /chat` with no room yet) | 404 | `NOT_FOUND` | `ORGANISER_SUSPENDED` |
+| The same event, on `GET /events/:id/crews`, `/chat` (and `POST /chat` with no room yet) | 404 | `NOT_FOUND` | `ORGANISER_SUSPENDED` |
 | The same event, on `POST /events/:id/chat` into a room that already exists | 403 | `FORBIDDEN` | `ORGANISER_SUSPENDED` |
 | A draft nobody published, a private event you are not on, a deleted one | 404 | `NOT_FOUND` | none |
 
@@ -1046,16 +1042,13 @@ and `/event/<id>` and their link-preview cards. No auth, no CORS; `lib/share-pub
 | POST | `/events/:eventId/presence` | "Am I still counted as here?", every few minutes while checked in. `status` is `inside`, `outside`, `unknown` (a fix worse than the door's 150 m that reads outside: it neither starts nor advances the departure clock, SCRUM-1326), `checked_out` or `not_checked_in`. Checked out after 20 minutes outside, and on silence only after two outside readings at least 10 minutes apart; see `docs/CHECKIN.md`. **A heartbeat** (SCRUM-1579): `{ "heartbeat": true }` with neither coordinate, sent when the phone has no location to send (permission off, no fix). It is judged as silence: it moves `last_seen_at` (so the guest stays here now, D-065) under the same 5-minute write throttle and only while no outside reading is on record, and never starts, advances or clears the departure clock or carries a Go Live window on. At a fenced event it answers `unknown` / `no_signal`; with no fence `inside` / `no_geofence` (which now moves `last_seen_at` too, with or without coordinates); a closed check-in as a ping would. Staff and a guest already past the departure rules get the answer a ping would give them (`outside` / `staff_exempt`; `outside` / `grace_expired` or `checked_out` / `left_area`). `{}`, a half body or non-number coordinates are still 400 `latitude and longitude are required`; with both coordinates the flag is ignored |
 | POST | `/events/:eventId/favorite` | Toggle favorite/interest |
 | DELETE | `/events/:eventId/favorite` | Remove favorite |
-| GET | `/events/:eventId/interested-users` | `{ interestedCount, users: [], pagination }` — a count. `users` is always empty: who favourited an event is not disclosed |
 | GET | `/events/:eventId/rating` | Your own rating → `{ rating: 1..5 \| null, ratedAt }`; null when you have not rated. Nobody else's is ever returned. 404 `NOT_FOUND` for an unknown or deleted event |
 | POST | `/events/:eventId/rating` | Rate an event — stars 1–5; anyone with a check-in row, **once it has ended** (attendance, not presence: leaving does not forfeit it — SCRUM-181); one row per person, rating again edits it. A refusal is `403 FORBIDDEN` with `reasonCode` `NOT_ATTENDED` (no check-in) or `NOT_ENDED` (still running). Answers `eventStats: { ratingCount }` and no average, and the event's `stats` carry none either: an attendee who can poll an average reads each new score from its change (SCRUM-437) |
 | POST | `/events/:eventId/rsvp` | RSVP — waitlists when full |
-| POST | `/events/:eventId/announce` | Send announcement |
 | GET | `/events/:eventId/chat` | Get event chat group |
 | GET | `/events/:eventId/peer-ratings` | Who you can still rate |
 | POST | `/events/:eventId/peer-ratings` | Rate someone you met. A refusal is `403 FORBIDDEN` with `reasonCode` `NOT_ENDED` (the night is still running) or `NOT_CONNECTED` (not someone you connected with, already rated, or blocked) |
 | GET | `/events/:eventId/matches` | Who else was in the room, ranked. 403 `USER_BANNED` for a member a host removed from the room (the chat's answer) |
-| POST | `/events/:eventId/matches/likes` | Like someone; mutual opens a conversation |
 | GET | `/events/:eventId/matches/preferences` | Your own intent, reveal, crews opt-in and tonight's answer here, plus the room's `lens`. In the room only |
 | PUT | `/events/:eventId/matches/preferences` | Your intent, reveal, tonight's answer and why you are here (work lens), for this event |
 
@@ -1070,7 +1063,7 @@ person was a good experience.
 
 Four rules, each load-bearing:
 
-- **Only someone you connected with** — a mutual like, so both people opted in.
+- **Only someone you connected with** — a mutual wave, so both people opted in.
   Rating anyone who merely shared a room is a review-bombing surface and a way to
   punish someone for declining. `GET` returns exactly who is eligible.
 - **Only once the event has ended.** During the night a rating is leverage.
@@ -1226,7 +1219,7 @@ for installed builds), and in its place:
   when **3 or more people who ever checked in at this event as attendees**
   share it; null below that, and when the age is unknown. That population is
   the same for every viewer and every route (this deck, `/people`,
-  `/checkins`, the room card on `/users/:id` and `/profiles/:id`), and only
+  the room card on `/users/:id` and `/profiles/:id`), and only
   grows, so comparing two of them shows nothing. Ages are taken at the event's
   start. A revealed row carries its band too, beside the exact `age`.
 - `tenure` — `"regular"` once they came to 2 or more distinct events (a
@@ -1254,9 +1247,8 @@ Go Live window still open), so a guest whose phone has gone silent reads
 page (50) always starts with the people you can walk up to — Meet next keeps
 only those (SCRUM-1055).
 
-`youLiked` says whether *you* liked them. **Nothing anywhere says whether they
-liked you** — a mutual like is the only thing that reveals it, and there is no
-endpoint that leaks it early.
+`youLiked` says whether *you* liked them, before the Wave (below). **Nothing
+anywhere says whether they liked you.**
 
 **Matching v2 (plan v2 §8): `overlaps`, `sign`, `badges`.** "Rank on what
 people chose and did; display what they are."
@@ -1298,26 +1290,18 @@ people chose and did; display what they are."
   below the eight-person floor, like `sharedEvents`; none for anyone who turned
   off `show_badges`. Computed for the page returned only.
 
-`POST .../likes` takes `{ "userId": "<this event's room handle>" }` — the card's
-own `userId` — and returns
-`{ "mutual": false }` or `{ "mutual": true, "conversationId": "..." }`. A mutual
-like opens the conversation directly: a message request exists to establish that
-both people agreed to talk, and two likes are exactly that.
-
-**Likes are kept for installed builds, and stay hidden (SCRUM-1042).** Wave
-replaces Like for people (owner ruling 2026-11-12). Until the client that has no
-Like ships, `POST .../likes` keeps working exactly as it did: it writes a hidden
-`event_likes` row, never a visible wave, because the build that sent it promised
-the like was secret. A like and a wave answer each other: a like at somebody who
-waved at you, or a wave at somebody who liked you, opens the conversation as two
-likes do. A like is never listed, never sets `wavedAtYou`, and never lets anyone
-answer after leaving. Cards keep `youLiked` for those builds.
-
 ### Waves (recorded, SCRUM-1042)
 
 One person-to-person gesture: **Wave**. Recorded, one per person per room, and
-visible to the person waved at. Two waves (or a wave and an old like) open the
-anonymous conversation.
+visible to the person waved at. Two waves open the anonymous conversation: a
+message request exists to establish that both people agreed to talk, and two
+waves are exactly that.
+
+**Wave replaced Like for people** (owner ruling 2026-11-12), and the like's
+address is gone (SCRUM-663). The hidden `event_likes` rows it wrote are still
+read: a wave at somebody who liked you opens the conversation as two waves do,
+and your card keeps `youLiked`. A like is never listed, never sets `wavedAtYou`,
+and never lets anyone answer after leaving.
 
 `POST /events/:eventId/waves` takes `{ "toUserId": "<this event's room handle>" }`.
 - **Answers** `{ sent: true, mutual: false }`, or on a mutual
@@ -1374,7 +1358,7 @@ anonymous conversation.
   SCRUM-1476). The wave is `200 { sent: true, mutual: false }`, stored, and
   counted by the limits above exactly as a wave at anybody else; a refusal on
   that one handle named the person from another room. It never makes a match:
-  a wave or like back reopens nothing (`openIfMutual` treats any conversation,
+  a wave back reopens nothing (`openIfMutual` treats any conversation,
   closed included, as already linked).
 - **The `room:wave` ping goes only to somebody whose own lists show you** —
   not somebody you left or who left you, not somebody who reported you. Their
@@ -1419,10 +1403,11 @@ request's, a friend's, a Lobby ask's or another room's, which would say which
 card the pair already know), and never to anyone who runs or hosts the event. A
 conversation id, never a person's.
 
-`PUT .../preferences` takes `{ intent?: ("dating"|"networking"|"friendship"|"just_here")[],
+`PUT .../preferences` takes `{ intent?: ("networking"|"friendship"|"just_here")[],
 revealed?: boolean, remember?: boolean }`. Per event, because both change —
-someone open to dating on a Friday is often only there for the talk on Tuesday.
-`remember` also writes the profile default.
+someone out to meet people on a Friday is often only there for the talk on Tuesday.
+`remember` also writes the profile default. A sent `dating` is accepted and not
+stored; the answer's `intent` is what was stored.
 
 ### Tonight's question (Flow 5 · P-A)
 
@@ -1454,11 +1439,10 @@ nothing. When nothing maps, `lens` is `null` and the app draws the plain card.
 
 **Who reads an answer:** people checked in to that room now, as attendees, beside the pseudonym the room already shows.
 - `GET .../matches` gives each card a `tonightAnswer` and a `workIntent`, and the response a `lens`. Answers are read for the returned page only.
-  Each card also carries `checkInTime` (ISO; SCRUM-1042), when they checked in, as the roster already says beside the same handle; `null` on every card for anyone who runs or hosts the event.
+  Each card also carries `checkInTime` (ISO; SCRUM-1042), when they checked in; `null` on every card for anyone who runs or hosts the event.
 - `GET /users/:handle` gives `tonight: { lens, answer, workIntent }`, but only for an **event room handle**. A raw id never carries it.
 - **Never to anyone who runs or hosts the event** (`eventPermissions().canOperate`: its organising org, its venue's owner, an admin), even checked in as an attendee. Their cards say `null` and their sheets carry no `tonight`.
 - **A member the host banned from the room** reads as unanswered on the sheet (`answer` and `workIntent` null), as the deck already drops them.
-- The roster (`GET .../checkins`) carries no answers.
 
 **How long:** 30 days after the event's last night ends the answer and the `workIntent` are cleared; `GET .../preferences` then says `null` for both (`docs/RETENTION.md`).
 
@@ -1468,8 +1452,7 @@ nothing. When nothing maps, `lens` is `null` and the app draws the plain card.
 `lib/room-people.ts`): anybody in a block with you either way, anybody you closed
 a conversation with (an unmatch: both of you), your friends, and anybody you
 reported (any status; the person you reported is told nothing and still sees
-you). The deck (`/matches`), the roster (`/checkins`), an event room's
-`/participants`, `/people`, the wave lists (`/events/:eventId/waves`, `/waves`)
+you). The deck (`/matches`), an event room's people list (`/participants`), `/people`, the wave lists (`/events/:eventId/waves`, `/waves`)
 and the room preview's `tasteMatchCount` all leave out the same people, so no
 list minus another names anybody. Each list's total (`pagination.totalCount`,
 `totalCount`, `total`) is the people it lists, never the room's `hereCount`,
@@ -1501,23 +1484,21 @@ from an event's room, every one of these answers as the chat does — 403
 `USER_BANNED`, "The host has removed you from this room." — and opens
 again when the ban is lifted:
 
-`GET /events/:eventId/checkins`, `/matches`, `/people`, `/crews`,
-`/peer-ratings`; `POST /events/:eventId/peer-ratings`, `/waves`,
-`/matches/likes`; `PUT /events/:eventId/matches/preferences`; and, given one of
+`GET /events/:eventId/matches`, `/people`, `/crews`, `/peer-ratings`;
+`POST /events/:eventId/peer-ratings`, `/waves`; `PUT /events/:eventId/matches/preferences`; and, given one of
 that room's handles, `GET /users/:handle`, `/profiles/:handle`,
 `/profiles/:handle/interests` and `POST /message-requests`. A raw id carries no
 room and is not asked about.
 
 To everybody else a banned member is not in the room: a wave answers 403
-`RECIPIENT_NOT_HERE` and a like 404 "User not found", the answers for anybody
-not here — never which.
+`RECIPIENT_NOT_HERE`, the answer for anybody not here — never which.
 
 ### GET /events/:eventId/people — people from tonight
 
 The Recap's "People from tonight" row and its deck (Flow 4 · 4.5): who checked
 in to a night you attended, as the room shows them, marked "Was here", with
 `insideNow` true only for somebody here now (checked in and seen within the last
-30 minutes, SCRUM-1573), and Like (`POST /events/:eventId/matches/likes` takes the handle) and Message.
+30 minutes, SCRUM-1573), and Wave (`POST /events/:eventId/waves` takes the handle) and Message.
 
 ```
 GET /events/:eventId/people?limit=30&cursor=rh_…
@@ -1871,8 +1852,7 @@ and otherwise always in `cities` for a `travel1` client (as `comingSoon` when it
 has no rows). `device.citySlug` prefers the same way within its country. Do not fall back to the first row of `cities`: that is the busiest
 city in the world.
 
-Pass `city` straight back to `GET /events`, `GET /events/search` or
-`GET /venues`. A city with `eventCount: 0` is still a city: its Places list is
+Pass `city` straight back to `GET /events` or `GET /venues`. A city with `eventCount: 0` is still a city: its Places list is
 full. `placeCount` uses the venues route's visibility, except that a venue an
 event has taken over right now is still counted.
 
@@ -1958,8 +1938,8 @@ A venue's live room hangs off a hidden `events` row (`kind = venue_day`,
 docs/VENUES.md). Its id is **not an event** to `GET /events/:eventId`, RSVP,
 favourite, interest, the Lobby, the room preview, rating or the plain
 check-in: each answers `404` as for an unknown id. Go Live is its one door. The
-room's own routes — `GET /events/:venueDayId/checkins`, `/matches`,
-`/matches/likes`, `/matches/preferences`, `/waves`, `/presence`,
+room's own routes — `GET /events/:venueDayId/matches`,
+`/matches/preferences`, `/waves`, `/presence`,
 `/checkout`, `/chat` — work with it, for somebody live there now.
 
 ---
@@ -2257,9 +2237,8 @@ deleted venue; 403 `FORBIDDEN` (`reasonCode` `PROFILE_INCOMPLETE`) for a profile
 | `tonight` | The next public event here before the venue's day resets (06:00 local by default), age-filtered for you, or null. Like each `upcoming` item it carries the event's own IANA `timezone` (`events.timezone`), which can differ from `venue.timezone` |
 
 **Not on it:** the check-in area (no payload draws the boundary), and who is
-live. People are the venue day's roster and grid
-(`GET /events/:venueDayId/checkins`, `/matches`), which only somebody live
-there may read — you see people only while you can be seen.
+live. People are the venue day's deck (`GET /events/:venueDayId/matches`) and
+its room's people list, which only somebody live there may read — you see people only while you can be seen.
 
 
 **`upcoming` is the first five; `upcomingTotal` is all of them** (every event
@@ -2410,8 +2389,6 @@ gets `live:ended { reason: "switched_event" }` on your sockets, as before.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/events/checkins/batch` | Batch check-in statuses |
-| POST | `/events/interests/batch` | Batch interest statuses |
-| POST | `/events/interest-counts/batch` | Batch interest counts |
 
 Body: `{ "eventIds": ["uuid", ...] }` (max 50)
 
@@ -2473,7 +2450,7 @@ then, sweeper or not) and never to two people a block across it parted.
 `lastMessage.user` is named as that room names people: a crewmate's first
 name; in a Mix, tonight's pseudonym (a reveal names people on `GET /blends`,
 never in the chat). `lastMessage.type` (S-7, additive, on `groups` rows too) is
-the message's kind: a crew's "liked … for the crew" line is `system`, so the
+the message's kind: a crew's "waved at … for the crew" line is `system`, so the
 preview drops "You:" before it. Own list rather
 than more `groups` rows because an installed app reads `event` off every
 `groups` row, and these rooms have none. A hidden crew's chat stays listed to
@@ -2515,11 +2492,11 @@ sponsored poll, or the `sponsored` type) is never `lastMessage`, never in `unrea
 
 ### POST /message-requests
 **`message` is required.** A request with no message is indistinguishable from a
-like with a reveal stapled to it, and the two are separate actions:
+wave with a reveal stapled to it, and the two are separate actions:
 
-| | Like | Connect (message request) |
+| | Wave | Connect (message request) |
 |---|---|---|
-| Who learns | nobody, unless mutual | the recipient, immediately |
+| Who learns | the person waved at, by pseudonym | the recipient, immediately |
 | Identity | stays pseudonymous | **sends `sender.name` and `sender.image`** |
 | Conversation | opens on mutual, pseudonymous | opens on accept, real names |
 
@@ -2553,7 +2530,7 @@ never says "this person ended it". And
 `@@unique([sender_id, recipient_id])` means **one request per pair for all
 time** — decline it and that person can never send another.
 
-**A pending request names its sender to its recipient** beyond the request list too: `GET /users/:userId` answers them with the sender's identified profile and `connection.request: "received"`, so the profile offers Accept/Decline (SCRUM-975). Never the recipient to the sender; a block or a decline ends it; and not while a pseudonymous conversation between the two still holds (that chat's id would tie the name to its pseudonym). Until the request is accepted, a sender named only by it has no `bio` on `GET /users/:userId` and no `profile.bio` or `profile.orientations` on `GET /profiles/:userId` (owner ruling A-32); a friend who also asked keeps both.
+**A pending request names its sender to its recipient** beyond the request list too: `GET /users/:userId` answers them with the sender's identified profile and `connection.request: "received"`, so the profile offers Accept/Decline (SCRUM-975). Never the recipient to the sender; a block or a decline ends it; and not while a pseudonymous conversation between the two still holds (that chat's id would tie the name to its pseudonym). Until the request is accepted, a sender named only by it has no `bio` on `GET /users/:userId` and no `profile.bio` on `GET /profiles/:userId` (owner ruling A-32); a friend who also asked keeps it.
 
 **The last two refusals are said only to someone who can see who this is**
 (SCRUM-371). An existing request or conversation is a fact about the pair, and a
@@ -2672,7 +2649,7 @@ running and the latest 3 ended) and stops at them (`lockedCount`, `totalCount`
 as before).
 
 ### GET /conversations
-Each conversation carries **`fromMatch`** — it opened from a mutual like rather
+Each conversation carries **`fromMatch`** — it opened from a mutual wave rather
 than from an accepted message request.
 
 It has to be a server field. The payload carries the *resolved* name and
@@ -2950,10 +2927,10 @@ does not offer Delist.
 - **Rate limit.** 30 sends a minute per person → `429 RATE_LIMITED`, counted before the conversation is looked up, so sends refused with `404`/`403`/`400` count too (SCRUM-451). A retry of a send that landed is answered over the limit and does not count.
 - **Words only (SCRUM-1165).** `{ "text": "…", "replyToId?": "uuid", "clientId?": "uuid" }`; `text` is required, 1–5000 characters. A send carrying `mediaUrl` (any value, with or without `text`, a `clientId` retry included) is `403 FORBIDDEN` "Photos can’t be sent in messages yet.", a sentence the app shows as it is, and nothing is stored. Photos sent before are still returned in `mediaUrl` and `mediaType` on `GET`, signed (SCRUM-427).
 
-`POST /conversations` does not create a channel out of nothing. It requires an
-accepted message request between the two people, or a conversation that already
-exists — otherwise `400`. A block in **either** direction makes both this and
-sending return as though the other person were not there.
+No route creates a channel out of nothing. A conversation opens from an accepted
+message request or Lobby ask, a wave returned, or a friend's card
+(`POST /friends/:userId/conversation`). A block in **either** direction makes
+sending answer as though the other person were not there.
 
 #### What checks a direct message
 
@@ -3055,7 +3032,7 @@ unchanged does not copy it again. `null` clears it.
 
 ### Swap names
 
-A conversation opened by a mutual like carries **the same pseudonym the match
+A conversation opened by a mutual wave carries **the same pseudonym the match
 card showed**. Identity is a **mutual swap** (identity model, owner 2026-11-11):
 nothing shows until both sides have tapped, then both at once — each other's
 **first name** and one photo (`otherUser.image`), **in that chat only**. Never
@@ -3092,13 +3069,13 @@ room-level reveal, a friend who turned on `friends_see_me_in_rooms` and a
 conversation that never was pseudonymous still identify as before.
 
 **The other person's id in a match's or a board post's DM is always a handle — swapped or not.** In `GET
-/conversations`, `GET /conversations/:id`, `POST /conversations`, a message's
+/conversations`, `GET /conversations/:id`, a message's
 `senderId` / `sender.id` and the `private:*` socket events, the other person of
 a match or a board post is an opaque `rh_…` handle scoped to that
 conversation (the same one on every one of those surfaces, so a sender still
 matches the other person). Your own id is always your real id. A swap does not
 change it (first name and photo, this chat only). The handle is accepted by `POST
-/users/:id/block`, `POST /users/:id/report`, `POST /conversations` and `POST
+/users/:id/block`, `POST /users/:id/report` and `POST
 /friends/requests` (a swapped pair may ask by it; anyone else gets the plain
 404), and by no profile route (they answer it as an id nobody has): it names a person
 only inside that DM. It exists because every other surface that carries an
@@ -3110,9 +3087,9 @@ them. `private:revealed { conversationId }` goes to the other
 person's `user:{id}` room when somebody reveals in a DM (the route, or a room
 reveal carrying into it), and to both once both have revealed; nothing but the
 id, so the app re-reads the conversation, and nothing at all for a closed pair.
-A mutual like between two people who already know each other — any
+A mutual wave between two people who already know each other — any
 conversation between them, a friendship, or a friend request waiting — is not a
-match: the like is recorded and answers exactly as a like nobody returned
+match: the wave is recorded and answers exactly as a wave nobody returned
 (`mutual: false`, no `room:match`), under the pair's lock. Opening one would
 hand back the old DM or link this event's pseudonym to the first one's. A
 conversation made with pseudonyms is pseudonymous on both sides: a side the room
@@ -3158,7 +3135,7 @@ by its id, as one taken back. To its sender it is `{ state: "requested" }`, a re
 like any other. Two people who are friends already stay friends.
 
 `GET /events/:id/peer-ratings` lists the people you matched with **at that
-event** (conversations born of a mutual like there), each by the id the inbox
+event** (conversations born of a mutual wave there), each by the id the inbox
 shows for them: a handle until they reveal, their id after. `POST` takes that
 ref, or a handle from before they revealed; a raw id for somebody still a
 pseudonym is `403`.
@@ -3166,7 +3143,7 @@ pseudonym is `403`.
 **A Lobby ask between people who already have a link is silent.** The link is
 `pairIsLinked`: a friendship, any conversation (open or closed), any friend
 request (including withdrawn and dismissed), or a report by either of them about
-the other (SCRUM-1501). The same question decides a mutual like or wave (`mutual: false`,
+the other (SCRUM-1501). The same question decides a mutual wave (`mutual: false`,
 no match) and a Lobby ask, so they cannot drift.
 `POST /events/:id/board/:postId/requests` for such a pair answers `201` and
 `status: "pending"` exactly as for a stranger, and records the ask as declined
@@ -3245,7 +3222,7 @@ not even that.
 | Reveal requested | "Someone you matched with wants to see who you are." |
 | They revealed | "Someone you matched with showed you who they are." |
 
-A lock screen is not an authenticated surface, and a dating match visible to
+A lock screen is not an authenticated surface, and a match visible to
 whoever picks the phone up is a safety problem rather than a UX one. A body that
 carried a name would also have to branch on reveal state to stay correct, and
 the branch that leaks is the one that ships. Each carries `conversationId` in
@@ -3272,10 +3249,10 @@ permanent whichever door it came through.
 
 ### Leaving a conversation
 
-`DELETE /conversations/:id` **closes**, it does not delete. The conversation
+`POST /conversations/:id/leave` **closes**, it does not delete. The conversation
 leaves **both** inboxes, refuses new messages, drops out of both people's socket
 rooms, and the pair never appears on each other's match cards again. There is no
-way back: a later mutual like returns `{ "mutual": false }` and an accepted
+way back: a later wave returned answers `{ "mutual": false }` and an accepted
 message request returns `409`.
 
 Two things it is worth being precise about:
@@ -3284,13 +3261,13 @@ Two things it is worth being precise about:
   person writing into a conversation you had left. They would get no reply, but
   they could keep sending.
 - **Nothing is destroyed.** The rows are retained so a report filed about the
-  conversation still resolves to readable content. This route previously
-  hard-deleted and cascaded the messages, which meant the subject of a report
-  could erase the evidence against themselves.
+  conversation still resolves to readable content. Leaving once hard-deleted
+  and cascaded the messages, which meant the subject of a report could erase the
+  evidence against themselves.
 
-**Leaving and reporting in one call.** `POST /conversations/:id/leave` takes
+**Leaving and reporting in one call.** It takes
 `{ action: "unmatch" | "block", report?: { reason, description?, messageId? } }`
-and does all of it in one transaction. That is why it exists alongside `DELETE`:
+and does all of it in one transaction:
 composing close and report as two client calls can half-fail into a closed
 thread whose evidence is out of reach, which is the state this design exists to
 prevent. Omit `report.messageId` to report the person rather than a message.
@@ -3309,7 +3286,7 @@ to still be open, so somebody who leaves and only later decides to report still
 can.
 
 Leaving also removes the identity you had shown: `GET /users/:id` returns a
-pseudonym afterwards, even though the mutual likes still exist. It does **not**
+pseudonym afterwards, even though the mutual waves still exist. It does **not**
 un-reveal anything already seen — nothing can.
 
 ---
@@ -3345,24 +3322,21 @@ which request ids are real.
 ## Friends in rooms
 
 The owner's rule (2026-10-22): **two friends never meet as strangers in a
-room.** A friend is never a card, a face, a row, an arrival, a wave, a like or a
+room.** A friend is never a card, a face, a row, an arrival, a wave or a
 message request to the other, whatever either switch says. To you, a friend who
 is not in "Friends here" is exactly what someone with "Show online status" off
 already is: counted in the headcount, listed nowhere.
 
 - **Absent for a viewer's friends:** the match deck / Meet next / was here
-  (`GET /events/:id/matches`), the roster page and its `pagination.totalCount`
-  (`GET /events/:id/checkins`), the room preview's taste count, an event room's
+  (`GET /events/:id/matches`), the room preview's taste count, an event room's
   participants list (`GET /chat/groups/:id/participants`; that list also now
-  honours "Show online status" off, as the roster does — crew and Mix rooms are
-  unchanged), and the live arrival (`event:room:checkin` is not sent to the
+  honours "Show online status" off — crew and Mix rooms are unchanged), and the live arrival (`event:room:checkin` is not sent to the
   arriver's friends). On `event:checkin` and `event:checkout` a friend's copy has
   no `userId` (the count only).
-- **Refusals that must look like an unlisted stranger's:** a like at a friend is
-  `200 { mutual: false }` and writes nothing; a wave is `403 RECIPIENT_NOT_HERE`
+- **Refusals that must look like an unlisted stranger's:** a wave is `403 RECIPIENT_NOT_HERE`
   (the show-online-off body); a message request is the synthetic `201` with
   nothing written, even when no friend DM exists yet.
-- **Likes between friends go inert for good:** becoming friends deletes the
+- **Old likes between friends go inert for good:** becoming friends deletes the
   `event_likes` between them, so an unfriend cannot resurrect a match.
 - **Friends here:** `GET /events/:id/friends-here?order=recent|name&limit&cursor&q`
   → `{ friends: [{ userId, name, photo }], total, nextCursor }`. Your friends
@@ -3381,7 +3355,7 @@ already is: counted in the headcount, listed nowhere.
   `ended_friendships`, migration `20261023120000_ended_friendships`): an unfriend
   is silent, and without this the ex-friend's stranger card would appear in the
   other's deck at that moment. For 24 h the pair stay off each other's deck,
-  roster and arrivals, and the like/wave/message-request refusals above apply.
+  roster and arrivals, and the wave and message-request refusals above apply.
   Re-friending deletes the row; a block writes none (it already hides both ways).
 - The helpers are `lib/room-people.ts` (`notStrangersTo`, `knownToEachOther`,
   `strangersApartBetween`); a guard test fails the build when a people surface
@@ -3458,7 +3432,7 @@ may see, and never for yourself or a stranger — nor for a swapped match, whose
 profile a swap does not open: their offer is the DM's `friend`.
 
 A pair whose conversation began as an accepted message request or a Lobby post
-is never on this path: only a conversation born of a mutual like counts, however
+is never on this path: only a conversation born of a mutual wave counts, however
 well they know each other. They can still become friends by invite link.
 
 Opening a link, asking and accepting all need a finished profile (the
@@ -3523,7 +3497,6 @@ at an event. `lib/crews/`.
 | DELETE | `/crews/:crewId/join` | Decline my invite — told to nobody |
 | PATCH | `/crews/:crewId/members/:userId` | My own settings (`userId` = my id): `{ keepMeAnonymous }` |
 | DELETE | `/crews/:crewId/members/:userId` | Leave (my id), or the owner removes a member (their handle) → `{ dissolved }` |
-| POST | `/crews/:crewId/here` | "We're here" `{ eventId }` → `{ notified, repeated }` |
 | POST | `/crews/:crewId/plans` | "Going together": mark the event's next night `{ eventId }` → `{ planned, repeated, occurrenceId }` |
 | DELETE | `/crews/:crewId/plans` | Take the plan back (its planner or the owner) `{ eventId }` → `{ planned: false }` |
 | POST | `/crews/:crewId/report` | Report a crew's card `{ reason, description? }` → 201 `{ reported: true }` |
@@ -3654,7 +3627,7 @@ in `errors`).
 `contact_details`, `impersonation`, `other`) files a `message_reports` row
 (`message_type: "crew"`, the name and bio as they read then). Nobody in the
 crew is told. In the admin queue a moderator can **hide** the crew — off every
-surface outside it: no card, no like, no Mix; its members keep their crew and
+surface outside it: no card, no wave, no Mix; its members keep their crew and
 its chat — or **dissolve** it (D-15). Both are audited.
 
 **Inside a crew people are named** — first name and one photo, never the full
@@ -3742,7 +3715,7 @@ a crew card: strangers get counts only.
 active members are checked in at the same occurrence now (`checked_in`, no
 checkout; at a venue day, while live). `GET /events/:eventId/crews` is for
 people checked in there now (403 `NOT_CHECKED_IN` otherwise) and lists the
-crews here, never your own (those are `myCrews`, what a like is sent as). A
+crews here, never your own (those are `myCrews`, what a wave is sent as). A
 card is the emblem seed, name, bio, `size` ("Crew of N", active members),
 `presentCount`, tags and intent — **counts, never people**: no name, photo,
 id or pseudonym of anybody on it (a list of pseudonyms beside a crew that later
@@ -3782,46 +3755,43 @@ messages in a crew chat stay, as in any room.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/events/:eventId/crews/:crewId/like` | Like a crew here: `{ asCrewId? }` — as one of your crews here, or as yourself → `{ liked: true, blend }` |
-| POST | `/events/:eventId/crews/:crewId/wave` | "Wave for {crew}": the like, shown to them → `{ liked: true, waved: true, blend }` |
+| POST | `/events/:eventId/crews/:crewId/wave` | "Wave for {crew}": wave at a crew here, `{ asCrewId? }` — as one of your crews here, or as yourself → `{ liked: true, waved: true, blend }` |
 | POST / DELETE | `/crews/:crewId/hide` | Block a crew = hide it from you for good / show it again → `{ hidden }` |
 | GET | `/crews/hidden` | Settings → Blocked: the crews you hid, `page`/`limit` |
-| POST | `/events/:eventId/matches/likes` | With `asCrewId`: like one person on your crew's behalf → `{ liked: true, blend }` |
 | POST | `/events/:eventId/waves` | With `asCrewId`: wave at one person on your crew's behalf → `{ sent: true, mutual, blend? }` |
 | PUT | `/events/:eventId/matches/preferences` | `openToCrews` — "Open to joining a crew tonight" (until the end of your occurrence) |
 | POST | `/blends/:blendId/reveal` | One tap reveals your crew **in this Mix** → `{ revealed: true }` |
 | GET | `/blends` | My open Mixes: room, clock, both sides' people |
 
-**No voting.** Any member of a crew that is here (two or more checked in) likes
-on the crew's behalf; the crew chat gets a line, *"liked Crew Nebula for the
-crew"*, from the member who tapped — transparency instead of a quorum. Only
-for a like of a crew: a like of a person gets no line, because a line only for a
-like that stood would tell the crew what the answer hides. Nobody else is told: no push, no bell row, and the card's
-`youLiked` is only ever about your side. Liking twice is liking once. When the
-host turned crews off, every crew like is 403. **30 crew likes a day** per person
-(both doors: a crew, and a person with `asCrewId`), counted before anything is
+**No voting.** Any member of a crew that is here (two or more checked in) waves
+on the crew's behalf; the crew chat gets a line, *"waved at Orbit for the crew"*
+(`kind: crew_wave`), from the member who tapped — transparency instead of a
+quorum. Only for a wave at a crew: a wave at a person gets no line, because a
+line only for a wave that stood would tell the crew what the answer hides.
+Waving twice is waving once. When the host turned crews off, every crew wave is
+403, as it is from outside the room (*"Check in before you wave here."*). **30
+crew waves a day** per person (both doors: a crew, and a person with
+`asCrewId`; never also in the person Wave's W3/W4), counted before anything is
 looked at, as a `429` rate limit (SCRUM-1050).
 
-**Crew waves** (crews 5-A, SCRUM-1094). `…/wave` is the like with the other
-side told: the same row (`crew_likes.is_wave`), body, guardrails, refusals and
-Mix, and the same 30 a day (likes and waves together, never also in the person
-Wave's W3/W4). The waved-at crew's chat gets a system line from the system
-user — *"Nebula waved at your crew"*, `metadata: { kind: "crew_waved", eventId,
-occurrenceId, fromCrewId }`; for a person, *"Lunar Fox waved at the crew"* by their pseudonym
-here, with `fromUserId` = their handle in the event room, which Wave back sends
-to `POST /events/:id/matches/likes` with `asCrewId`. Their card gets
-`wavedAtYou: true` and comes first until they answer; yours `youWaved: true`.
-Your own crew chat says *"waved at Orbit for the crew"* (`kind: crew_wave`). No
-push for a single wave. A wave or a like back makes the one Mix; when a wave
-made it the push is *"Orbit and Nebula both waved. Say hi in the Mix."* and no
-received line is written. A wave over your side's own like from an installed
-build turns it into a wave and tells them once. `…/wave` and `…/like` from
-outside the room are `403` *"Check in before you wave here."*, as is
-`POST /events/:id/matches/likes`.
+**What the other crew sees** (crews 5-A, SCRUM-1094). Its chat gets a system
+line from the system user — *"Nebula waved at your crew"*, `metadata: { kind:
+"crew_waved", eventId, occurrenceId, fromCrewId }`; for a person, *"Lunar Fox
+waved at the crew"* by their pseudonym here, with `fromUserId` = their handle in
+the event room, which Wave back sends to `POST /events/:id/waves` with
+`asCrewId`. Their card gets `wavedAtYou: true` and comes first until they
+answer; yours `youWaved: true`. No push for a single wave. A wave back makes the
+one Mix; the push is *"Orbit and Nebula both waved. Say hi in the Mix."* and no
+received line is written.
+
+**Secret crew likes from before** (the like's address went in SCRUM-663) are
+rows with `crew_likes.is_wave` false: `youLiked` on the card of the side that
+made one, told to nobody. A wave from the other side makes the Mix, and a wave
+over your side's own turns it into a wave and tells them once.
 
 **A `crew_waved` line, per reader** (SCRUM-1110). In `GET
 /chat/groups/:id/messages` it carries `answered: boolean`. For a crew's wave:
-this crew has waved or liked back that night, whether or not a Mix came of it.
+this crew has waved back that night, whether or not a Mix came of it.
 For one person's wave: this crew has a Mix with them. No other line has the
 field. A wave from a crew **you** hid is not in your history, your chat list's
 `lastMessage` or `unreadCount`, or your `chat:message`, and a reply quoting it
@@ -3830,20 +3800,19 @@ has the quote taken down; your crewmates read it, and showing the crew again
 `metadata`, as the history does; a live `crew_waved` is always unanswered.
 
 A crew's wave at one **person** (S5 b2) is `POST /events/:eventId/waves {
-toUserId, asCrewId }`: the crew → person like with `is_wave`, shown to that
+toUserId, asCrewId }`: a `crew_likes` row with `is_wave`, shown to that
 person alone — `crewWaves` on their room list, `crewRooms` on `GET /waves`, a
 `room:crew_wave` ping and `wavedAtYou` on the crew's card — and never a line in
-your crew's chat nor a push (C7). The like's guardrails and the 30 a day apply,
+your crew's chat nor a push (C7). The guardrails below and the 30 a day apply,
 and refusals about your own crew say so (403). Every refusal about THEM — not
 here, not open to crews, a block across the crew, a friend, banned, a forged
 handle — is `{ sent: true, mutual: false }` with nothing stored. Their wave
 back at your crew opens the Mix (`blend` in the response when yours met theirs).
-`matches/likes` with `asCrewId` stays the secret like for installed builds.
 
 **Block on a crew** (owner 2026-11-13) hides that crew from you for good:
 `POST /crews/:id/hide`. Only you — the crew is not told, your crewmates still
 see it, and a Mix it makes with your crew opens for you too. Its card is gone
-from your rooms and your like or wave at it is the 404 of a crew not here.
+from your rooms and your wave at it is the 404 of a crew not here.
 `DELETE` shows it again; `GET /crews/hidden` lists them (a crew that ended is
 not listed). Erased with your account. "Hide this crew tonight" is the app's.
 
@@ -3878,32 +3847,31 @@ stays: one stranger facing a big group is a safety concern, not a size choice.
 
 **Crew ↔ person** has guardrails (§8.3): the person turned on `openToCrews` —
 which lasts until the end of the occurrence they said it at, and `false` clears
-it (403 for their own like until they do — it is their switch); the crew has
+it (403 for their own wave until they do — it is their switch); the crew has
 "Room for one more" (`openToSolo`) and 6 or fewer **active** members (403 for a
-crew member's like until it does); and if the crew is out for dating, the
-person must be too. A crew member's like of a **person** tells them nothing
-about that person: not here, not opted in, not out for dating, kept apart
+crew member's wave until it does). A crew member's wave at a **person** tells
+them nothing about that person: not here, not opted in, kept apart
 from anybody in the crew, or a member of your own crew (by their room handle:
 a 404 said "this handle is in my crew", SCRUM-1476) — each answers
-`{ liked: true, blend: null }`, exactly
-as a like that stood, and nothing is stored. Anything about the other side of a
-like of a **crew** — not here, hidden, a guardrail, anybody on one side kept
+`{ sent: true, mutual: false }`, exactly
+as a wave that stood, and nothing is stored. Anything about the other side of a
+wave at a **crew** — not here, hidden, a guardrail, anybody on one side kept
 apart (a block or a closed conversation) from anybody on the other, two crews
 sharing a member — is the same 404 as a crew that does not exist. The block
-check is asked again inside the transaction that would write the like and the
+check is asked again inside the transaction that would write the wave and the
 Mix: a block landing in between aborts both.
 
-**A like or a wave may stay without a Mix for good** (SCRUM-1631), one liked or
-waved back included, and a wave might not be shown to the side it was for. To the
-side that made it it is a like or a wave like any other, in the answer, on the
-card and in their own crew's chat. A Mix that is open stays open.
+**A wave may stay without a Mix for good** (SCRUM-1631), one waved back
+included, and it might not be shown to the side it was for. To the side that
+made it it is a wave like any other, in the answer, on the card and in their own
+crew's chat. A Mix that is open stays open.
 
-**A Mix.** Crew A liked crew B and B liked A (any members), or a crew and a
-person liked each other: `blends` gets one row — two likes at the same instant
+**A Mix.** Crew A waved at crew B and B waved at A (any members), or a crew and
+a person waved at each other: `blends` gets one row — two waves at the same instant
 still make one, under a lock on the pair and a unique per pair per occurrence —
 and a room of kind `blend`. A Mix between the pair that has closed stays
-their one row for the occurrence: liking again answers `blend: null`. Everyone
-it lets in but the person whose like made it gets `blend` (`blendId`,
+their one row for the occurrence: waving again answers `blend: null`. Everyone
+it lets in but the person whose wave made it gets `blend` (`blendId`,
 `chatGroupId`): *"It's a Mix"*, naming nobody.
 
 **Who is in it: who was here when it matched.** The room gets a member row for
@@ -3935,7 +3903,7 @@ block route opens it for the people that Mix lets in, and for nobody else.
 
 **It closes** 12 hours after the occurrence ends — the door on the clock, the
 sweeper archiving it from `blends.closes_at` (`blends_open_closes_at`) — and
-earlier when either side's crew dissolves or a moderator hides it. Crew likes
+earlier when either side's crew dissolves or a moderator hides it. Crew waves
 that never made a Mix are deleted 12 hours after their occurrence ends.
 
 **The crew reveal is scoped to one Mix** (owner decision (a), C2). In an open
@@ -3963,10 +3931,7 @@ private. Deleting your account deletes your reveals.
 
 | Field | Values | Who sees it |
 |---|---|---|
-| `intent_default` | `dating` · `networking` · `friendship` · `just_here` | the shared subset only, via `sharedIntents` on a match card |
-| `gender` | `woman` · `man` · `non_binary` · `prefer_not_to_say` | **nobody but the owner** |
-| `interested_in` | array of the same values | **nobody but the owner** |
-| `orientations` | array of `straight` · `gay` · `lesbian` · `bisexual` · `pansexual` · `queer` · `asexual` · `prefer_not_to_say` — **up to three**, distinct, and `prefer_not_to_say` alone | **nobody but the owner**, unless `show_orientation` *and* `maySeeIdentity` |
+| `intent_default` | `networking` · `friendship` · `just_here` | the shared subset only, via `sharedIntents` on a match card |
 | `work_field` | a slug from `GET /work-fields` | anyone who can see the profile |
 | `languages` | up to five slugs from `GET /profile-options` (besides English; `kannada_learning` is "Learning Kannada") | as a shared line on a card (Tier B); the labels to whoever can see who you are |
 | `home_state` | a region slug from `GET /profile-options` (an Indian state or union territory, a Canadian province or territory), or `abroad`. With a home city in a country that has its own lists (India, Canada) the slug must be one of **that country's** (the city sent in the same save, else the one on file): otherwise 400 `VALIDATION_ERROR` "Not a province we list for your home city". With no home city, any region we list (installed builds) | the same |
@@ -4027,9 +3992,6 @@ your check-ins the query happened to return. Until now the default could **only*
 through that route with `remember: true`, which 403s without a check-in — so a
 stable fact about a person was unrecordable until they had walked into a venue.
 
-`gender` and `interested_in` are matching inputs, never card content. They are
-absent from every response but the owner's, and a match card carries neither.
-
 `reveal_by_default` is deliberately **not** settable here. Being named in a room
 has to be something a person did in that room, not a profile switch they flipped
 once — see `PUT /events/:eventId/matches/preferences`.
@@ -4059,8 +4021,7 @@ where it makes sense: at the door of the first room.
 app asks *"Why do you go out?"* and sends the answer with **`rememberIntent:
 true`** on `PUT /events/:eventId/matches/preferences`, which writes both the
 per-event intent and the default. After that it is `false` at every later door,
-and re-checking in to a room already answered for does not ask again. An
-under-18 profile is refused `dating` on that PUT (403), as everywhere else.
+and re-checking in to a room already answered for does not ask again.
 
 **`remember` on the preferences route is split.** It set *both*
 `intent_default` and `reveal_by_default`, while the app renders that switch
@@ -4070,72 +4031,28 @@ different screen. Send `rememberIntent` or `rememberReveal`. `remember` is still
 accepted and still means both, because a build in the store is a client you
 cannot upgrade.
 
-### Dating compatibility is a tag filter, not a pool filter
+### Dating answers are accepted and not stored
 
-`lib/matches.ts` never read gender, so a straight man who ticked dating got
-**"Both open to dating"** on cards for other straight men.
+Dating is not offered in 1.0. Installed builds still send its answers, so a
+request that carries them is not refused, at any age:
 
-The fix removes the **tag**, never the person. Everyone stays in the list — two
-men who both ticked dating still match on interests and on networking — and what
-changes is whether `dating` appears in `sharedIntents`. A hard filter here would
-be *"the partition the one-pool decision exists to avoid"*, and it would also
-mean a card whose absence discloses something. It follows that a card reading
-"Both open to dating" has already had compatibility checked, so it never has to
-state anyone's gender to be accurate.
-
-Compatibility is **mutual**: `A.gender ∈ B.interested_in && B.gender ∈
-A.interested_in`. Anything undeclared **fails closed** — no tag, person still
-listed.
-
-**Under 18, none of this is collected.** `orientations`, `interested_in` and
-`show_orientation` exist for dating, and dating is 18+, so `PUT /profiles/:id`
-answers **403** `Orientation and who you're interested in are for 18+ only.` for
-a profile under 18 (`Add your age to your profile first.` when the age is
-unknown), and an age that drops below 18 clears all three on the row. The app
-does not show the Orientation step to a minor.
-
-**`interested_in` is what matching reads; `orientations` is what someone calls
-themselves.** Both are stored, because the labels only *sometimes* imply the
-set:
-
-| Sent | Result |
+| Sent | What happens |
 |---|---|
-| `interested_in` explicitly | stored as given — **client always wins** |
-| `gender` + `orientations`, every label unambiguous | derived and stored |
-| `gender` + `orientations`, any label ambiguous | **column untouched** — the app asks directly |
+| `dating` in `intent_default`, in the per-event `intent` (with or without `remember`) or in a crew's `intent` | dropped; the other intents are saved |
+| an item of `looking_for` with the word "dating" in it, in any case | dropped; the other items are saved, in order |
+| `gender`, `interested_in`, `show_orientation`, `orientations`, and the older singular `orientation` | ignored |
 
-Ambiguous means what it says: "straight" plus "non-binary" has no defined target
-set, and neither do `pansexual` or `queer`, which are identities rather than
-tables. `asexual` derives to an **empty** set — a complete answer, not a missing
-one. Sending only one of the pair re-derives against the stored other, so saving
-gender and orientation in two steps ends up where sending both would.
+The save answers **200** with what is on file, never an echo of what was sent.
 
-**More than one label unions.** People hold more than one — "queer" alongside
-"bisexual", "asexual" alongside a romantic orientation — so `orientations` takes
-up to three and `interested_in` is the union of what they imply. Never the
-intersection: adding a label must not narrow the pool, because nobody picks a
-second word for themselves in order to be shown fewer people. A biromantic
-asexual person is the case that settles it — `asexual` alone derives `[]`, and
-an intersection would delete a real combination down to nobody.
+Somebody whose only intent was `dating` is somebody who has not stated one:
+`intentNeeded` is `true` at the door, their match card shares no intent, and the
+Lobby asks why they go out.
 
-**One unrecognised label makes the whole derivation unknown.** If any single
-label returns "ask", so does the set, rather than unioning the ones that
-resolved. A woman who picked `straight` and `queer` would otherwise derive from
-`straight` alone and be pinned to `["man"]`, having just said in her second
-label that this is not the whole picture.
-
-`prefer_not_to_say` cannot be combined with anything — the same rule
-`intentsAreCoherent` applies to `just_here`. Declining to answer is not a fourth
-thing you are.
-
-**The singular `orientation` is deprecated and still accepted**, writing one
-label into `orientations`; a singular `null` clears them. It is kept because
-dropping it fails silently — an old client's save would return 200 and store
-nothing. Send `orientations`.
-
-The precedence is the load-bearing part. Two writers to one column with no
-ordering is how a hand-picked preference gets silently replaced by a derived
-empty set on the next save.
+Your own `GET /profiles/:userId` keeps the keys `gender` (`null`),
+`interested_in` and `orientations` (`[]`) and `show_orientation` (`false`),
+because installed builds read them. Nobody else's profile carries any of the
+four, `dating` is in no `sharedIntents` and no crew's `intent`, and ranking does
+not read it.
 
 ### Field of work
 
@@ -4222,14 +4139,9 @@ and only the second is worth blocking.
 
 ### Broadcasting into an event's room
 
-`POST /events/:eventId/announce` takes a `kind`, defaulting to `announcement`
-(any other value is a 400 `kind is announcement or system`):
-
-| kind | who | media |
-|---|---|---|
-| `announcement` | `canEdit` — the organising org, or an `app_admin`. **Not** the venue owner | no: 400 `Announcements carry text only` |
-| `system` | `app_admin` only — it speaks as Blend'n | no: 400, as above |
-| `sponsored` | nobody: **400** `Sponsored content goes out through a campaign`, nothing written | — |
+An announcement is sent from the dashboard, by `POST /api/events/:id/announcements`:
+`canEdit` — the organising org, or an `app_admin`, **not** the venue owner — and
+text only. The mobile door, which also took `system`, went in SCRUM-663.
 
 **Sponsored content reaches a room only through a campaign** (SCRUM-1070,
 D-050): `/api/events/:id/sponsored-messages` on the dashboard, sent by
@@ -4237,18 +4149,10 @@ D-050): `/api/events/:id/sponsored-messages` on the dashboard, sent by
 at most one sponsored post every 20 minutes and every send is counted. The
 gate below (`may_sponsor` and an approved placement) is that path's.
 
-**This route used to compare two user ids.** `event.organizer_id !== caller.id`,
-which is exactly the mistake `lib/rbac.ts` exists to end: an `app_admin` could
-not announce, and a colleague at the organising org was refused for not being the
-row's creator. `organizer_id` still records who *created* an event — a different
-question, still useful for audit.
-
 **A venue owner operates an event in their building and does not announce into
 it** (R37). Every announcement is signed with the organising org's name, so one
-from the venue would speak for somebody else. The dashboard composer and
-`/api/events/:id/announcements` always required `canEdit`; this table said
-`canOperate` until SCRUM-335, which let a venue owner post polls through
-`createPoll`. A venue owner who hosts their own event is its organizer and
+from the venue would speak for somebody else. A poll takes `canEdit` too
+(`createPoll`, SCRUM-335). A venue owner who hosts their own event is its organizer and
 announces as one.
 
 **Why `sponsored` needs its own flag.** It is a claim that somebody *paid*. If
@@ -4433,28 +4337,6 @@ This is the same failure shape as a `?workField=` query parameter, which is why
 the client filters the payload it already holds instead: a feature meant to *use*
 the data must not become the thing that leaks it.
 
-### Dating is 18+
-
-Enforced on **both** write paths — `PUT /profiles/:userId` and
-`PUT /events/:eventId/matches/preferences` — because a gate on one of two is not
-a gate, and the per-event route also writes the profile default via
-`remember: true`. `PUT /profiles/:userId` applies it to `looking_for` as well:
-that field is free text, so `"dating"` is matched in any case and spacing, and
-an age that drops below 18 takes it out of `looking_for` (the other choices
-stay) as it does out of `intent_default` (SCRUM-294). Refused with **403** and a
-message that names the rule:
-
-```json
-{ "success": false, "error": "Dating is for 18+ only. Your other choices are fine." }
-```
-
-**An unknown age is refused too**, with different words (`"Add your age to your
-profile before choosing dating."`) because the user's next action differs. This
-matters more than it looks: `profiles.age` is nullable, OAuth accounts are
-created without one, and in JavaScript `null < 18` is `true` — so the obvious
-check admits exactly the case it was written to stop. The rule lives in
-`lib/age.ts` and is tested there.
-
 ### The age is derived, never remembered
 
 `PUT /profiles/:userId` accepts **`dateOfBirth`** as `"YYYY-MM-DD"`, and it is
@@ -4464,7 +4346,7 @@ turned back into a date.
 
 Why it exists: **`profiles.age` was a snapshot that started decaying the day it
 was taken.** Nothing ever rewrote it, so someone who signed up at 17 was refused
-every 18+ event and the dating tag a year later, indefinitely, and the only way
+every 18+ event a year later, indefinitely, and the only way
 out was to lie about their age — the opposite of what the gate wants. A birth
 date does not go stale.
 
@@ -4494,11 +4376,11 @@ date under 18 is not malformed: it locks the account (below).
 
 Five consequences worth knowing about:
 
-- **Age and intent may be sent together.** The gate reads the age *after* the
-  request, so the onboarding screens can save both in one call. Works with
+- **Age and `onboarded: true` may be sent together.** The gate reads the age
+  *after* the request, so the onboarding screens can save both in one call. Works with
   `dateOfBirth` in place of `age`, with the same precedence as everywhere else.
-- **A new age or `dateOfBirth` under 18 locks the account** (D-027), so
-  "set 25, tick dating, set 15" never lands. The answer is **403** `FORBIDDEN`,
+- **A new age or `dateOfBirth` under 18 locks the account** (D-027). The answer
+  is **403** `FORBIDDEN`,
   `reasonCode` `AGE_RESTRICTED`, “Blend’n is for people 18 and over. If your
   date of birth is wrong, write to grievance@blendn.app.”, and nothing else the
   request carried is written. `profiles.under_18_since` is set (a stamp already
@@ -4544,10 +4426,9 @@ Five consequences worth knowing about:
   above, as here.
 - **Nobody starts contact with an account that cannot take part**: deleted,
   suspended, or stamped as known to be under 18 (`REACHABLE`,
-  `lib/room-people.ts`). `POST /conversations`, `POST /message-requests`,
-  accepting a message request or a Lobby ask from one, a friend request (by
-  match or invite link), opening a friend's DM, a wave, a like, a crew invite,
-  a crew's like of a person and asking a Lobby post's author each answer such
+  `lib/room-people.ts`). `POST /message-requests`, accepting a message request or a Lobby ask from one, a friend request (by
+  match or invite link), opening a friend's DM, a wave, a crew invite,
+  a crew's wave at a person and asking a Lobby post's author each answer such
   an account exactly as they answer an id nobody has, and write nothing.
 - **Such an account is listed and answered as a deleted one is** (`REACHABLE`).
   It is in no list that shows a person: `GET /friends` (and its `count`),
@@ -4565,40 +4446,6 @@ Five consequences worth knowing about:
   nothing; reading the thread's history is unchanged. Declining its message
   request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
-- **Check-in filters rather than refuses.** A profile written before this rule
-  can still carry `dating`; copying it onto a check-in row drops it silently,
-  because nobody should be kept out of a room over a stale profile field.
-
-### Orientation is shown only when two things are true
-
-`profiles.show_orientation` defaults **false** and is settable on
-`PUT /profiles/:userId`. When it is true, `GET /profiles/:userId` returns
-`orientations` — **and only to callers who also pass `maySeeIdentity`**.
-
-Two gates, because they answer different questions:
-
-| Gate | Question |
-|---|---|
-| `show_orientation` | may this be shown at all? |
-| `maySeeIdentity` | shown to *whom*? |
-
-**Why the second one exists.** The design asked for a single "show on profile"
-switch, which would publish orientation to any caller holding a token. This API
-withholds someone's real name and photograph from anyone who has not matched,
-opened a conversation, or been revealed to — so a field more sensitive than a
-name cannot be less protected than one. Co-presence at an event is enough to
-send a message request; it is not enough to learn who someone is, and it is not
-enough for this.
-
-**Why the first one exists.** Orientation is special-category data under GDPR
-Article 9. The lawful basis for showing it is explicit consent, and a column
-that defaults on is not consent. It resets to false on account deletion.
-
-`gender` and `interested_in` stay withheld from everyone regardless. They are
-matching *inputs*; the compatibility they compute surfaces as a tag on a card —
-"Both open to dating" — never as the values behind it. That separation is not
-incidental: the allow-list this sits in was written because a deny-list once
-shipped `orientation` and `gender` together to any authenticated caller.
 
 ### Events can require a minimum age
 
@@ -4607,7 +4454,7 @@ shipped `orientation` and `gender` together to any authenticated caller.
 - **Check-in returns 403 with `errorCode: "AGE_RESTRICTED"`** — this is the real
   door, and it refuses an unknown age as well as one below the line. An age that
   is not on file adds `reasonCode: "AGE_UNKNOWN"` (same `errorCode`, same sentence): the one the person can fix.
-- **The events list and search omit the event** for anyone whose stated age is
+- **The events list omits the event** for anyone whose stated age is
   below it. An unknown age does **not** hide restricted events: OAuth accounts
   have no age, and hiding them all would empty the feed to punish a missing
   field. Discovery is permissive, the door is not.
@@ -4640,12 +4487,16 @@ It returns with the invite that makes it true (SCRUM-147).
 
 **Retired 2026-09-18 (SCRUM-166):** `GET /events/:id/analytics`,
 `GET /events/:id/checkins/export`, `POST /events/:id/clone` — no client
-called them; the dashboard owns each job. `PATCH`/`DELETE /events/:id` and
-`POST /events/:id/announce` stay: the app's organizer tray calls them, and
-`mobile-organiser-routes.itest.ts` holds their organisation-shaped rules.
+called them; the dashboard owns each job.
+
+**Retired 2026-12 (SCRUM-663):** the addresses no build calls any more, among
+them `PATCH`/`DELETE /events/:id` and `POST /events/:id/announce`: the dashboard's
+own routes hold the organisation-shaped
+rules (`event-org-rights.itest.ts`). `__tests__/dead-addresses.test.ts` is the
+list.
 
 **Status moves** (`lib/event-status-move.ts`). The dashboard `POST /api/events`
-and `PATCH /api/events/:id`, and the mobile `PATCH /events/:eventId`, take a
+and `PATCH /api/events/:id` take a
 status only along these moves; anything else is a **400** with a sentence:
 a new event is `draft` or `published`; `published` only from `draft`;
 `draft` only from `published` (unpublishing); `cancelled` from `published`,
@@ -4683,9 +4534,9 @@ of a delisted event opens the plain form.
 
 **A suspended organizer's events are drafts** (SCRUM-8). Suspending an
 organisation flips its published events to `draft` and reinstating flips them
-back, so everything above applies: absent from `GET /events` and
-`/events/search`, 404 on `GET /events/:id` and every participation write, the
-roster 404, the chat/counter/roster rooms refuse to join, and a message into
+back, so everything above applies: absent from `GET /events`,
+404 on `GET /events/:id` and every participation write, the
+chat/counter/roster rooms refuse to join, and a message into
 the room is refused with *"This event is no longer available."* RSVPs and
 check-ins survive the suspension. People who had RSVP'd to one not yet over get
 one `event_update` notification saying so.
@@ -4722,14 +4573,14 @@ variants of the four — nested and camelCased — and matching none of them, so
 They are returned **only to the profile's owner**. Whether someone has push on,
 or shares their distance, is a statement about how careful they are being and is
 not other attendees' business. `show_online` is honoured by the three surfaces where another attendee can
-see that you are in a room: `GET /events/:eventId/checkins` (the roster),
-`GET /events/:eventId/matches` (the grid), and the live arrival on the socket —
+see that you are in a room: `GET /chat/groups/:id/participants` (an event room's
+people list), `GET /events/:eventId/matches` (the deck), and the live arrival on the socket —
 no `event:room:checkin` is sent for you (SCRUM-620). With it off you are **counted and
 not listed** — the room's numbers include you, nobody is offered your card, and
-nobody can like you: `POST /events/:eventId/matches/likes` answers `404 User not found`
-for you, by handle or raw id, as for an id nobody has, and a crew's like of you writes
+nobody can wave at you: `POST /events/:eventId/waves` answers `403 RECIPIENT_NOT_HERE`
+for you, by handle or raw id, as for an id nobody has, and a crew's wave at you writes
 nothing (SCRUM-669), and nobody can send you a message request: `POST /message-requests`
-answers the same `404` (SCRUM-904), although a chat message hands out your room handle.
+answers `404` as for an id nobody has (SCRUM-904), although a chat message hands out your room handle.
 Chat is unaffected: posting a message is its own choice to be seen.
 
 ---
@@ -4991,7 +4842,7 @@ shows no card. A host note alone is content, and the card is just the note
 (design H-A, picked 2026-11-06).
 
 **Names on the screens** (owner, 2026-11-06): "the Lobby" and "the room"
-(lowercase), "Posting as" in the composer and "Sending as" on likes, "asks" in
+(lowercase), "Posting as" in the composer and "Sending as" on waves, "asks" in
 the Lobby ("Requests" stays for DMs), the filters "Mine" and "Replies to me",
 and "room name" for your pseudonym. Picked designs: L-A cards, P-A preview card,
 C-A one-sheet compose, H-A "From the Lobby" pinned at the top of the room.
@@ -5228,9 +5079,9 @@ refusing to let it be answered would leave one unanswered ask on a Tuesday
 costing a fifth of every future Lobby, for ever.
 
 **Accepting opens a conversation**, pseudonymous and scoped to the event, and it
-needs no exception to the co-presence rule. `mayConverse` requires having been in
-the same room *and* returns true when a conversation already exists — so opening
-one is enough and every later check passes on the strength of the row. The plan
+needs no exception to the co-presence rule, which is asked of a message request:
+a conversation that exists is answered on the strength of its row, so opening one
+is enough. The plan
 anticipated a distinct conversation kind that graduates; it is not needed.
 
 The conversation carries `origin_board_request_id`, and the reason is worth
@@ -5329,7 +5180,6 @@ not exist yet; see `docs/MODERATION_RESPONSE.md`.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/categories` | List all categories |
-| GET | `/amenities` | The amenity vocabulary — what an event can say it offers |
 | GET | `/work-fields` | The eighteen coarse fields of work, as `{ slug, label }` |
 | POST | `/checkins/inside` | Which places am I inside — see "POST /checkins/inside" under Venues |
 | GET | `/checkins/active` | Get user's active check-ins. Each carries `kind` (`venue_day` is a Go Live: label it by `event.venueName`), `venueId` (the venue a Go Live is at, to extend or go again; null at an event), `expiresAt` (a Go Live's end; null at an event) and `stay`. A Go Live past its end is never listed, swept or not |
@@ -5342,8 +5192,8 @@ not exist yet; see `docs/MODERATION_RESPONSE.md`.
 
 ### Amenities
 
-`GET /amenities` returns the seeded vocabulary; `GET /events/:id` returns what
-the organizer ticked for that event. **The list endpoint does not carry them** —
+The vocabulary is seeded; `GET /events/:id` returns what the organizer ticked for
+that event. **The list endpoint does not carry them** —
 the cards draw none, and `/events` is the hottest endpoint in the product.
 
 **A vocabulary, not free text.** `events.house_rules` already exists and is a
@@ -5410,7 +5260,7 @@ them any more. Rows written before that are hidden, and retention removes them.
 | A crew invite | The friend invited (`crew_invite`, `crewId`), naming nobody | One each |
 | "Going together" | Every other crew member who has not muted the crew chat or blocked the planner (`crew_here`, `kind: "crew_plan"`, `crewId`, `chatGroupId`), once per crew per night; "Priya wants to go together. Open the crew to see the night." — no place | One each |
 | "We're here" / "With {crew}" at the hold | Every other crew member who has not muted the crew chat or blocked the tapper (`crew_here`, `crewId`, `chatGroupId`, `occurrenceId`, `count`), once per person per night; "Priya and Arjun are in. Hold to Blend’n when you get there." — who is in by first name, never who is not, no place | One each |
-| A Mix | Everyone the Mix room lets in, but the person whose like made it (`blend`, `blendId`, `chatGroupId`); no name, nothing about who liked first | One each |
+| A Mix | Everyone the Mix room lets in, but the person whose wave made it (`blend`, `blendId`, `chatGroupId`); no name, nothing about who waved first | One each |
 | An event you checked in to ends | Everyone with a check-in row, once per event, at 10:00 on the event's clock the morning after it ends (the first 10:00 after `end_time`: a night ending at 01:00 is asked at 10:00 that day, one ending at 18:00 at 10:00 the next; only events that ended in the last 34 hours; an unknown time zone reads as UTC). `data: { type: "rating_request", eventId }` → the app opens `/rate/[eventId]`. People with a mutual like to rate (blocks excluded) get "rate the people you met"; the rest "rate the night"; somebody who already rated and has nobody to rate is skipped | `rate:{eventId}` on `events`, replaced in place |
 
 A room you muted (`POST /chat/groups/:id/mute`) sends you neither the reply push

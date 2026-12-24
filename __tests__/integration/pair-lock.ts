@@ -23,6 +23,17 @@ export async function untilQueuedOnARow(finished: () => boolean = () => false): 
   throw new Error("nothing ever waited for the row")
 }
 
+/** Resolves once `n` queries in this database wait for a lock of any kind, or `finished()` is true. */
+export async function untilWaiting(n: number, finished: () => boolean = () => false): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (finished()) return
+    const [{ waiting }] = await db.$queryRaw<{ waiting: bigint }[]>`SELECT count(*) AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+    if (Number(waiting) >= n) return
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error(`fewer than ${n} queries ever waited`)
+}
+
 /**
  * Hold the pair's lock — the one an unmatch, a block, a request and an accept
  * all take — start `operation`, wait until it is really queued behind it (read

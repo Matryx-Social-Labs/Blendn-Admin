@@ -26,7 +26,6 @@ function candidate(over: Partial<MatchCandidate> & { userId: string }): MatchCan
     interestIds: [],
     intents: [],
     workField: null,
-    dating: { gender: null, interestedIn: [] },
     insideNow: true,
     checkedInAt: T0,
     revealed: false,
@@ -50,7 +49,6 @@ const viewer = {
   interestIds: ["music", "techno", "modular", "boardgames"],
   intents: ["networking"] as Intent[],
   workField: null,
-  dating: { gender: null, interestedIn: [] },
 }
 
 const rank = (candidates: MatchCandidate[]) =>
@@ -89,7 +87,7 @@ describe("rarity beats raw overlap", () => {
 describe("intent shapes the order and never filters", () => {
   it("prefers someone here for the same reason", () => {
     const ranked = rank([
-      candidate({ userId: "other", interestIds: ["techno"], intents: ["dating"] }),
+      candidate({ userId: "other", interestIds: ["techno"], intents: ["friendship"] }),
       candidate({ userId: "same", interestIds: ["techno"], intents: ["networking"] }),
     ])
     expect(ranked[0].userId).toBe("same")
@@ -322,7 +320,7 @@ describe("a room where nobody has structured interests", () => {
   const emptyRoom = [
     candidate({ userId: "a", intents: ["networking"], checkedInAt: new Date(T0.getTime() - 60_000) }),
     candidate({ userId: "b", checkedInAt: T0 }),
-    candidate({ userId: "c", intents: ["dating"], insideNow: false, checkedInAt: T0 }),
+    candidate({ userId: "c", intents: ["friendship"], insideNow: false, checkedInAt: T0 }),
   ]
 
   it("still returns everyone rather than an empty screen", () => {
@@ -391,7 +389,7 @@ describe("housekeeping", () => {
 
 describe("intent falls back to the profile default", () => {
   it("uses the per-event choice when there is one", () => {
-    expect(effectiveIntents(["dating"], ["networking"])).toEqual(["dating"])
+    expect(effectiveIntents(["friendship"], ["networking"])).toEqual(["friendship"])
   })
 
   it("falls back when they did not choose for this event", () => {

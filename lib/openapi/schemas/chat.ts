@@ -180,7 +180,7 @@ export const ChatGroupSchema = z
     fromMatch: z
       .boolean()
       .describe(
-        "Opened from a mutual like rather than an accepted message request. Not derivable client-side: `theyRevealed` is true for BOTH a never-pseudonymous conversation and a revealed match, so it cannot tell them apart."
+        "Opened from a mutual wave rather than an accepted message request. Not derivable client-side: `theyRevealed` is true for BOTH a never-pseudonymous conversation and a revealed match, so it cannot tell them apart."
       ),
     lastMessage: z
       .object({
@@ -262,7 +262,7 @@ export const ChatRoomListItemSchema = z
         content: z.string(),
         type: z
           .string()
-          .describe("The message's kind. A crew's \"liked … for the crew\" line is `system` (metadata kind `crew_like`): preview it without \"You:\". Additive."),
+          .describe("The message's kind. A crew's \"waved at … for the crew\" line is `system` (metadata kind `crew_wave`; `crew_like`, \"liked …\", from before): preview it without \"You:\". Additive."),
         createdAt: z.string().datetime(),
         user: z
           .object({ id: RoomUserRefSchema, name: z.string() })
@@ -390,7 +390,7 @@ export const ConversationSchema = z
   .object({
     id: z.string().uuid(),
     otherUser: DmUserSchema,
-    fromMatch: z.boolean().describe("Opened from a mutual like rather than an accepted message request."),
+    fromMatch: z.boolean().describe("Opened from a mutual wave rather than an accepted message request."),
     pseudonymous: z
       .boolean()
       .describe(

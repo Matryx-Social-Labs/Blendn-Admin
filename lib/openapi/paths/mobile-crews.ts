@@ -33,7 +33,7 @@ const CREW_TEXT_UNCHECKED = {
   ...json(ErrorResponseSchema),
 }
 
-const Intent = z.enum(["dating", "networking", "friendship", "just_here"])
+const Intent = z.enum(["networking", "friendship", "just_here"])
 const Tag = z
   .object({
     slug: z.string().describe("An old curated slug as stored (`quiz-team`), or a crew's own tag case-folded (`sundayrunclub`): the dedupe key"),
@@ -103,7 +103,7 @@ const CrewCardSchema = z
     tags: z.array(Tag),
     intent: z.array(Intent),
     youLiked: z.boolean().describe("Whether your side liked or waved at this crew tonight. Never whether they liked you"),
-    youWaved: z.boolean().describe("Whether your side waved at this crew tonight (\"✓ Waved\"). A like from an installed build is `youLiked` only"),
+    youWaved: z.boolean().describe("Whether your side waved at this crew tonight (\"✓ Waved\"). A secret like from before is `youLiked` only"),
     wavedAtYou: z
       .boolean()
       .describe(
@@ -124,7 +124,7 @@ const CrewCardSchema = z
 const CrewFields = {
   name: z.string().min(2).max(32),
   bio: z.string().max(140).nullable().optional(),
-  intent: z.array(Intent).optional(),
+  intent: z.array(z.enum(["dating", ...Intent.options])).optional().describe("`dating` is accepted and not stored; the others are saved"),
   tags: z
     .array(z.string())
     .max(CREW.MAX_TAGS)
@@ -389,7 +389,7 @@ registry.registerPath({
     "at this occurrence — derived, never stored. Never your own crews (those are `myCrews`), never a hidden crew, never a crew with any member " +
     "kept apart (a block or a closed conversation, either way) from you or any member of your crews here, never one with somebody you reported in it. Without a crew of your own here " +
     "you see crews only after opting in (\"Open to joining a crew tonight\", for the night you said it), and only crews with room for one more " +
-    "no bigger than 6, and not out for dating unless you are too. Cards carry counts, never people. Most here first, a page at a time. `crewsEnabled: false` when the host turned crews off.",
+    "and no bigger than 6. Cards carry counts, never people. Most here first, a page at a time. `crewsEnabled: false` when the host turned crews off.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -456,7 +456,7 @@ registry.registerPath({
     "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave back opens the one Mix (`blend`), and " +
     "pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line; two waves at the same instant still make one, and a Mix " +
     "between you that has closed answers `blend: null`. Its room is the people checked in on either side at that moment (and the person): " +
-    "somebody who arrives later is not in it. A like from an installed build counts as a wave nobody was told of: a wave back at it opens " +
+    "somebody who arrives later is not in it. A secret like from before (SCRUM-663) counts as a wave nobody was told of: a wave back at it opens " +
     "the Mix, and a wave over your side's own tells them once. Waving twice is waving once. A wave may stay without a Mix for good, one " +
     "waved back included, answered like any other. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
     "`answered` (this crew has waved back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
@@ -482,7 +482,7 @@ registry.registerPath({
   description:
     "Owner 2026-11-13: a crew's Block hides that crew from you, never a block of its members. Only you: the crew is not told, your " +
     "crewmates still see it, and a Mix it makes with your crew opens for you as for everyone. Its card is gone from every room for you, " +
-    "and your like or wave at it is the 404 of a crew not here. Hiding twice is hiding once. 404 for a crew that is not there, has " +
+    "and your wave at it is the 404 of a crew not here. Hiding twice is hiding once. 404 for a crew that is not there, has " +
     "ended, or is yours. \"Hide this crew tonight\" is the app's alone.",
   security: bearerAuth,
   request: { params: z.object({ crewId: z.string().uuid() }) },

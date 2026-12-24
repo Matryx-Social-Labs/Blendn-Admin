@@ -82,7 +82,8 @@ What each step asks: `basics` the name, gender and date of birth;
 (`intent_default`) and how you enter rooms (`reveal_by_default`); `details`
 interests and a bio; `media` photos; `location` the location permission
 (`share_location`). Push is not a step: the app asks for it in context, the
-first time it pays off.
+first time it pays off. Gender and orientations are accepted and not stored
+(`docs/API.md`, "Dating answers are accepted and not stored").
 
 **History.** The eight screens that once stood here, two of which discarded what
 they collected, were deleted on 2026-08-10 with the gate that sent people to
@@ -99,7 +100,7 @@ and writes both the free-text `profiles.interests` and the structured
 |---|---|
 | Designed | Feed · Explore · **Create** · **Circles** · Me (p7). Search, filters, a **map** |
 | Built | Events · Match · Chat · Profile. No search, no filter, no map |
-| Served | `/events` with category, date, distance filters; **`/events/search` exists and is never called** |
+| Served | `/events` with search, category, date, distance filters |
 
 **Gaps:** map needs a viewport/bounding-box query, since a map pans rather than
 searching a radius (superseded 2026-10-01: the existing `radius` filter serves
@@ -164,11 +165,8 @@ identity conflict — see below.
 | | |
 |---|---|
 | Designed | Shared-interest chips, mutual connections, occupation subtitle (p13); swipe deck (p28) |
-| Built | Calls `/checkins` — the wrong endpoint. **Renders blank avatars on production** |
-| Served | `/events/:eventId/matches`, `/matches/likes`, `/matches/preferences` — all unused |
-
-`/checkins` stopped returning `image` in v0.46.0 when it stopped handing out real
-names and photos. Correct change; the app was never updated.
+| Built | The deck from `/matches`, with Wave |
+| Served | `/events/:eventId/matches`, `/matches/preferences`, `/waves` |
 
 `sharedInterests` comes back as **names**, ready to render. There is no score and
 will not be a raw one — **a coarse band** (Strong / Good / Some) was agreed

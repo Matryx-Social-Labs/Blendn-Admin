@@ -1,4 +1,5 @@
 // Relative imports throughout — see lib/conversations.ts.
+import { stripDating } from "../age"
 import { blockCounterparties, firstReportsBetween, isAfterReport, keptApartIn } from "../conversations"
 import { CREW } from "../constants"
 import { db } from "../db"
@@ -69,19 +70,13 @@ export async function membersOf(crewIds: readonly string[]): Promise<Map<string,
 
 /**
  * Whether a crew and one person may match at all (§8.3, the research's
- * guardrails): the crew has room for one more, is no bigger than
- * `CREW.MAX_SOLO_MATCH` active members, and dating is out unless both chose it
- * — a group approaching one person romantically is the scenario women report
- * as unsafe. The person's own opt-in ("Open to joining a crew tonight") is
- * asked separately, because it is theirs to give. Pure.
+ * guardrails): the crew has room for one more and is no bigger than
+ * `CREW.MAX_SOLO_MATCH` active members. The person's own opt-in ("Open to
+ * joining a crew tonight") is asked separately, because it is theirs to give.
+ * Pure.
  */
-export function crewMayMeetSolo(
-  crew: { open_to_solo: boolean; intent: readonly string[] },
-  size: number,
-  personIntents: readonly string[]
-): boolean {
-  if (!crew.open_to_solo || size > CREW.MAX_SOLO_MATCH) return false
-  return !crew.intent.includes("dating") || personIntents.includes("dating")
+export function crewMayMeetSolo(crew: { open_to_solo: boolean }, size: number): boolean {
+  return crew.open_to_solo && size <= CREW.MAX_SOLO_MATCH
 }
 
 /**
@@ -223,7 +218,7 @@ export type CrewsAtEvent =
  * - A caller here without a crew of their own sees crews only after opting
  *   in ("Open to joining a crew tonight", until the end of the occurrence they
  *   said it at), and then only crews they may meet (`crewMayMeetSolo`: room
- *   for one more, ≤ 6, dating only if both chose it — §8.3).
+ *   for one more, ≤ 6 — §8.3).
  * - Most here first, then by id, a page at a time.
  *
  * A fixed handful of set-based reads however many crews are here (the PR
@@ -274,7 +269,7 @@ export async function crewsAtEvent(
     const me = await intentsAt(eventId, viewerId)
     viewerIntents = me.intents
     visible = me.openToCrews
-      ? visible.filter((c) => crewMayMeetSolo(c, members.get(c.id)?.length ?? 0, me.intents))
+      ? visible.filter((c) => crewMayMeetSolo(c, members.get(c.id)?.length ?? 0))
       : []
   }
 
@@ -334,7 +329,7 @@ export async function crewsAtEvent(
       size: members.get(c.id)?.length ?? 0,
       presentCount: presentCount(c.id),
       tags: tagView(c.tags),
-      intent: c.intent,
+      intent: stripDating(c.intent),
       youLiked: liked.has(c.id),
       youWaved: waved.has(c.id),
       wavedAtYou: wavedAtYou.has(c.id),

@@ -2,7 +2,7 @@
 // __tests__/server-import-boundary.test.ts.
 import { Prisma, type board_request_status } from "@prisma/client"
 
-import { ageFrom } from "./age"
+import { ageFrom, stripDating } from "./age"
 import { preferredPseudonymFor, pseudonymSchemeAt, pseudonymSchemeFor } from "./anonymous-names"
 import {
   mayPostToBoard,
@@ -250,7 +250,7 @@ export async function boardWriteDenial(
       // Derived, never the stored column — see lib/age.ts.
       age: ageFrom(profile ?? null),
       interestCount: interests,
-      intentCount: profile?.intent_default?.length ?? 0,
+      intentCount: stripDating(profile?.intent_default ?? []).length,
     },
     { outstandingRequests: outstanding, requestsThisWeek: thisWeek }
   )
