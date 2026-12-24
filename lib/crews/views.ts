@@ -11,7 +11,7 @@ import { blocksBetween } from "./blocks"
 import { CREW_TAG_IDEAS, openInviteWhere, tagView } from "./crews"
 import { crewPlansOf } from "./plans"
 import { crewBadges, nightsTogether } from "./signals"
-import { REACHABLE } from "../room-people"
+import { isReachable, REACHABLE, reachableSelect } from "../room-people"
 
 /**
  * Crews as their own members see them (`GET /crews`, `GET /crews/:id`).
@@ -157,13 +157,14 @@ function crewView(
   }
 }
 
-/** The crew's members the invite door reads: everybody still here (`REACHABLE`: not deleted, suspended or locked). */
-const ACTIVE_MEMBERS = { where: { user: REACHABLE }, select: { user_id: true } } as const
+/** The crew's members the invite door reads: everybody, and whether each can still be reached (`isReachable`). */
+const DOOR_MEMBERS = { select: { user_id: true, user: { select: reachableSelect } } } as const
+type DoorMember = { user_id: string; user: Parameters<typeof isReachable>[0] }
 
 /**
  * Would the accept take this invite (`acceptCrewInvite`, step 9 review H4)?
  * Whoever sent it is still in the crew and still the invitee's friend, and
- * nobody in it is kept apart from them (`apart`: `blocksBetween` keys;
+ * nobody in it, reachable or not, is kept apart from them (`apart`: `blocksBetween` keys;
  * `reported`: `reportsBetween` keys, which count between two who are not
  * friends, as in `crewApartBetween`). The
  * one rule for every surface that shows an invite: the Crews screen lists
@@ -174,14 +175,15 @@ const ACTIVE_MEMBERS = { where: { user: REACHABLE }, select: { user_id: true } }
  */
 export function inviteAcceptable(
   userId: string,
-  invite: { invited_by: string; crew: { members: { user_id: string }[] } },
+  invite: { invited_by: string; crew: { members: DoorMember[] } },
   apart: Set<string>,
   reported: Set<string>,
   friends: Set<string>
 ): boolean {
-  const active = invite.crew.members.map((m) => m.user_id)
+  const { members } = invite.crew
   const keptApart = (id: string) => apart.has(`${userId}|${id}`) || (reported.has(`${userId}|${id}`) && !friends.has(id))
-  return active.includes(invite.invited_by) && friends.has(invite.invited_by) && !active.some(keptApart)
+  const senderIsIn = members.some((m) => m.user_id === invite.invited_by && isReachable(m.user))
+  return senderIsIn && friends.has(invite.invited_by) && !members.some((m) => keptApart(m.user_id))
 }
 
 /**
@@ -202,7 +204,7 @@ export async function acceptableInviteCrewIds(
   if (crewIds.length === 0) return new Set()
   const invites = await db.crew_invites.findMany({
     where: { invited_user_id: userId, crew_id: { in: [...crewIds] }, ...openInviteWhere(now), crew: { dissolved_at: null, hidden_at: null } },
-    select: { crew_id: true, invited_by: true, crew: { select: { members: ACTIVE_MEMBERS } } },
+    select: { crew_id: true, invited_by: true, crew: { select: { members: DOOR_MEMBERS } } },
   })
   if (invites.length === 0) return new Set()
   const people = [...new Set(invites.flatMap((i) => [i.invited_by, ...i.crew.members.map((m) => m.user_id)]))]
@@ -246,7 +248,7 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
             bio: true,
             emblem_seed: true,
             tags: true,
-            members: ACTIVE_MEMBERS,
+            members: DOOR_MEMBERS,
           },
         },
       },
@@ -284,7 +286,7 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
       bio: i.crew.bio,
       emblemSeed: i.crew.emblem_seed,
       tags: tagView(i.crew.tags),
-      size: i.crew.members.length,
+      size: i.crew.members.filter((m) => isReachable(m.user)).length,
       // A friend asked them in: their first name, the friend-surface rule.
       invitedBy: firstName(i.inviter.profile?.name || i.inviter.name || UNNAMED),
       // Their first photo, shown to exactly who is shown their name: the invite is only listed

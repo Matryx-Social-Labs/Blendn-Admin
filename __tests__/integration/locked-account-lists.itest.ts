@@ -777,6 +777,42 @@ describe("a crew's lists hold nobody who is locked", () => {
   })
 })
 
+describe("a crew's door asks about everybody in it, whoever can be reached", () => {
+  it.each(["locked", "suspended"] as const)("somebody kept apart from a %s member is not asked in, sees no invite, and neither an invite nor a link lets them in", async (state) => {
+    const [owner, member] = [await person(`ll-door-${state}-o`), await person(`ll-door-${state}-m`)]
+    // Two kept apart from the member, by a block either way, and two who are not (the control); one of each holds an invite.
+    const [apart, fine] = [await person(`ll-door-${state}-a`), await person(`ll-door-${state}-f`)]
+    const [unasked, guest] = [await person(`ll-door-${state}-u`), await person(`ll-door-${state}-g`)]
+    const { crewId } = await crewOf(owner, [member])
+    await befriend(owner, apart, fine, unasked, guest)
+    expect((await api.invite(owner, crewId, [apart.id, fine.id])).status).toBe(200)
+    const token = (await api.makeLink(owner, crewId)).body.data.token as string
+    await db.blocked_users.createMany({ data: [{ blocker_id: apart.id, blocked_id: member.id }, { blocker_id: member.id, blocked_id: unasked.id }] })
+    await makeUnreachable[state](member)
+
+    const doors = async (p: Person) => ({
+      // Each invite with the size it shows: the members who can be reached, the owner alone.
+      invites: (await call(routes.crews.GET, "/api/mobile/crews", p)).body.data.invites.map((i: { crewId: string; size: number }) => [i.crewId, i.size]),
+      bell: [...(await acceptableInviteCrewIds(p.id, [crewId]))],
+      card: (await api.openLink(p, token)).status,
+      accept: (await api.join(p, crewId)).status,
+      link: (await api.joinLink(p, token)).status,
+    })
+    const shut = { invites: [], bell: [], card: 404, accept: 404, link: 404 }
+    expect(await doors(apart)).toEqual(shut)
+    expect(await doors(unasked)).toEqual(shut)
+    // Asked for both, told "2" as always; only one of them is asked.
+    expect((await api.invite(owner, crewId, [unasked.id, guest.id])).body.data.invited).toBe(2)
+    const asked = await db.crew_invites.findMany({ where: { crew_id: crewId, invited_user_id: { in: [unasked.id, guest.id] } }, select: { invited_user_id: true } })
+    expect(asked).toEqual([{ invited_user_id: guest.id }])
+
+    expect(await doors(fine)).toEqual({ invites: [[crewId, 1]], bell: [crewId], card: 200, accept: 200, link: 200 })
+    expect((await api.joinLink(guest, token)).status).toBe(200)
+    const inside = await db.crew_members.findMany({ where: { crew_id: crewId }, select: { user_id: true } })
+    expect(inside.map((m) => m.user_id).sort()).toEqual([owner.id, member.id, fine.id, guest.id].sort())
+  })
+})
+
 describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked", () => {
   const listed = async (as: Person, groupId: string) => {
     const { participants, totalCount } = (await api.roster(as, groupId)).body.data as { participants: { userId: string }[]; totalCount: number }

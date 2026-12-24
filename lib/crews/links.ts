@@ -5,7 +5,7 @@ import { publicSiteOrigin } from "../env"
 import { befriendIn, firstName, INVITE_TOKEN, lockPair, mayConnect, newInviteToken, personCard, personSelect } from "../friends"
 import { logger } from "../logger"
 import { notifyFriendshipChanged } from "../room-friends"
-import { REACHABLE } from "../room-people"
+import { isReachable, reachableSelect } from "../room-people"
 import { getAccessibleMediaUrl } from "../tigris"
 import { blocksBetween, crewApartBetween } from "./blocks"
 import { ADULTS, admitLocked, isRefusal, mayJoinCrews, tagView, type CrewRefusal } from "./crews"
@@ -55,16 +55,19 @@ const linkSelect = {
   sharer: { select: personSelect },
 } as const
 
-/** The crew's active members: a link is only as good as the member who shared it. */
-async function activeMembers(crewId: string, client: Pick<typeof db, "crew_members"> = db): Promise<string[]> {
+/**
+ * The crew's members: `all` of them, a seat each and who the join asks about, and the `active` among them, who the
+ * card counts. A link is only as good as the active member who shared it.
+ */
+async function membersIn(crewId: string, client: Pick<typeof db, "crew_members"> = db): Promise<{ all: string[]; active: string[] }> {
   const rows = await client.crew_members.findMany({
-    where: { crew_id: crewId, user: REACHABLE },
-    select: { user_id: true },
+    where: { crew_id: crewId },
+    select: { user_id: true, user: { select: reachableSelect } },
   })
-  return rows.map((r) => r.user_id)
+  return { all: rows.map((r) => r.user_id), active: rows.filter((r) => isReachable(r.user)).map((r) => r.user_id) }
 }
 
-/** A link somebody may still use now, with its crew's active members; null for every way it cannot. */
+/** A link somebody may still use now, with its crew's members; null for every way it cannot. */
 async function openLink(token: string, now: Date = new Date()) {
   if (!INVITE_TOKEN.test(token)) return null
   const link = await db.crew_invite_tokens.findFirst({
@@ -78,8 +81,8 @@ async function openLink(token: string, now: Date = new Date()) {
     select: linkSelect,
   })
   if (!link) return null
-  const members = await activeMembers(link.crew_id)
-  return members.includes(link.created_by) ? { link, members } : null
+  const members = await membersIn(link.crew_id)
+  return members.active.includes(link.created_by) ? { link, members } : null
 }
 
 /**
@@ -108,7 +111,7 @@ export async function createCrewLink(userId: string, crewId: string): Promise<{ 
   const now = new Date()
   const made = await db.$transaction(async (tx) => {
     const crew = await lockCrew(tx, crewId)
-    if (!crew || crew.hidden || !(await activeMembers(crewId, tx)).includes(userId)) return NO_LINK_CREW
+    if (!crew || crew.hidden || !(await membersIn(crewId, tx)).active.includes(userId)) return NO_LINK_CREW
     // The day's count under the sharer's own lock, so two taps at once cannot both pass it.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crew-links:${userId}`}, 0))`
     const today = await tx.crew_invite_tokens.count({
@@ -154,15 +157,15 @@ function previewOf(found: NonNullable<Awaited<ReturnType<typeof openLink>>>): Cr
   return {
     name: found.link.crew.name,
     emblemSeed: found.link.crew.emblem_seed,
-    size: found.members.length,
+    size: found.members.active.length,
     invitedBy: { name: firstName(card.name), photoUrl: card.photo ? getAccessibleMediaUrl(card.photo) : null },
   }
 }
 
 /** Does the join refuse this person for somebody in the crew (`crewApartBetween`; for a member, a block alone) or, unless they are in it, for the sharer (`mayConnect`)? */
 async function keptApart(viewerId: string, { link, members }: NonNullable<Awaited<ReturnType<typeof openLink>>>): Promise<boolean> {
-  if (members.includes(viewerId)) return (await blocksBetween([viewerId], members)).size > 0
-  return (await crewApartBetween([viewerId], members)).size > 0 || !(await mayConnect(viewerId, link.created_by))
+  if (members.active.includes(viewerId)) return (await blocksBetween([viewerId], members.active)).size > 0
+  return (await crewApartBetween([viewerId], members.all)).size > 0 || !(await mayConnect(viewerId, link.created_by))
 }
 
 /**
@@ -189,7 +192,7 @@ export async function crewLinkFor(viewerId: string, token: string) {
     bio: found.link.crew.bio,
     tags: tagView(found.link.crew.tags),
     expiresAt: expiresAt(found.link.created_at),
-    member: found.members.includes(viewerId),
+    member: found.members.active.includes(viewerId),
   }
 }
 
@@ -221,22 +224,21 @@ export async function joinByLink(
         where: { id: first.link.id, used_at: null, revoked_at: null, created_at: { gt: new Date(now.getTime() - CREW.LINK_TTL_MS) } },
         select: { id: true },
       })
-      // Every member holds a seat; only a reachable one is somebody the joiner meets.
-      const members = await tx.crew_members.findMany({ where: { crew_id: crewId }, select: { user_id: true } })
-      const active = await activeMembers(crewId, tx)
+      const { all, active } = await membersIn(crewId, tx)
       if (!link || !active.includes(sharerId)) return NO_LINK
-      if (members.some((m) => m.user_id === userId)) {
+      if (all.includes(userId)) {
         const room = await tx.chat_groups.findUniqueOrThrow({ where: { crew_id: crewId }, select: { id: true } })
         return { chatGroupId: room.id, befriended: false }
       }
-      if ((await crewApartBetween([userId], active, tx)).size > 0) return NO_LINK
+      // Everybody in it: a suspension or a lock may be lifted, and the two would then share a crew.
+      if ((await crewApartBetween([userId], all, tx)).size > 0) return NO_LINK
       const removed = await removedFor(tx, crewId, sharerId, userId)
       if (removed && !removed.liftable) return NO_LINK
 
       await lockPair(tx, userId, sharerId)
       // Before the seats and the holder's own crews: their 409 is only for a link that would let this person in.
       if (!(await mayConnect(userId, sharerId, tx))) return NO_LINK
-      const admitted = await admitLocked(tx, crewId, userId, members.length, opts, now)
+      const admitted = await admitLocked(tx, crewId, userId, all.length, opts, now)
       if (isRefusal(admitted)) return admitted
       // Not connectable (blocked, a closed match) or still pseudonymous to each other: nothing is written.
       if (!(await befriendIn(tx, userId, sharerId))) throw new LinkRefused()
