@@ -12,7 +12,7 @@ import { NextRequest } from "next/server"
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
 import { signAccessToken } from "@/lib/mobile-auth"
-import { isReviewAccount } from "@/lib/review-accounts"
+import { isReviewAccount, recordReviewBypass } from "@/lib/review-accounts"
 import { closeDb, db, makeUser, onboard, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -136,6 +136,19 @@ describe("check-in geofence", () => {
     expect((await refused.json()).errorCode).toBe("OUT_OF_RANGE")
     expect(await db.event_check_ins.count({ where: { user_id: { in: [reviewer.id, other.id] } } })).toBe(0)
     expect(await bypassAudits(other.id)).toEqual([])
+  })
+
+  it("audits each reviewer at each event once: a second reviewer or event is not hidden by the first", async () => {
+    const [a, b] = [(await person("rv-aud-a")).id, (await person("rv-aud-b")).id]
+    const [one, two] = [testId("rv-one"), testId("rv-two")]
+    for (const [userId, eventId] of [[a, one], [a, one], [a, two], [b, one]]) recordReviewBypass(userId, "geofence", { eventId, at: "presence" })
+
+    const audited = async () =>
+      (await db.audit_logs.findMany({ where: { resource_id: { in: [a, b] }, action: "review.bypass" } }))
+        .map((r) => `${r.resource_id} ${(r.details as { eventId: string }).eventId}`)
+        .sort()
+    for (let i = 0; i < 40 && (await audited()).length < 3; i++) await new Promise((r) => setTimeout(r, 50))
+    expect(await audited()).toEqual([`${a} ${one}`, `${a} ${two}`, `${b} ${one}`].sort())
   })
 })
 

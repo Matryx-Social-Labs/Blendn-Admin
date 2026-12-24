@@ -32,7 +32,7 @@ describe("normaliseSponsorName — a search key, never an identity", () => {
     expect(normaliseSponsorName("Studio 54")).toBe("studio54")
   })
 
-  it("gives an unusable name an empty key, which every writer refuses", () => {
+  it("gives an unusable name an empty key", () => {
     // Two empty keys would read as one brand and let one junk row block another.
     expect(normaliseSponsorName("!!!")).toBe("")
   })
