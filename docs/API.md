@@ -2913,11 +2913,9 @@ does not offer Delist.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/conversations` | List conversations, newest first, a page at a time: 50, `pagination.nextCursor`, `pagination.totalCount`; see *Lists are paged* |
-| POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
 | GET | `/conversations/:id` | Get conversation. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
 | GET | `/conversations/:id/messages` | Get messages. With such an account, the same `404` |
 | POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
-| DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
 #### Opening a thread, delivery, replies and retries (SCRUM-406, 408, 409, 410)
 

@@ -154,7 +154,7 @@ export interface CohortRow {
 
 /**
  * The app's onboarding steps, in its order (SCRUM-1283). Mirrors `ONBOARDING_STEPS` and `STEP_FIELDS` in the client's
- * `lib/onboarding.ts` (blendn origin/dev f16c3125), less `ready`, which writes nothing but `onboarded`. There are no
+ * `lib/onboarding.ts` (blendn origin/dev 5bf8a643), less `ready`, which writes nothing but `onboarded`. There are no
  * per-step routes: each step PUTs its own fields to the one profile route, so how far somebody got is what they filled.
  */
 export const ONBOARDING_STEPS = ["basics", "preferences", "details", "media", "location"] as const
@@ -163,16 +163,16 @@ type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 /**
  * What each step leaves behind, read from the profile `p` of the person `u`. Only a filled field is evidence:
  *
- * - basics: `name` is sign-up's (every sign-up route writes it), so it is the birth date the step requires, or gender.
- * - preferences: `show_orientation` and `reveal_by_default` default to false, so only true says the step was answered.
+ * - basics: `name` is sign-up's (every sign-up route writes it), so it is the birth date the step requires.
+ * - preferences: `reveal_by_default` defaults to false, so only true says the step was answered.
  * - details: the interest graph (`user_interests`, synced before the PUT) counts as much as the free-text names.
  * - location: `share_location` defaults to true, so only a no is readable; a yes reads as the step before.
  *
  * A NULL (no profile row) is not true, so a person with none reads as nothing filled.
  */
 const STEP_FILLED: Record<OnboardingStep, Prisma.Sql> = {
-  basics: Prisma.sql`p.date_of_birth IS NOT NULL OR p.gender IS NOT NULL`,
-  preferences: Prisma.sql`cardinality(p.intent_default) > 0 OR cardinality(p.orientations) > 0 OR p.show_orientation OR p.reveal_by_default`,
+  basics: Prisma.sql`p.date_of_birth IS NOT NULL`,
+  preferences: Prisma.sql`cardinality(p.intent_default) > 0 OR p.reveal_by_default`,
   details: Prisma.sql`cardinality(p.interests) > 0 OR btrim(p.bio) <> '' OR EXISTS (SELECT 1 FROM user_interests ui WHERE ui.user_id = u.id)`,
   media: Prisma.sql`cardinality(p.photos) > 0`,
   location: Prisma.sql`p.share_location = false`,
