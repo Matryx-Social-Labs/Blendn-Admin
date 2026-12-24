@@ -5,20 +5,19 @@
  *   SEED_ROOM=yes SEED_ROOM_PASSWORD=... DATABASE_URL=... npx tsx scripts/seed-room.ts --clean
  *   npm run seed:room
  *
+ * From a laptop, staging needs RAILWAY_ENVIRONMENT_NAME=staging as well.
+ *
  * Matching, the roster, the small-room floor and the work-field
  * suppression all need a *populated* room to be visible at all, and production
  * has never had one — `user_interests` was empty for weeks while every test
  * stayed green. This makes the room, so the failures are on a screen instead of
  * in a query plan.
  *
- * ## Two guards, because one of them protects nothing
+ * ## Two guards
  *
- * `seed-volume.ts` refuses to run against a database with more than 1000 users.
- * On staging *and* on production that check passes, so it protects neither.
- * This requires `SEED_ROOM=yes` explicitly **and** prints the host it resolved
- * from `DATABASE_URL` before writing anything — the two databases differ only
- * by credentials on the same internal hostname, which is exactly how the wrong
- * one gets seeded.
+ * It refuses any database that is not staging or on this machine, `--clean`
+ * included (`environmentRefusal`), and it requires `SEED_ROOM=yes`. It also
+ * prints the host and the environment's name before writing anything.
  *
  * ## One occurrence, spanning all thirty days
  *
@@ -59,7 +58,7 @@ import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import bcrypt from "bcryptjs"
 import { syncOccurrences } from "../lib/occurrences"
-import { TEST_ACCOUNTS, TEST_ORG_NAMES } from "./test-accounts"
+import { environmentRefusal, hostOf, TEST_ACCOUNTS, TEST_ORG_NAMES } from "./test-accounts"
 import { leaveOtherRooms } from "./seed-one-room"
 
 const db = new PrismaClient({
@@ -271,15 +270,12 @@ async function clean() {
 }
 
 async function main() {
-  /*
-   * Say which database this is about to write to, before writing to it.
-   *
-   * Staging and production sit on the same internal hostname and differ only by
-   * credentials, so "I checked the URL" is not a control. Printing the resolved
-   * host and database name is.
-   */
-  const url = new URL(process.env.DATABASE_URL!)
-  console.log(`target: ${url.host}${url.pathname}  (user: ${url.username})`)
+  const refusal = environmentRefusal(process.env)
+  if (refusal) {
+    console.error(`REFUSING: ${refusal}`)
+    process.exit(1)
+  }
+  console.log(`target: ${hostOf(process.env.DATABASE_URL)} (${process.env.RAILWAY_ENVIRONMENT_NAME ?? "no Railway environment"})`)
 
   if (!PASSWORD || PASSWORD.length < 12) {
     console.error(
@@ -559,7 +555,7 @@ async function main() {
   console.log(`             org "${org.display_name}" (${org.id})`)
   console.log(`             dashboard: the event above should be EDITABLE, not just visible`)
   console.log("")
-  console.log(`remove it    SEED_ROOM=yes npx tsx scripts/seed-room.ts --clean`)
+  console.log(`remove it    the same command with --clean`)
 }
 
 main()
