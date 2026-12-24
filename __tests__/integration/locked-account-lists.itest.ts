@@ -27,6 +27,7 @@ import { conversationPair } from "@/lib/conversations"
 import { hereNowFor } from "@/lib/attendee-counts"
 import { CREW } from "@/lib/constants"
 import { myCrewPlansAt } from "@/lib/crews/plans"
+import { nightsTogether } from "@/lib/crews/signals"
 import { acceptableInviteCrewIds } from "@/lib/crews/views"
 import { friendOffersFor } from "@/lib/friend-offer"
 import { inviteTokenFor } from "@/lib/friends"
@@ -46,7 +47,7 @@ import { ratablePeers } from "@/lib/trust"
 import { receivedWaves } from "@/lib/waves"
 
 import { arrive, befriend, call, cleanupCrewWorld, crewOf, api, liveEvent, person, routes, world, type Person } from "./crew-world"
-import { db, endedEvent, makeUser, occurrenceOf, testId } from "./helpers"
+import { db, endedEvent, makeUser, occurrenceOf, putInRoom, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const friendsRoute = require("@/app/api/mobile/friends/route") as typeof import("@/app/api/mobile/friends/route")
@@ -861,6 +862,20 @@ describe("a crew's lists hold nobody who is locked", () => {
     await stamp(c.minor)
     expect(await card()).toEqual([[2, 2]])
   })
+
+  it.each(STATES)("its nights out together: a %s member's add nothing", async (state) => {
+    const [owner, member] = [await person(`ll-nights-${state}-o`), await person(`ll-nights-${state}-m`)]
+    const { crewId } = await crewOf(owner, [member])
+    await db.crew_members.updateMany({ where: { crew_id: crewId }, data: { joined_at: new Date(Date.now() - 30 * 24 * 3600_000) } })
+    const { eventId, occurrenceId } = await liveRoom(`ll-nights-${state}`)
+    for (const p of [owner, member]) await putInRoom({ eventId, occurrenceId, userId: p.id, at: new Date(Date.now() - 5 * 24 * 3600_000) })
+    const now = Date.now()
+    const nights = async (at: number) => (await nightsTogether([crewId], at)).get(crewId)
+    expect(await nights(now)).toBe(1)
+    await makeUnreachable[state](member)
+    // Past the minute a count is kept.
+    expect(await nights(now + 61_000)).toBe(0)
+  })
 })
 
 describe("a crew's door asks about everybody in it, whoever can be reached", () => {
@@ -1028,6 +1043,23 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     expect(nobody.status).toBe(404)
     expect(await card(c.minor.id)).toEqual(nobody)
     expect((await card(c.adult.id)).body.data.name).toBe(craneOf(c.adult))
+  })
+
+  it.each(LIFTABLE)("a Lobby post's next seats: nobody who blocked a %s person seated already sits beside them, and anybody else does", async (state) => {
+    const [author, mate, seated, blocker, fine] = await Promise.all(["a", "m", "s", "b", "f"].map((l) => person(`ll-seat-${state}-${l}`)))
+    const { eventId } = await liveRoom(`ll-seat-${state}`)
+    const roomId = await postRoom(eventId, author, mate, seated)
+    const { board_post_id } = await db.chat_groups.findUniqueOrThrow({ where: { id: roomId }, select: { board_post_id: true } })
+    await db.blocked_users.create({ data: { blocker_id: blocker.id, blocked_id: seated.id } })
+    await makeUnreachable[state](seated)
+    const accept = async (from: Person) => {
+      const { id: requestId } = await db.board_requests.create({ data: { post_id: board_post_id!, event_id: eventId, from_user_id: from.id, to_user_id: author.id } })
+      return (await call(decideRoute.PATCH, `/api/mobile/board/requests/${requestId}`, author, { method: "PATCH", body: { action: "accept" }, params: { requestId } })).status
+    }
+    expect([await accept(blocker), await accept(fine)]).toEqual([200, 200])
+
+    const members = await db.chat_group_members.findMany({ where: { chat_group_id: roomId }, select: { user_id: true } })
+    expect(members.map((m) => m.user_id).sort()).toEqual([author, mate, seated, fine].map((p) => p.id).sort())
   })
 
   /** Two crews here, one with a member about to be locked, and the wave each way that makes their Blend. */

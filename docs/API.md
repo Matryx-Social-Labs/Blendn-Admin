@@ -3733,7 +3733,7 @@ with you — `Both crews are into Techno`, `Two RCB crews ❤️`, `This crew pi
 chai over filter coffee, like you` — never a member and never a count;
 languages and home states only between crews of four or more here in a room of
 eight or more, one line at most. `badges` is `Out together often` — a tier, never a count (`kind` stays
-`nights_together`) — once two or more members have checked in at the same
+`nights_together`) — once two or more members who can be reached (`REACHABLE`) have checked in at the same
 occurrence on at least 2 nights since they joined. `GET /crews` and
 `GET /crews/:crewId` send it too, with `seatsLeft`: how many more people the
 crew can take, open invites counted (SCRUM-830, SCRUM-836). Ranked from your side: crew-held interests by rarity across the crews here,

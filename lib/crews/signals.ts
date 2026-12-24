@@ -14,6 +14,7 @@ import {
   type MemberTraits,
   type Overlap,
 } from "../overlaps"
+import { reachableSql } from "../room-people"
 
 /**
  * What crews hold, how a viewer's side ranks them, and what their cards may
@@ -111,8 +112,8 @@ const nightsCache = new Map<string, { nights: number; at: number }>()
  * Nights each crew has been out together in the last `NIGHTS_TOGETHER_DAYS`:
  * occurrences where two or more of its members checked in, counting only
  * check-ins after each member joined — a crew's history starts when it does.
- * A member who turned off "Show my badges", or is suspended or erased, adds
- * nothing to it: the badge is made of their nights.
+ * A member who turned off "Show my badges", or cannot be reached (`REACHABLE`),
+ * adds nothing to it: the badge is made of their nights.
  *
  * ponytail: a per-process cache, a minute long — every card on a busy night
  * would otherwise re-count every crew's history. Each replica keeps its own;
@@ -134,11 +135,11 @@ export async function nightsTogether(crewIds: readonly string[], now: number = D
       FROM (
         SELECT m.crew_id, ci.occurrence_id
           FROM crew_members m
-          -- Only members who show badges, and who are still here at all.
+          -- Only members who show badges, and who can be reached.
           JOIN profiles p ON p.id = m.user_id AND p.show_badges
-          JOIN "User" u ON u.id = m.user_id AND u.suspended_at IS NULL AND u."deletedAt" IS NULL
           JOIN event_check_ins ci ON ci.user_id = m.user_id
          WHERE m.crew_id = ANY(${missing}::uuid[])
+           AND ${reachableSql("m.user_id")}
            AND ci.kind = 'attendee'
            AND ci.check_in_time >= ${since}
            AND ci.check_in_time >= m.joined_at

@@ -36,7 +36,6 @@ const KEPT: [file: string, lines: number, asks: string][] = [
   // A crew's life, and who a push or a signal is sent to.
   ["lib/crews/plans.ts", 2, "the caller's own door to a plan; who a push is sent to"],
   ["lib/crews/presence.ts", 2, "the caller's own door to \"We're here\"; who a push is sent to"],
-  ["lib/crews/signals.ts", 1, "a crew's own badge, which names and counts nobody"],
   ["lib/crews/sweep.ts", 4, "a permanent act: what keeps a crew standing, and who inherits it"],
   ["lib/room-friends.ts", 2, "who hears that Friends here changed: somebody just locked was on it, and leaves it by this signal"],
   ["lib/services/event-notifications.service.ts", 1, "who a push is sent to"],
@@ -75,6 +74,7 @@ const PEOPLE_SURFACES = [
   "lib/crews/links.ts",
   "lib/crews/plans.ts",
   "lib/crews/presence.ts",
+  "lib/crews/signals.ts",
   "lib/crews/views.ts",
   // The Lobby, and who its rooms are with.
   "lib/chat-list.ts",
