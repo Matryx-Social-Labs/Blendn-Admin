@@ -1,7 +1,7 @@
 // The third entry of the server's allow-list. Set before the import that reads it, so no host below is on the list by accident.
 process.env.NEXTAUTH_URL = "https://dashboard.example.test"
 
-import { createServer, request as httpRequest, type IncomingMessage } from "http"
+import { createServer, request as httpRequest, type IncomingMessage, type Server as HttpServer } from "http"
 import type { AddressInfo } from "net"
 import type { Server } from "socket.io"
 
@@ -44,13 +44,15 @@ const APP_HOSTS = [
   "http://localhost:3000", // a local build: by the own-host rule (on the list too where NEXTAUTH_URL is this)
 ]
 
-const httpServer = createServer()
+let httpServer: HttpServer
 let io: Server
 
-beforeAll(async () => {
+async function start() {
+  httpServer = createServer()
   io = initSocketServer(httpServer)
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve))
-})
+}
+beforeAll(start)
 afterAll(() => io.close())
 
 interface Ask {
@@ -106,11 +108,8 @@ function ask(query: string, { origin, host = HOST, method = "GET", headers, body
   })
 }
 
-const upgrade = (from: Ask) =>
-  ask("transport=websocket", {
-    ...from,
-    headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==" },
-  })
+const UPGRADE = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==" }
+const upgrade = (from: Ask) => ask("transport=websocket", { ...from, headers: UPGRADE })
 const poll = (from: Ask) => ask("transport=polling", from)
 /** The other half of polling: a POST on a session that is already open, which only the first gate sees. */
 const pollSend = async (from: Ask) => {
@@ -156,4 +155,71 @@ it("keeps the rule at the handshake if the library stops running cors on an upgr
   } finally {
     engine.middlewares = middlewares
   }
+})
+
+/*
+ * SCRUM-1751. A refused connection leaves one line in the server's log, an accepted one none. A new server for each
+ * test, because each kind of refusal writes at most once a minute (`socket-refusals.test.ts` moves that clock).
+ */
+describe("the server log", () => {
+  const LINE = "[WARN] Socket connection refused "
+  const ELSEWHERE = "https://evil.test"
+  let output: string[]
+  /** Every line written since the server started: a refusal as its fields, any other as it is. */
+  const lines = () => output.map((line) => (line.startsWith(LINE) ? JSON.parse(line.slice(LINE.length)) : line))
+
+  beforeEach(async () => {
+    await io.close()
+    await start()
+    output = []
+    for (const level of ["log", "warn", "error"] as const) {
+      jest.spyOn(console, level).mockImplementation((...args: unknown[]) => void output.push(String(args[0])))
+    }
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  it.each<[name: string, query: string, from: Ask, body: string, line: object]>([
+    ["an upgrade from another site", "transport=websocket", { origin: ELSEWHERE, headers: UPGRADE }, "Bad request", { code: 3, reason: "MIDDLEWARE_FAILURE", transport: "websocket", origin: true }],
+    ["a poll from another site", "transport=polling", { origin: ELSEWHERE }, REFUSED.body, { code: 3, reason: "MIDDLEWARE_FAILURE", transport: "polling", origin: true }],
+    ["an upgrade of a session nobody has", "transport=websocket&sid=nobody", { headers: UPGRADE }, "Session ID unknown", { code: 1, reason: "Session ID unknown", transport: "websocket", origin: false }],
+    ["a poll of a session nobody has", "transport=polling&sid=nobody", {}, '{"code":1,"message":"Session ID unknown"}', { code: 1, reason: "Session ID unknown", transport: "polling", origin: false }],
+    ["a transport nobody serves", "transport=pigeon", {}, '{"code":0,"message":"Transport unknown"}', { code: 0, reason: "Transport unknown", transport: "other", origin: false }],
+    ["a handshake by POST", "transport=polling", { method: "POST" }, '{"code":2,"message":"Bad handshake method"}', { code: 2, reason: "Bad handshake method", transport: "polling", origin: false }],
+    ["a WebSocket without an upgrade", "transport=websocket", {}, REFUSED.body, { code: 3, reason: "TRANSPORT_HANDSHAKE_ERROR", transport: "websocket", origin: false }],
+    ["an old protocol version", "transport=polling&EIO=3", {}, '{"code":5,"message":"Unsupported protocol version"}', { code: 5, reason: "Unsupported protocol version", transport: "polling", origin: false }],
+  ])("has one line for %s, which still gets its 400", async (_name, query, from, body, line) => {
+    expect(await ask(query, from)).toMatchObject({ status: 400, body })
+    expect(lines()).toEqual([{ ...line, count: 1 }])
+  })
+
+  it.each(KINDS)("has no line for %s that is let in", async (_kind, send, open) => {
+    expect(await send({ origin: `https://${HOST}` })).toMatchObject(open)
+    expect(lines()).toEqual([])
+  })
+
+  it("repeats nothing the caller wrote", async () => {
+    const mark = "caller-wrote-this"
+    const from = { host: `${mark}.test`, headers: { cookie: mark, authorization: `Bearer ${mark}`, "user-agent": mark, "x-forwarded-for": mark } }
+    await ask(`transport=polling&token=${mark}`, { ...from, origin: `https://${mark}.evil.test` })
+    await ask(`transport=${mark}`, from)
+    await ask(`transport=polling&sid=${mark}`, from)
+    expect(lines()).toHaveLength(3)
+    expect(output.join()).not.toContain(mark)
+  })
+
+  it("has one line for fifty refusals of one kind", async () => {
+    for (let i = 0; i < 50; i++) await poll({ origin: ELSEWHERE })
+    expect(lines()).toHaveLength(1)
+  })
+
+  it("does not hide one kind of refusal behind a burst of another", async () => {
+    for (let i = 0; i < 5; i++) await ask("transport=websocket", {})
+    await upgrade({ origin: ELSEWHERE }) // the same code and transport, another reason
+    await poll({ origin: ELSEWHERE }) // the same code and reason, another transport
+    expect(lines()).toMatchObject([
+      { reason: "TRANSPORT_HANDSHAKE_ERROR", transport: "websocket" },
+      { reason: "MIDDLEWARE_FAILURE", transport: "websocket" },
+      { reason: "MIDDLEWARE_FAILURE", transport: "polling" },
+    ])
+  })
 })
