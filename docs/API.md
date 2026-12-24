@@ -4171,7 +4171,7 @@ in.
 send one could issue a safety notice, or a "verified by Blend'n" claim, in the
 platform's voice.
 
-**This route carries words only, and that is a safety rule.** The event room
+**An announcement carries words only, and that is a safety rule.** The event room
 is pseudonymous, and a photograph is an identity — of whoever is *in* it, who is
 not always the person posting. Attendee media is not built at all. An
 announcement is a host addressing that same room, so it inherits the rule.
@@ -4183,14 +4183,6 @@ at the event (D-064), and the reach the dashboard shows before sending
 (`roomAudience`) counts the same people. A member row an RSVP wrote is not in
 it, and nor is a host with no check-in: they run the night and read the
 announcement in the room.
-
-**One refusal message for both kinds.** Which rule refused is not the caller's
-to probe: `403 You cannot broadcast to this event`.
-
-**The role is read from the database, not the token.** The mobile JWT carries
-`{ userId, email }` and no role, which is the right call: with a 30-day refresh
-cycle a role baked into a token outlives the decision that changed it, so an
-organizer demoted this morning would keep broadcasting until it expired.
 
 ### Polls in an event room
 
