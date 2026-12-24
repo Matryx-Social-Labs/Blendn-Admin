@@ -11,7 +11,7 @@ import { NO_TRAITS, personCard, traitHolders, viewerTierB } from "@/lib/overlaps
 import { roomPersonFacts, type RoomPersonFacts } from "@/lib/room-person-facts"
 import { idForViewer, roomMemberFromRef } from "@/lib/room-handle"
 import { eventRoomBan } from "@/lib/room-kind"
-import { hiddenInRooms } from "@/lib/room-people"
+import { hiddenInRooms, reachableSql } from "@/lib/room-people"
 import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
 
 /**
@@ -42,7 +42,7 @@ import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
  * - **Not for a viewer the room banned**: the chat's refusal, `USER_BANNED`.
  * - **Not anybody the room hides**: staff (working, not mingling), "Show
  *   online status" off (counted, not listed — SCRUM-141), a member a host
- *   banned from the room, a suspended or deleted account.
+ *   banned from the room, an account nobody can reach (`REACHABLE`).
  *
  * ## Scale
  *
@@ -141,8 +141,7 @@ export async function nightPeople(
    * days are several rows) and keysets on the group's first arrival.
    */
   const listable = Prisma.sql`
-        u."deletedAt" IS NULL
-    AND u.suspended_at IS NULL
+        ${reachableSql("c.user_id")}
     AND (p.id IS NULL OR p.show_online)
     AND c.user_id <> ALL(${hidden}::text[])
     AND NOT EXISTS (
@@ -151,7 +150,6 @@ export async function nightPeople(
     )`
   const attendees = Prisma.sql`
       FROM event_check_ins c
-      JOIN "User" u ON u.id = c.user_id
       LEFT JOIN profiles p ON p.id = c.user_id
      WHERE c.event_id = ${eventId}::uuid
        AND c.kind = 'attendee'

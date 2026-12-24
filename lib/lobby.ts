@@ -170,17 +170,19 @@ export async function hostPostFor(event: LobbyEvent) {
 
 /**
  * "From the Lobby" in the room: the posts you joined or that others joined you
- * on (an accepted ask either way), each with its room if it has one, plus how
- * many asks are still waiting. The host's note is added by the route.
+ * on (an accepted ask either way, from somebody who can be reached), each with
+ * its room if it has one, plus how many asks are still waiting. The host's note
+ * is added by the route.
  */
 export async function joinedThrough(event: LobbyEvent, viewerId: string, hidden: readonly string[]) {
+  const joined = { status: "accepted", from: REACHABLE } satisfies Prisma.board_requestsWhereInput
   const posts = await db.board_posts.findMany({
     where: {
       AND: [
         livePostsWhere(event, hidden),
         {
           OR: [
-            { author_id: viewerId, requests: { some: { status: "accepted" } } },
+            { author_id: viewerId, requests: { some: joined } },
             { requests: { some: { from_user_id: viewerId, status: "accepted" } } },
           ],
         },
@@ -193,7 +195,7 @@ export async function joinedThrough(event: LobbyEvent, viewerId: string, hidden:
       sub_kind: true,
       body: true,
       author_id: true,
-      requests: { where: { status: "accepted", from_user_id: { notIn: [...hidden] } }, select: { id: true, from_user_id: true } },
+      requests: { where: { ...joined, from_user_id: { notIn: [...hidden] } }, select: { id: true, from_user_id: true } },
       room: { select: { id: true, members: { where: { user_id: viewerId, status: { in: ["active", "muted"] } }, select: { user_id: true } } } },
     },
   })

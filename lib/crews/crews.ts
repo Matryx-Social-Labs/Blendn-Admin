@@ -12,7 +12,7 @@ import { conversationPair } from "../conversations"
 import { db } from "../db"
 import { readAll } from "../db-reads"
 import { friendIdsOf } from "../friends"
-import { REACHABLE } from "../room-people"
+import { isReachable, REACHABLE, reachableSelect } from "../room-people"
 import { logger } from "../logger"
 import { findProfileContactInfo } from "../moderation/contact-info"
 import { foldForStorage, foldText, hasInvisibleChars } from "../moderation/fold"
@@ -542,21 +542,21 @@ export async function inviteToCrew(
     const me = members.find((m) => m.user_id === inviterId && !m.user.suspended_at && !m.user.deletedAt)
     if (!me) return NO_CREW
     if (crew.hidden) return HIDDEN
-    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
+    // Everybody in it, whoever can be reached, as the join asks (`joinByLink`).
+    const inCrew = members.map((m) => m.user_id)
 
     const [invites, apart] = await readAll(tx, [
       () => tx.crew_invites.findMany({
         where: { crew_id: crewId },
         select: { invited_user_id: true, declined_at: true, removed_at: true, created_at: true },
       }),
-      () => crewApartBetween(wanted, active, tx),
+      () => crewApartBetween(wanted, inCrew, tx),
     ])
     const rowOf = new Map(invites.map((i) => [i.invited_user_id, i]))
-    const inCrew = new Set(members.map((m) => m.user_id))
     const declineCutoff = now.getTime() - CREW.REINVITE_AFTER_DECLINE_MS
 
     const ask = wanted.filter((id) => {
-      if (inCrew.has(id) || active.some((m) => apart.has(`${id}|${m}`))) return false
+      if (inCrew.some((m) => m === id || apart.has(`${id}|${m}`))) return false
       const row = rowOf.get(id)
       if (!row) return true
       if (row.removed_at) return me.role === "owner"
@@ -567,7 +567,7 @@ export async function inviteToCrew(
     // The seats are counted on everyone asked for who is not already in or
     // already holding an open invite — BEFORE the silent skips above, so a
     // 409 cannot tell the inviter that one of their friends was skipped.
-    const asked = wanted.filter((id) => !inCrew.has(id) && !(rowOf.has(id) && isOpen(rowOf.get(id)!, now)))
+    const asked = wanted.filter((id) => !inCrew.includes(id) && !(rowOf.has(id) && isOpen(rowOf.get(id)!, now)))
     if (members.length + open + asked.length > CREW.MAX_MEMBERS) return FULL
 
     const fresh = ask.filter((id) => !rowOf.has(id))
@@ -620,16 +620,15 @@ export async function acceptCrewInvite(
 
     const members = await tx.crew_members.findMany({
       where: { crew_id: crewId },
-      select: { user_id: true, user: { select: { suspended_at: true, deletedAt: true, profile: { select: { under_18_since: true } } } } },
+      select: { user_id: true, user: { select: reachableSelect } },
     })
-    // Still here as the invite door reads it (`REACHABLE`): not deleted, suspended or locked.
-    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt && !m.user.profile?.under_18_since).map((m) => m.user_id)
+    const senderIsIn = members.some((m) => m.user_id === invite.invited_by && isReachable(m.user))
     const [user1_id, user2_id] = conversationPair(userId, invite.invited_by)
     const [friends, apart] = await readAll(tx, [
       () => tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
-      () => crewApartBetween([userId], active, tx),
+      () => crewApartBetween([userId], members.map((m) => m.user_id), tx),
     ])
-    if (!active.includes(invite.invited_by) || !friends || apart.size > 0) return NO_CREW
+    if (!senderIsIn || !friends || apart.size > 0) return NO_CREW
     return admitLocked(tx, crewId, userId, members.length, opts, now)
   })
 }

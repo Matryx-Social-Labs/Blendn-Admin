@@ -1,7 +1,7 @@
 import { answersFor, operatesEvent, type PersonAnswers, type RoomLens, type WorkIntent } from "@/lib/tonight"
 import { ConversationClosedError, openConversation } from "@/lib/conversations"
 import { lockPair, pairIsLinked } from "@/lib/friends"
-import { hiddenInRooms } from "@/lib/room-people"
+import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import { exposuresFor, recordImpressions } from "./exposure"
 import { db } from "@/lib/db"
 import { inRoomWhere } from "@/lib/event-kind"
@@ -254,7 +254,7 @@ export async function matchesForEvent(
         // match.
         kind: "attendee",
         // Nor a member a host banned from the room (M3, `notHostBannedFrom`).
-        user: notHostBannedFrom({ event_id: eventId }),
+        user: { ...REACHABLE, ...notHostBannedFrom({ event_id: eventId }) },
       },
       select: {
         user_id: true,
