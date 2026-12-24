@@ -17,7 +17,7 @@ import {
 } from "./chat-window"
 import { operatesEvent } from "./org-membership"
 import type { RoomScope } from "./room-handle"
-import { REACHABLE } from "./room-people"
+import { isReachable, REACHABLE, reachableSelect } from "./room-people"
 
 /**
  * The door of a room of any kind (plan v2 §7, F8).
@@ -35,7 +35,7 @@ import { REACHABLE } from "./room-people"
  *               as a withdrawn post); closed with the post, with a hidden
  *               event, and a day after the event ends, with the event's room
  *               (`chatClosesAt`, SCRUM-1026): no writes, and no reads either
- *   crew        a member of the crew now — not suspended, the crew not
+ *   crew        a member of the crew now who can be reached, the crew not
  *               dissolved. Real names inside (`namesInRoom`, lib/identity.ts)
  *   blend       one of the people here when it matched (its member rows, a
  *               snapshot) still on their side — a member of that crew, or the
@@ -157,7 +157,7 @@ function blendSideSelect(viewerIds: string[]) {
       hidden_at: true,
       members: {
         where: {
-          user: { suspended_at: null, deletedAt: null },
+          user: REACHABLE,
           OR: [
             { user_id: { in: viewerIds } },
             {
@@ -195,7 +195,7 @@ function blendSelect(viewerIds: string[]) {
       },
       a_crew: blendSideSelect(viewerIds),
       b_crew: blendSideSelect(viewerIds),
-      b_user: { select: { suspended_at: true, deletedAt: true, ...blocksWith(viewerIds) } },
+      b_user: { select: { ...reachableSelect, ...blocksWith(viewerIds) } },
     },
   }
 }
@@ -228,7 +228,7 @@ interface BlendOwner {
   occurrence: { check_ins: { user_id: string }[] }
   a_crew: BlendSide
   b_crew: BlendSide | null
-  b_user: (Blocks & { suspended_at: Date | null; deletedAt: Date | null }) | null
+  b_user: (Blocks & Parameters<typeof isReachable>[0]) | null
 }
 
 /**
@@ -354,7 +354,7 @@ function blendDenial(blend: BlendOwner | null | undefined, userId: string, now: 
   // A side dissolved or hidden by a moderator ends it for everyone, whether or
   // not its close has landed yet (a like racing the close cannot keep it open).
   if ([blend.a_crew, blend.b_crew].some((side) => side?.dissolved_at || side?.hidden_at)) return "hidden"
-  const solo = blend.b_user_id === userId && !!blend.b_user && !blend.b_user.suspended_at && !blend.b_user.deletedAt
+  const solo = blend.b_user_id === userId && !!blend.b_user && isReachable(blend.b_user)
   const onA = onSide(blend.a_crew, userId)
   const onB = onSide(blend.b_crew, userId) || solo
   if (!onA && !onB) return "not_member"
@@ -589,16 +589,16 @@ export async function admittingBlendRooms(
   const soloIds = [...new Set(withRooms.flatMap((b) => (b.b_user_id ? [b.b_user_id] : [])))]
   const [crews, members, checkIns, solos, keptApart] = await Promise.all([
     db.crews.findMany({ where: { id: { in: crewIds } }, select: { id: true, dissolved_at: true, hidden_at: true } }),
-    // As `blendSideSelect` reads them: members whose account is still here.
+    // As `blendSideSelect` reads them: members who can be reached.
     db.crew_members.findMany({
-      where: { crew_id: { in: crewIds }, user: { suspended_at: null, deletedAt: null } },
+      where: { crew_id: { in: crewIds }, user: REACHABLE },
       select: { crew_id: true, user_id: true },
     }),
     db.event_check_ins.findMany({
       where: { occurrence_id: { in: [...new Set(withRooms.map((b) => b.occurrence_id))] }, user_id: viewerId, check_in_time: { not: null } },
       select: { occurrence_id: true },
     }),
-    soloIds.length ? db.user.findMany({ where: { id: { in: soloIds } }, select: { id: true, suspended_at: true, deletedAt: true } }) : [],
+    soloIds.length ? db.user.findMany({ where: { id: { in: soloIds } }, select: { id: true, ...reachableSelect } }) : [],
     apart,
   ])
   // A person's blocks with the reader, in the shape `blendDenial` reads: one entry when kept apart, none otherwise.
@@ -628,7 +628,7 @@ export async function admittingBlendRooms(
       occurrence: { check_ins: here.has(b.occurrence_id) ? [{ user_id: viewerId }] : [] },
       a_crew: a,
       b_crew: side(b.b_crew_id),
-      b_user: solo ? { suspended_at: solo.suspended_at, deletedAt: solo.deletedAt, ...blocksOf(solo.id) } : null,
+      b_user: solo ? { ...solo, ...blocksOf(solo.id) } : null,
     }
     return blendDenial(owner, viewerId) === null ? [{ id: b.room!.id, name: b.room!.name, blendId: b.id }] : []
   })

@@ -1632,7 +1632,7 @@ Older clients ignore all three.
 detail's `stats`) carries both. `checkInCount` — and `currentCapacity`, the
 same number — is everybody who checked in, left or not, so a night's headline
 does not fall as people go home. `hereCount` is who is here right now:
-checked in, guests only, not suspended, **and seen within the last 30 minutes**
+checked in, guests only, can be reached (`REACHABLE`), **and seen within the last 30 minutes**
 (D-065, SCRUM-1573): a ping, or the check-in itself, which every door stamps.
 At a venue day the Go Live window still open is the claim instead. The Room's
 and the room preview's number. A live card that says "here now" reads `hereCount`.
@@ -2813,7 +2813,7 @@ is the place, not by `event.title` ("Venue day · ‹place› · ‹date›", bo
 go live and expire, is the differencing the venue's bucket exists to stop (D-19).
 
 An event's room carries `hereCount`: how many are **in the room now**, the
-Room's own number — here now (seen within 30 minutes), attendees, not suspended (`hereNowFor`, the
+Room's own number — here now (seen within 30 minutes), attendees who can be reached (`hereNowFor`, the
 same figure as `room-preview`, the events list, `GET /events/:id`'s
 `stats.hereCount` and the sockets' `hereCount`). Never the room's members: a
 member row outlives the check-in (a checkout or an expiry leaves it `active`),
@@ -3374,7 +3374,7 @@ already is: counted in the headcount, listed nowhere.
   read has it) who turned on "Friends can see I'm here"
   (`friends_see_me_in_rooms`) and have "Show online status" on, by REAL id (open
   the DM with `POST /friends/:userId/conversation`). Not reciprocal (it is the
-  friend's consent). Not listed: staff, suspended, checked out, a match still
+  friend's consent). Not listed: staff, an account nobody can reach (`REACHABLE`), checked out, a match still
   pseudonymous. `recent` (default, `limit` 8, max 50): the friend you last talked
   to first, then the newest arrival. `name`: A-Z, `cursor` is opaque, `q` filters
   (1-40 chars, a word prefix). `total` is every friend listed for you, never the
@@ -3735,7 +3735,7 @@ first, as `{ userId, name, photo, you }` — `userId` is their handle in the
 crew's room (yours is your own id); `name` and `photo` are the crew room's own
 (`namesInRoom` / `crewMemberImages`, as its chat shows them): a first name, and
 a photo only for a member who did not choose "keep me anonymous" (null
-otherwise). An erased or suspended member is never on it. The push takes its
+otherwise). A member who cannot be reached (`REACHABLE`) is never on it. The push takes its
 names from the same place. Somebody who came in
 on their own is not on it, nor anybody kept apart from you. `presentCount`
 still counts every member checked in, for installed builds. `here` is never on
@@ -3772,8 +3772,9 @@ lasts until the end of the occurrence you said it at), and only crews with
 turns crews off (`events.crews_enabled`, the dashboard's "Allow crews at this
 event" switch), the list is `crewsEnabled: false` and "We're here" is 403.
 
-**Safety.** A suspended member is on no crew surface (cards, counts, the crew
-room). Reinstating them does not undo what the suspension did: the ban it wrote
+**Safety.** A member who cannot be reached (`REACHABLE`: suspended, deleted or
+locked as under 18) is on no crew surface (cards, counts, the crew room). A lock
+changes nothing about the crew itself: it stands, and its owner stays. Reinstating them does not undo what the suspension did: the ban it wrote
 into the crew chat stays until a person lifts it (as in every room), and a crew
 that dissolved or passed to another owner meanwhile stays that way. Deleting
 your account takes you out of every crew — inside the erasure's transaction,
@@ -3915,7 +3916,7 @@ it lets in but the person whose like made it gets `blend` (`blendId`,
 each member of either crew **checked in at the occurrence at that moment**, and
 the person — a snapshot. A crewmate who arrives later is not in it (no row, and
 every door to a room starts from the row). A member who leaves their crew
-leaves its Mixes (out live, refused after); a suspended or erased one is out
+leaves its Mixes (out live, refused after); one who cannot be reached is out
 too. They speak in **tonight's pseudonyms** (the ones they carry in the event's
 room), handles scoped to the Mix's room. `GET /blends` lists the snapshot as
 its door admits it now, minus anybody kept apart from you and anybody who
@@ -4487,10 +4488,13 @@ Five consequences worth knowing about:
   `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
   request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
   and `GET /board/requests`, a crew's members and the invites it sends (whose
-  accept is the 404 of a crew that does not exist), the waves waiting in a room,
+  accept is the 404 of a crew that does not exist), who is going on a crew's
+  plan, a room's roster, match deck, participants (a crew's, a Mix's and a Lobby
+  post's room too), friends here and people from the night, the waves waiting in a room,
   the add-friend offer on a match and the people to rate after one. The counts
-  follow the lists: the app icon's badge (unread threads, message requests,
-  Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
+  follow the lists: `hereCount`, a crew link's `size`, the app icon's badge (unread
+  threads, message requests, Lobby asks), the Lobby summary's `asks`, and the cap on
+  asks you have out. `GET
   /users/:id`, `GET /profiles/:id` (and its `/interests`), `GET
   /users/:id/shared-events`, `GET /friends/:id` and a friend's invite preview
   answer it with their own 404. A send into a conversation that already exists with it is

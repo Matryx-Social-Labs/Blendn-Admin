@@ -14,7 +14,7 @@ import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { storedCity } from "@/lib/location"
 import { idForViewer } from "@/lib/room-handle"
 import { visibleInRoom } from "@/lib/identity"
-import { hiddenInRooms } from "@/lib/room-people"
+import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import {
   successResponse,
   unauthorizedResponse,
@@ -170,6 +170,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       ...hereNowWhere(),
       ...(hidden.length > 0 && { user_id: { notIn: hidden } }),
       user: {
+        ...REACHABLE,
         OR: [{ profile: { is: null } }, { profile: { show_online: true } }],
         // A member a host banned is not listed: "listed, but not here" would give the ban away (M3).
         ...notHostBannedFrom({ event_id: eventId }),

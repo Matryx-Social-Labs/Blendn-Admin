@@ -167,7 +167,7 @@ export const ChatGroupSchema = z
       .int()
       .nullable()
       .describe(
-        "In the room now: here at its event (attendees, not suspended, checked in and seen within the last 30 minutes, D-065), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
+        "In the room now: here at its event (attendees who can be reached, checked in and seen within the last 30 minutes, D-065), the Room's own number (`hereNowFor`). Never the room's members, whose rows outlive the check-in. Null for a venue day's room: an exact count there is a differencing channel (D-19)."
       ),
     hereConfirmed: z
       .number()

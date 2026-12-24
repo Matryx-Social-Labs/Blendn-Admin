@@ -392,7 +392,7 @@ async function like(
       tx.crew_members.findMany({
         where: {
           crew_id: { in: crewIds },
-          user: { suspended_at: null, deletedAt: null, event_check_ins: { some: hereNowAt(here.occurrenceId) } },
+          user: { ...REACHABLE, event_check_ins: { some: hereNowAt(here.occurrenceId) } },
         },
         select: { user_id: true },
       }),

@@ -12,7 +12,7 @@ import { conversationPair } from "../conversations"
 import { db } from "../db"
 import { readAll } from "../db-reads"
 import { friendIdsOf } from "../friends"
-import { REACHABLE } from "../room-people"
+import { isReachable, REACHABLE, reachableSelect } from "../room-people"
 import { logger } from "../logger"
 import { findProfileContactInfo } from "../moderation/contact-info"
 import { foldForStorage, foldText, hasInvisibleChars } from "../moderation/fold"
@@ -537,12 +537,12 @@ export async function inviteToCrew(
     if (!crew) return NO_CREW
     const members = await tx.crew_members.findMany({
       where: { crew_id: crewId },
-      select: { user_id: true, role: true, user: { select: { suspended_at: true, deletedAt: true } } },
+      select: { user_id: true, role: true, user: { select: reachableSelect } },
     })
     const me = members.find((m) => m.user_id === inviterId && !m.user.suspended_at && !m.user.deletedAt)
     if (!me) return NO_CREW
     if (crew.hidden) return HIDDEN
-    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt).map((m) => m.user_id)
+    const active = members.filter((m) => isReachable(m.user)).map((m) => m.user_id)
 
     const [invites, apart] = await readAll(tx, [
       () => tx.crew_invites.findMany({
@@ -620,10 +620,10 @@ export async function acceptCrewInvite(
 
     const members = await tx.crew_members.findMany({
       where: { crew_id: crewId },
-      select: { user_id: true, user: { select: { suspended_at: true, deletedAt: true, profile: { select: { under_18_since: true } } } } },
+      select: { user_id: true, user: { select: reachableSelect } },
     })
-    // Still here as the invite door reads it (`REACHABLE`): not deleted, suspended or locked.
-    const active = members.filter((m) => !m.user.suspended_at && !m.user.deletedAt && !m.user.profile?.under_18_since).map((m) => m.user_id)
+    // Still here as the invite door reads it (`REACHABLE`).
+    const active = members.filter((m) => isReachable(m.user)).map((m) => m.user_id)
     const [user1_id, user2_id] = conversationPair(userId, invite.invited_by)
     const [friends, apart] = await readAll(tx, [
       () => tx.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),

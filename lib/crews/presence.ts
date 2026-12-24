@@ -13,7 +13,7 @@ import { blocksBetween, blocksExclude } from "./blocks"
 import { hiddenOf } from "./hides"
 import { UNNAMED } from "../conversation-identity"
 import { idForViewer } from "../room-handle"
-import { REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
+import { REACHABLE, REPORTS_HANDLED_BY_CALLER, strangersApartBetween } from "../room-people"
 import { CREWS_OFF, NO_CREW, NO_EVENT, tagView, type CrewRefusal } from "./crews"
 import { crewBadges, nightsTogether, rankCrewsFor, type RankedCrew } from "./signals"
 import type { Badge, Overlap } from "../overlaps"
@@ -31,7 +31,7 @@ import { eventRoomBan } from "../room-kind"
  *
  * "Checked in now" is the room's own idea of it: `checked_in` with no
  * checkout, and at a venue day only while the Go Live is open
- * (`inRoomWhere`). The suspended and the erased are on no crew surface.
+ * (`inRoomWhere`). An account nobody can reach (`REACHABLE`) is on no crew surface.
  */
 
 export { hereNowAt, presentMembersAt } from "./here"
@@ -60,7 +60,7 @@ export async function crewEvent(eventId: string) {
 /** Active members, by crew, for these crews. */
 export async function membersOf(crewIds: readonly string[]): Promise<Map<string, string[]>> {
   const rows = await db.crew_members.findMany({
-    where: { crew_id: { in: [...crewIds] }, user: { suspended_at: null, deletedAt: null } },
+    where: { crew_id: { in: [...crewIds] }, user: REACHABLE },
     select: { crew_id: true, user_id: true },
   })
   const byCrew = new Map<string, string[]>()

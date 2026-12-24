@@ -5,6 +5,7 @@ import { db } from "../db"
 import { visibleInRoom } from "../identity"
 import { idForViewer } from "../room-handle"
 import { blendAdmitsMany, ownerAdmits } from "../room-kind"
+import { REACHABLE } from "../room-people"
 import { blocksBetween } from "./blocks"
 import type { CrewRefusal } from "./crews"
 import { hereNowAt } from "./presence"
@@ -84,7 +85,7 @@ export async function revealInBlend(
   const here = await db.crew_members.findMany({
     where: {
       crew_id: side.crew_id,
-      user: { suspended_at: null, deletedAt: null, event_check_ins: { some: hereNowAt(blend.occurrence_id) } },
+      user: { ...REACHABLE, event_check_ins: { some: hereNowAt(blend.occurrence_id) } },
     },
     select: { user_id: true },
   })

@@ -136,6 +136,10 @@ describe("GET /events/:id/checkins — who counts as present", () => {
       // is counted and not listed (SCRUM-141) — and a missing profile row is
       // not "off", so the NULL case is spelled out.
       user: {
+        // Nobody who cannot be reached (`REACHABLE`): not deleted, suspended or locked.
+        deletedAt: null,
+        suspended_at: null,
+        NOT: { profile: { is: { under_18_since: { not: null } } } },
         OR: [{ profile: { is: null } }, { profile: { show_online: true } }],
         // And never a member a host banned from this room (review M3, `notHostBannedFrom`).
         chat_group_memberships: { none: { status: "banned", banned_by: { not: null }, chat_group: { event_id: EVENT } } },
