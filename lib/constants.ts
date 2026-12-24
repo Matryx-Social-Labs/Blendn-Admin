@@ -3,10 +3,12 @@ export const RATE_LIMIT_MAX_ENTRIES = 10_000
 
 export const RATE_LIMIT_WINDOW = {
   SIGNIN: 15 * 60 * 1000, // 15 minutes
-  SIGNUP: 60 * 60 * 1000, // 1 hour
-  GOOGLE_AUTH: 15 * 60 * 1000, // 15 minutes
+  SIGNIN_MINUTE: 60 * 1000, // 1 minute
+  SIGNUP: 10 * 60 * 1000, // 10 minutes
+  GOOGLE_AUTH: 10 * 60 * 1000, // 10 minutes
   REFRESH: 15 * 60 * 1000, // 15 minutes
   BATCH: 60 * 1000, // 1 minute
+  CHECKINS_BATCH: 60 * 1000, // 1 minute
   DASHBOARD_SIGNIN: 15 * 60 * 1000, // 15 minutes
   DASHBOARD_SIGNIN_ACCOUNT_DAY: 24 * 60 * 60 * 1000, // 24 hours
   ORGANISER_BROADCAST: 60 * 1000, // 1 minute
@@ -15,15 +17,26 @@ export const RATE_LIMIT_WINDOW = {
 } as const
 
 export const RATE_LIMIT_MAX_REQUESTS = {
-  SIGNIN: 5,
-  SIGNUP: 3,
-  GOOGLE_AUTH: 10,
+  // Per client network, every try (D-180).
+  SIGNIN: 300,
+  // At most 30 password tries a minute from one address (D-180a); Google and Apple do not count here.
+  // The load run's sign-in scenario (V4) measures it.
+  SIGNIN_MINUTE: 30,
+  // Per account on one network, wrong passwords only (D-134).
+  SIGNIN_ACCOUNT: 5,
+  // Per client network (D-097).
+  SIGNUP: 20,
+  // Google and Apple, each, per client network (D-180).
+  // A venue whose whole crowd shares one Wi-Fi is read again with the load run (V4, V6).
+  GOOGLE_AUTH: 100,
   // Per client network, a ceiling for scripts: every signed-in phone refreshes about once a window, and a venue's
   // Wi-Fi or a mobile carrier puts thousands of them behind one address (SCRUM-1672).
   REFRESH: 10_000,
   // Per account on one network.
   REFRESH_ACCOUNT: 20,
   BATCH: 30,
+  // Per client network, beside the per-person `read` policy.
+  CHECKINS_BATCH: 3_000,
   DASHBOARD_SIGNIN: 5,
   // Wrong passwords per EMAIL, from any network (audit 2026-10-24, WEB M5): the ceiling on spraying
   // from many addresses. Two windows, 15 minutes and 24 hours. Anyone can spend it against a name, so

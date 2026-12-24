@@ -966,7 +966,7 @@ registry.registerPath({
   path: "/api/mobile/events/checkins/batch",
   tags: ["Mobile Events"],
   summary: "Batch check-in status lookup",
-  description: "Get check-in status for multiple events at once. Max 50 event IDs.",
+  description: "Get check-in status for multiple events at once. Max 50 event IDs. Rate limited: 60 a minute per person, 3,000 a minute per network address.",
   security: bearerAuth,
   request: { body: { content: { "application/json": { schema: BatchEventIdsSchema } } } },
   responses: {

@@ -26,7 +26,7 @@ registry.registerPath({
     "can always be reset to something similar. Returns the created profile alongside the user. " +
     "409 `CONFLICT` \"Email already registered\" when any account holds the same inbox (lower case, " +
     "no `+tag`, Gmail dots ignored); no account is written. " +
-    "Rate limited: 3 requests per hour.",
+    "Rate limited: 20 requests per 10 minutes per network address.",
   request: {
     body: {
       content: { "application/json": { schema: SignupRequestSchema } },
@@ -51,9 +51,9 @@ registry.registerPath({
   tags: ["Mobile Auth"],
   summary: "Sign in with email and password",
   description:
-    "Authenticate with credentials. Rate limited twice: 5 requests per 15 minutes per IP, and " +
-    "10 per 15 minutes per email address — the second stops a distributed attempt walking one " +
-    "account's password from many addresses. 403 `FORBIDDEN` with `reasonCode` `ACCOUNT_SUSPENDED`, `ACCOUNT_STAFF` or `AGE_RESTRICTED` (stamped as known to be under 18; and the sentence " +
+    "Authenticate with credentials. Rate limited per email address, wrong passwords only: 5 per 15 minutes on one " +
+    "network address and 10 from any — the second stops a distributed attempt walking one account's password from " +
+    "many addresses. And per network address, every try: 30 a minute and 300 per 15 minutes. 403 `FORBIDDEN` with `reasonCode` `ACCOUNT_SUSPENDED`, `ACCOUNT_STAFF` or `AGE_RESTRICTED` (stamped as known to be under 18; and the sentence " +
     "to show), checked after the password. A deleted account is the generic 401 `UNAUTHORIZED`: a password " +
     "sign-in never confirms an account existed.",
   request: {
@@ -80,7 +80,7 @@ registry.registerPath({
   tags: ["Mobile Auth"],
   summary: "Sign in or register with Google",
   description:
-    "Authenticate using a Google ID token. Creates account if new. Rate limited: 10 requests per 15 minutes. " +
+    "Authenticate using a Google ID token. Creates account if new. Rate limited: 100 requests per 10 minutes per network address. " +
     "403 `FORBIDDEN` + `reasonCode` `ACCOUNT_SUSPENDED` / `ACCOUNT_STAFF` / `AGE_RESTRICTED` (stamped as known to be under 18; `ACCOUNT_SUSPENDED` also when a new " +
     "account would be the same inbox as a suspended one); 401 `ACCOUNT_DELETED` (\"Account not found\"). The Apple route answers the same.",
   request: {

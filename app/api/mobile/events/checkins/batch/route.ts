@@ -2,7 +2,8 @@ import { logger } from "@/lib/logger"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { rateLimit, createBatchRateLimit } from "@/lib/rate-limit"
+import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
+import { networkLimit, rateLimit, userLimit } from "@/lib/rate-limit"
 import {
   successResponse,
   unauthorizedResponse,
@@ -13,14 +14,16 @@ import { readJson } from "@/lib/api-input"
 import { eventIdsBatchSchema } from "@/lib/validations/event"
 
 export async function POST(request: NextRequest) {
-  const rateLimitResult = await rateLimit(request, createBatchRateLimit())
-  if (rateLimitResult) return rateLimitResult
-
   try {
     const authUser = await getAuthenticatedUser(request)
     if (!authUser) {
       return unauthorizedResponse("Invalid or expired token")
     }
+
+    const limited =
+      (await rateLimit(request, userLimit("read", "checkins-batch", authUser.userId))) ??
+      (await rateLimit(request, networkLimit("checkins-batch-net", RATE_LIMIT_WINDOW.CHECKINS_BATCH, RATE_LIMIT_MAX_REQUESTS.CHECKINS_BATCH)))
+    if (limited) return limited
 
     const body = await readJson(request)
     const parsed = eventIdsBatchSchema.safeParse(body)

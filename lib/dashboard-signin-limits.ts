@@ -58,12 +58,19 @@ export function signinKeys(email: string, headers: SigninHeaders): SigninKeys {
   return { network: `${PREFIX}:${network}`, account: `${PREFIX}:acct:${email}`, accountDay: `${PREFIX}:acct-day:${email}` }
 }
 
-/** The two per-email keys; the mobile door has no network key of its own here (it keeps its per-IP limit). */
+/** The two per-email keys; the mobile door has no network key of its own here (it keeps its per-IP limits). */
 export const emailKeysFor = (email: string) => ({ account: `${PREFIX}:acct:${email}`, accountDay: `${PREFIX}:acct-day:${email}` })
 
+/** Over a per-email window: the message both doors and the login page read, and what a 429 says of the window. */
+export class SigninAccountLocked extends Error {
+  constructor(readonly maxRequests: number, readonly resetAt: number) {
+    super(SIGNIN_ACCOUNT_LOCKED)
+  }
+}
+
 /**
- * Reserve a place in both per-email windows and throw SIGNIN_ACCOUNT_LOCKED when
- * either is over. Reserve-then-settle, not check-then-count: N parallel guesses
+ * Reserve a place in both per-email windows and throw SigninAccountLocked when
+ * either is over, with the later reset when both are. Reserve-then-settle, not check-then-count: N parallel guesses
  * all reading "under the cap" before any counted would each get a bcrypt, so
  * the increment is the check. Shared by the dashboard and the mobile sign-in,
  * so a wrong password at either door is held against the same address.
@@ -73,9 +80,13 @@ export async function refuseOverEmailLimits(keys: Pick<SigninKeys, "account" | "
     hit(keys.account, RATE_LIMIT_WINDOW.DASHBOARD_SIGNIN, FAIL_CLOSED),
     hit(keys.accountDay, RATE_LIMIT_WINDOW.DASHBOARD_SIGNIN_ACCOUNT_DAY, FAIL_CLOSED),
   ])
-  if (recent.count > RATE_LIMIT_MAX_REQUESTS.DASHBOARD_SIGNIN_ACCOUNT || today.count > RATE_LIMIT_MAX_REQUESTS.DASHBOARD_SIGNIN_ACCOUNT_DAY) {
-    throw new Error(SIGNIN_ACCOUNT_LOCKED)
-  }
+  const [over] = [
+    { ...recent, max: RATE_LIMIT_MAX_REQUESTS.DASHBOARD_SIGNIN_ACCOUNT },
+    { ...today, max: RATE_LIMIT_MAX_REQUESTS.DASHBOARD_SIGNIN_ACCOUNT_DAY },
+  ]
+    .filter((window) => window.count > window.max)
+    .sort((a, b) => b.resetAt - a.resetAt)
+  if (over) throw new SigninAccountLocked(over.max, over.resetAt)
 }
 
 /**
@@ -108,9 +119,13 @@ export const mobileAccountKey = (email: string, phone?: string) =>
   `auth:signin:acct:${email.trim().toLowerCase()}${phone ? `:phone:${phone}` : ""}`
 const storedMobileAccountKey = (email: string, phone?: string) => `rl:${mobileAccountKey(email, phone)}`
 
-/** The right password at the mobile door: its attempt is not held against the account. */
-export async function releaseMobileAccountAttempt(email: string, phone?: string): Promise<void> {
-  await release(storedMobileAccountKey(email, phone))
+/** The same window on one network (5 in 15 minutes, D-134): the key `networkLimit` makes of `mobileAccountKey`. */
+const storedMobileAccountNetworkKey = (email: string, network: string, phone?: string) =>
+  `${storedMobileAccountKey(email, phone)}:${network}`
+
+/** The right password at the mobile door: its attempt is not held against the account, there or on its network. */
+export async function releaseMobileAccountAttempt(email: string, network: string, phone?: string): Promise<void> {
+  await Promise.all([release(storedMobileAccountKey(email, phone)), release(storedMobileAccountNetworkKey(email, network, phone))])
 }
 
 /**
@@ -123,16 +138,24 @@ const knownPhoneDayKey = (email: string, phone: string) => `${PREFIX}:phone-day:
 
 export async function refuseOverKnownPhoneDay(email: string, phone: string): Promise<void> {
   const day = await hit(knownPhoneDayKey(email, phone), RATE_LIMIT_WINDOW.DASHBOARD_SIGNIN_ACCOUNT_DAY, FAIL_CLOSED)
-  if (day.count > KNOWN_PHONE_DAY_MAX) throw new Error(SIGNIN_ACCOUNT_LOCKED)
+  if (day.count > KNOWN_PHONE_DAY_MAX) throw new SigninAccountLocked(KNOWN_PHONE_DAY_MAX, day.resetAt)
 }
 
 export async function releaseKnownPhoneDay(email: string, phone: string): Promise<void> {
   await release(knownPhoneDayKey(email, phone))
 }
 
-/** A completed password reset proved control of the mailbox: that email's counters start over, at both doors. */
-export async function clearSigninCounters(email: string): Promise<void> {
+/**
+ * A completed password reset proved control of the mailbox: that email's counters start over, at both doors. Its
+ * mobile window on one network starts over for `network`, the one the reset came from; any other runs out by itself.
+ */
+export async function clearSigninCounters(email: string, network: string): Promise<void> {
   const normalised = email.trim().toLowerCase()
   const { account, accountDay } = signinKeys(normalised, undefined)
-  await Promise.all([forget(account), forget(accountDay), forget(storedMobileAccountKey(normalised))])
+  await Promise.all([
+    forget(account),
+    forget(accountDay),
+    forget(storedMobileAccountKey(normalised)),
+    forget(storedMobileAccountNetworkKey(normalised, network)),
+  ])
 }

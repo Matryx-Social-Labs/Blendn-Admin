@@ -76,8 +76,7 @@ See `../TEST-PLAN.md`.
 
 Short-lived access tokens (15 min) and the secure DB-URL file live under a
 gitignored scratch dir (this session used `/tmp/mflows/`). Re-sign-in via
-`POST /api/mobile/auth/signin` when a token expires; vary `X-Forwarded-For` to
-avoid the per-network sign-in rate limit.
+`POST /api/mobile/auth/signin` when a token expires.
 
 ## Ports
 - Metro: `8081` (Android needs `adb reverse tcp:8081 tcp:8081`).

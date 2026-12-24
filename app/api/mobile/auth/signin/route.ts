@@ -11,8 +11,8 @@ import {
   releaseKnownPhoneDay,
   releaseMobileAccountAttempt,
   settleSigninSuccess,
+  SigninAccountLocked,
 } from "@/lib/dashboard-signin-limits"
-import { SIGNIN_ACCOUNT_LOCKED } from "@/lib/rbac"
 import { profileForSelfResponse } from "@/lib/self-profile"
 import { db } from "@/lib/db"
 import {
@@ -22,8 +22,6 @@ import {
   storeRefreshToken,
 } from "@/lib/mobile-auth"
 import {
-  ErrorCode,
-  errorResponse,
   successResponse,
   validationErrorResponse,
   unauthorizedResponse,
@@ -31,7 +29,9 @@ import {
 } from "@/lib/api-response"
 import { signinSchema } from "@/lib/validations/auth"
 import { isPhoneKnownDevice, phoneKnownDeviceProof, phoneLimitKey } from "@/lib/known-device"
-import { rateLimit, createAuthRateLimit } from "@/lib/rate-limit"
+import { clientNetworkFrom } from "@/lib/client-ip"
+import { RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW } from "@/lib/constants"
+import { rateLimit, createAuthRateLimit, networkLimit, rateLimitedResponse } from "@/lib/rate-limit"
 import { storedCity } from "@/lib/location"
 import { readJson } from "@/lib/api-input"
 
@@ -48,8 +48,13 @@ async function knownPhoneFor(email: string, installationId?: string, proof?: str
 }
 
 export async function POST(request: NextRequest) {
-  // Apply rate limiting
-  const rateLimitResult = await rateLimit(request, createAuthRateLimit("signin"))
+  /*
+   * The address first, before the body is read: its minute, then its 15 minutes. A try the minute refuses spends only
+   * the minute, and a try either refuses spends nothing of the account's.
+   */
+  const rateLimitResult =
+    (await rateLimit(request, networkLimit("auth:signin:minute", RATE_LIMIT_WINDOW.SIGNIN_MINUTE, RATE_LIMIT_MAX_REQUESTS.SIGNIN_MINUTE))) ??
+    (await rateLimit(request, createAuthRateLimit("signin")))
   if (rateLimitResult) {
     return rateLimitResult
   }
@@ -67,19 +72,26 @@ export async function POST(request: NextRequest) {
     /*
      * A phone that has signed in to this account before skips the two per-email windows below, so a stranger's wrong
      * guesses cannot lock its owner out (owner ruling A-18 (1); the dashboard's cookie, lib/known-device.ts). The per-IP
-     * limit above still applies, and the password is still checked.
+     * limits above still apply, and the password is still checked.
      */
     const knownPhone = await knownPhoneFor(email, deviceInfo?.installationId, parsed.data.knownDevice)
+    const accountKey = mobileAccountKey(email, knownPhone ?? undefined)
 
     /*
-     * A second limit, keyed on the account rather than the caller.
-     *
-     * The limit above is per-IP, and `createAuthRateLimit` cannot do better —
-     * its `keyGenerator` is synchronous and runs before the body is read. That
-     * was survivable while no client could reach this route with a password. It
-     * stops being survivable the moment the app ships a password form: per-IP
-     * alone lets a distributed attempt walk one account's password from a
-     * thousand addresses without ever tripping a counter.
+     * The account on this network (D-134), whether or not it exists: people who share an address do not share an
+     * allowance. Before the account's wider windows, so a try refused here spends nothing of what the account has
+     * on another network.
+     */
+    const onThisNetwork = await rateLimit(
+      request,
+      networkLimit(accountKey, RATE_LIMIT_WINDOW.SIGNIN, RATE_LIMIT_MAX_REQUESTS.SIGNIN_ACCOUNT)
+    )
+    if (onThisNetwork) return onThisNetwork
+
+    /*
+     * The account from any network: per network alone lets a distributed
+     * attempt walk one account's password from a thousand addresses without
+     * ever tripping a counter.
      *
      * Same shape as the per-address limit in `/api/auth/forgot-password`.
      * Deliberately looser than that one (10/15min vs 3/hr) because this is a
@@ -90,7 +102,7 @@ export async function POST(request: NextRequest) {
       maxRequests: 10,
       // The key `mobileAccountKey` names, so a right password and a reset can give it back (SCRUM-944 part 1).
       // A known phone counts in its own window: strangers' guesses cannot lock it, and its own still count.
-      keyGenerator: () => mobileAccountKey(email, knownPhone ?? undefined),
+      keyGenerator: () => accountKey,
     })
     if (perAccount) return perAccount
 
@@ -106,9 +118,7 @@ export async function POST(request: NextRequest) {
       if (knownPhone) await refuseOverKnownPhoneDay(email, knownPhone)
       else await refuseOverEmailLimits(emailKeys)
     } catch (error) {
-      if (error instanceof Error && error.message === SIGNIN_ACCOUNT_LOCKED) {
-        return errorResponse("Too many sign-in attempts. Try again later.", 429, ErrorCode.RATE_LIMITED)
-      }
+      if (error instanceof SigninAccountLocked) return rateLimitedResponse(error.maxRequests, error.resetAt)
       throw error
     }
 
@@ -128,10 +138,11 @@ export async function POST(request: NextRequest) {
       if (knownPhone) logger.warn("Wrong password from a known phone", { userId: user?.id ?? null })
       return unauthorizedResponse("Invalid email or password")
     }
-    // Only wrong passwords stay counted, in both windows (SCRUM-944 part 1, owner row A-18).
+    // Only wrong passwords stay counted, in every window of the account (SCRUM-944 part 1, owner row A-18).
     // A known phone took a slot only in its own window, so that is the one it gives back.
-    if (knownPhone) await Promise.all([releaseMobileAccountAttempt(email, knownPhone), releaseKnownPhoneDay(email, knownPhone)])
-    else await Promise.all([settleSigninSuccess(emailKeys), releaseMobileAccountAttempt(email)])
+    const network = clientNetworkFrom(request.headers)
+    if (knownPhone) await Promise.all([releaseMobileAccountAttempt(email, network, knownPhone), releaseKnownPhoneDay(email, knownPhone)])
+    else await Promise.all([settleSigninSuccess(emailKeys), releaseMobileAccountAttempt(email, network)])
 
     /*
      * Checked after the password, deliberately.

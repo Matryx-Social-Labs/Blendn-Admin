@@ -49,6 +49,7 @@ const mobile = (email: string, password: string) =>
     })
   )
 
+afterEach(() => jest.restoreAllMocks())
 beforeEach(() => {
   mockFindUnique.mockReset()
   mockCompare.mockClear()
@@ -60,6 +61,26 @@ it("refuses a staff account's right password once the email is over its per-emai
   for (let i = 0; i < 20; i++) await authorize({ email, password: "wrong" }, { headers: { "x-real-ip": lone() } })
   const res = await mobile(email, PASSWORD)
   expect(res.status).toBe(429)
+})
+
+it("says how long to wait once the email is over its caps: 20 in 15 minutes, then 200 a day", async () => {
+  jest.spyOn(Date, "now").mockReturnValue(Date.now())
+  const email = `staff-${run}-4@x.test`
+  mockFindUnique.mockResolvedValue(staff(email))
+  const wrongAtTheDashboard = async (count: number) => {
+    for (let i = 0; i < count; i++) await authorize({ email, password: "wrong" }, { headers: { "x-real-ip": lone() } }).catch(() => null)
+  }
+  const refusal = async () => {
+    const res = await mobile(email, PASSWORD)
+    return [res.status, res.headers.get("X-RateLimit-Limit"), res.headers.get("Retry-After"), await res.json()]
+  }
+  const body = { success: false, error: "Too many requests", errorCode: "RATE_LIMITED" }
+
+  await wrongAtTheDashboard(20)
+  expect(await refusal()).toEqual([429, "20", "900", { ...body, retryAfter: 900 }])
+  // Over both windows it names the one that ends later.
+  await wrongAtTheDashboard(180)
+  expect(await refusal()).toEqual([429, "200", "86400", { ...body, retryAfter: 86_400 }])
 })
 
 it("counts the mobile route's wrong passwords against the same email as the dashboard's", async () => {
