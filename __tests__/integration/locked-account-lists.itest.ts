@@ -706,11 +706,14 @@ describe("the reads of one person answer for an account nobody can reach, and ac
   })
 
   const block = (by: Person, of: Person) => db.blocked_users.create({ data: { blocker_id: by.id, blocked_id: of.id } })
-  it.each([
-    ...STATES.map((state) => [`a ${state} account`, (_viewer: Person, other: Person) => makeUnreachable[state](other)] as const),
-    ["somebody you blocked", (viewer: Person, other: Person) => block(viewer, other)] as const,
-    ["somebody who blocked you", (viewer: Person, other: Person) => block(other, viewer)] as const,
-  ])("%s: its profile, its interests and the nights you share", async (_who, shut) => {
+  // By their id, and by their handle in a room you are both in: a row each, since not the same check answers both.
+  it.each(
+    [
+      ...STATES.map((state) => [`a ${state} account`, (_viewer: Person, other: Person) => makeUnreachable[state](other)] as const),
+      ["somebody you blocked", (viewer: Person, other: Person) => block(viewer, other)] as const,
+      ["somebody who blocked you", (viewer: Person, other: Person) => block(other, viewer)] as const,
+    ].flatMap(([who, shut]) => (["id", "handle"] as const).map((by) => [who, by, shut] as const))
+  )("%s, by %s: its profile, its interests and the nights you share", async (_who, by, shut) => {
     const [viewer, adult, other] = [await person("ll-read-v"), await person("ll-read-a"), await person("ll-read-o")]
     await befriend(viewer, adult, other)
     const { eventId, host } = await liveRoom("ll-read", viewer, adult, other)
@@ -728,15 +731,13 @@ describe("the reads of one person answer for an account nobody can reach, and ac
     await db.event_match_preferences.createMany({
       data: [eventId, night].flatMap((event_id) => [adult, other].map((p) => ({ event_id, user_id: p.id, revealed: true }))),
     })
-    // By their id, and by their handle in a room you are both in.
-    const refs = (p: Person) => [p.id, roomHandle(eventId, p.id)]
+    const ref = (p: Person) => (by === "id" ? p.id : roomHandle(eventId, p.id))
     const shown = { profile: 200, interests: [category_id], nights: [night], total: 1 }
-    for (const ref of refs(other)) expect(await seen(viewer, ref)).toEqual(shown)
+    expect(await seen(viewer, ref(other))).toEqual(shown)
     await shut(viewer, other)
 
-    const nobody = await reads(viewer, testId("nobody"))
-    for (const ref of refs(other)) expect(await reads(viewer, ref)).toEqual(nobody)
-    for (const ref of refs(adult)) expect(await seen(viewer, ref)).toEqual(shown)
+    expect(await reads(viewer, ref(other))).toEqual(await reads(viewer, testId("nobody")))
+    expect(await seen(viewer, ref(adult))).toEqual(shown)
   })
 })
 
