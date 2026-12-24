@@ -52,8 +52,12 @@ async function start() {
   io = initSocketServer(httpServer)
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve))
 }
+function stop() {
+  httpServer.closeAllConnections() // a request that got no answer fails its own test, and does not hold up the close
+  return io.close()
+}
 beforeAll(start)
-afterAll(() => io.close())
+afterAll(stop)
 
 interface Ask {
   origin?: string
@@ -169,7 +173,7 @@ describe("the server log", () => {
   const lines = () => output.map((line) => (line.startsWith(LINE) ? JSON.parse(line.slice(LINE.length)) : line))
 
   beforeEach(async () => {
-    await io.close()
+    await stop()
     await start()
     output = []
     for (const level of ["log", "warn", "error"] as const) {
