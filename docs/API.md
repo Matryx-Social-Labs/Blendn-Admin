@@ -4439,7 +4439,7 @@ Five consequences worth knowing about:
   request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
   and `GET /board/requests`, a crew's members and the invites it sends (whose
   accept is the 404 of a crew that does not exist), who is going on a crew's
-  plan, a room's roster, match deck, participants (a crew's, a Mix's and a Lobby
+  plan, a room's match deck, participants (a crew's, a Mix's and a Lobby
   post's room too), friends here and people from the night, the waves waiting in a room,
   the add-friend offer on a match and the people to rate after one. The counts
   follow the lists: `hereCount`, a crew link's `size`, the app icon's badge (unread
