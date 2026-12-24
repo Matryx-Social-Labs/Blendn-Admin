@@ -1778,7 +1778,7 @@ function detailsOf(spec: EventSpec) {
 /**
  * RSVPs, interest, check-ins, ratings, the room and its sponsor — the rows that
  * make a card say something. Only these events' rows for the seeded people are
- * replaced; a tester's own account is left alone.
+ * replaced; a tester's own account is left alone, the accounts in `STAFF_ACCOUNTS` apart.
  */
 /** Crowd people already inside a live room this run: each live room gets its own (`seedSocial`). */
 const SEATED_INSIDE = new Set<string>()
