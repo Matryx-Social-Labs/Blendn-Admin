@@ -2,7 +2,7 @@ import { readFileSync } from "fs"
 import { join } from "path"
 
 /** Lowered when a leftover is deleted, never raised. */
-const MOST_LEFTOVERS = 71
+const LEFTOVERS = 71
 
 type Ledger = { suppressions: Record<string, Record<string, Record<string, { reason?: string }>>> }
 
@@ -20,6 +20,6 @@ describe("the ledger of allowed leftovers", () => {
   })
 
   it("only shrinks", () => {
-    expect(leftovers.length).toBeLessThanOrEqual(MOST_LEFTOVERS)
+    expect(leftovers.length).toBe(LEFTOVERS)
   })
 })

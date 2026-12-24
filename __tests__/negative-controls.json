@@ -3722,9 +3722,9 @@
       "date": "2026-12-24"
     },
     "knip-ledger.test.ts": {
-      "guards": "SCRUM-1810: every leftover knip is told to allow says why, and there are never more of them than when the step came. knip itself fails on a new finding and on a stale entry, but its --suppress-all adds any entry and it never asks for a reason.",
-      "mutation": "M1810a: the reason of one entry taken out; M1810b: one more entry, with a reason",
-      "observed": "One local job: M1810a 1 of 2 failing (says why for every entry), naming lib/leads.ts LeadInput; M1810b 1 of 2 failing (only shrinks), 72 against 71. Put back, 2 of 2 passing.",
+      "guards": "SCRUM-1810: every leftover knip is told to allow says why, and their number is the one written in the test, which only goes down. knip itself fails on a new finding and on a stale entry, but its --suppress-all adds any entry and it never asks for a reason.",
+      "mutation": "M1810a: the reason of one entry taken out; M1810b: one more entry, with a reason; M1810c: one entry deleted and the number left",
+      "observed": "One local job: M1810a 1 of 2 failing (says why for every entry), naming lib/leads.ts LeadInput; M1810b 1 of 2 failing (only shrinks), 72 against 71; M1810c 1 of 2 failing (only shrinks), 70 against 71. Put back, 2 of 2 passing.",
       "date": "2026-12-24"
     }
   },

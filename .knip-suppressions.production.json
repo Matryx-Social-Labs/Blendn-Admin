@@ -129,7 +129,7 @@
       "exports": {
         "attended": {"reason":"already allowed by server-actions-reachable.test.ts: the presence-sessions fold has only itest callers"},
         "departureQuality": {"reason":"already allowed by server-actions-reachable.test.ts: the degraded-occupancy signal R31 wants on the organiser's screen; no screen reads it yet"},
-        "dwellSeconds": {"reason":"already allowed by server-actions-reachable.test.ts: the fold occupancy and dwell readers move to; they still read event_check_ins"},
+        "dwellSeconds": {"reason":"already allowed by server-actions-reachable.test.ts: only itests call it; the app reads dwell with stayMinutesByEvent"},
         "insideNow": {"reason":"already allowed by server-actions-reachable.test.ts: the presence-sessions fold of who is inside now; the Room still counts event_check_ins"}
       }
     },

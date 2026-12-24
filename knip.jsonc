@@ -3,7 +3,7 @@
   // What starts by itself. Next's own files (routes, pages, middleware, instrumentation) are knip's Next plugin's.
   "entry": [
     "server.ts!", // `npm start` runs its compiled copy
-    "lib/csp-report.ts!", // next.config.ts builds the response headers with it, and knip --production never reads a config file
+    "lib/csp-report.ts!", // next.config.ts builds the response headers with it, and knip --production does not follow a config file's imports
     "prisma/seed.ts!",
     "scripts/*.ts!", // started by hand, by CI or by the deploy
     "services/media-worker/main.mjs!", // a Railway service of its own

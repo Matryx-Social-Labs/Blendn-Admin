@@ -132,8 +132,9 @@ The leftovers that were there when the step came are in
 `npx knip --production --prune-suppressions` and lower the number in that test;
 an entry whose code is gone fails the job.
 
-It does not see an export only its own file uses, a script in `scripts/` that
-nobody runs, or a line of `knip.jsonc` that nothing needs any more.
+It does not see an export that only its own file uses, any export of an `entry`
+file, a script in `scripts/` that nobody runs, an unused devDependency, or a
+line of `knip.jsonc` that nothing needs any more.
 
 ---
 
