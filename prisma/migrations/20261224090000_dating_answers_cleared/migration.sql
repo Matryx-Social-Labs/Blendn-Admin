@@ -14,8 +14,11 @@
 -- `profiles.interests` and the event category "Speed dating" are not touched:
 -- a kind of night is not an answer about a person.
 --
--- Each statement touches only rows with something to clear, so each may run
--- twice, or alone if the file stops half way: the second run changes nothing.
+-- All three or none, and each touches only rows with something to clear: a
+-- second run changes nothing.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 UPDATE profiles AS p
 SET
   gender = NULL,
@@ -45,3 +48,5 @@ WHERE 'dating'::connection_intent = ANY (intent);
 UPDATE crews
 SET intent = array_remove(intent, 'dating'::connection_intent)
 WHERE 'dating'::connection_intent = ANY (intent);
+
+COMMIT;

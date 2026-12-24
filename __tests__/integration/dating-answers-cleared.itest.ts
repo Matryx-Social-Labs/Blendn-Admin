@@ -18,14 +18,14 @@ const SQL = readFileSync(join(__dirname, "../../prisma/migrations/20261224090000
 
 afterAll(cleanupCrewWorld)
 
-/** The whole file in one round trip, as Prisma sends it: how many rows each of its three statements changed. */
+/** The whole file in one round trip, as Prisma sends it: how many rows each of its three UPDATEs changed. */
 async function migrate() {
   const client = new Client({ connectionString: process.env.DATABASE_URL })
   await client.connect()
   try {
     // One result per statement: pg types only the single-statement shape.
     const results = (await client.query(SQL)) as unknown as QueryResult[]
-    return results.map((r) => r.rowCount)
+    return results.filter((r) => r.command === "UPDATE").map((r) => r.rowCount)
   } finally {
     await client.end()
   }
@@ -132,6 +132,6 @@ it("clears the dating answers, keeps every other value, and changes nothing the 
       (SELECT count(*)::int FROM crews WHERE 'dating' = ANY (intent)) AS crews`
   ).toEqual([{ answers: 0, profiles: 0, preferences: 0, crews: 0 }])
 
-  // A second run, as after a deploy that stopped half way: 0 rows on each of the three statements.
+  // A second run: 0 rows on each of the three UPDATEs.
   expect(await migrate()).toEqual([0, 0, 0])
 })
