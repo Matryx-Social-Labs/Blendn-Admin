@@ -111,7 +111,7 @@ export async function personCardBody(
       ? {
           image: user.image,
           photos,
-          // Not to somebody only their pending request names: bio and orientation wait for the accept (A-32).
+          // Not to somebody only their pending request names: the bio waits for the accept (A-32).
           ...(!askedOnly && { bio: p?.bio || null }),
           occupation: p?.occupation || null,
           education: p?.education || null,

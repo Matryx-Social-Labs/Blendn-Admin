@@ -1419,10 +1419,11 @@ request's, a friend's, a Lobby ask's or another room's, which would say which
 card the pair already know), and never to anyone who runs or hosts the event. A
 conversation id, never a person's.
 
-`PUT .../preferences` takes `{ intent?: ("dating"|"networking"|"friendship"|"just_here")[],
+`PUT .../preferences` takes `{ intent?: ("networking"|"friendship"|"just_here")[],
 revealed?: boolean, remember?: boolean }`. Per event, because both change —
-someone open to dating on a Friday is often only there for the talk on Tuesday.
-`remember` also writes the profile default.
+someone out to meet people on a Friday is often only there for the talk on Tuesday.
+`remember` also writes the profile default. A sent `dating` is accepted and not
+stored; the answer's `intent` is what was stored.
 
 ### Tonight's question (Flow 5 · P-A)
 
@@ -2553,7 +2554,7 @@ never says "this person ended it". And
 `@@unique([sender_id, recipient_id])` means **one request per pair for all
 time** — decline it and that person can never send another.
 
-**A pending request names its sender to its recipient** beyond the request list too: `GET /users/:userId` answers them with the sender's identified profile and `connection.request: "received"`, so the profile offers Accept/Decline (SCRUM-975). Never the recipient to the sender; a block or a decline ends it; and not while a pseudonymous conversation between the two still holds (that chat's id would tie the name to its pseudonym). Until the request is accepted, a sender named only by it has no `bio` on `GET /users/:userId` and no `profile.bio` or `profile.orientations` on `GET /profiles/:userId` (owner ruling A-32); a friend who also asked keeps both.
+**A pending request names its sender to its recipient** beyond the request list too: `GET /users/:userId` answers them with the sender's identified profile and `connection.request: "received"`, so the profile offers Accept/Decline (SCRUM-975). Never the recipient to the sender; a block or a decline ends it; and not while a pseudonymous conversation between the two still holds (that chat's id would tie the name to its pseudonym). Until the request is accepted, a sender named only by it has no `bio` on `GET /users/:userId` and no `profile.bio` on `GET /profiles/:userId` (owner ruling A-32); a friend who also asked keeps it.
 
 **The last two refusals are said only to someone who can see who this is**
 (SCRUM-371). An existing request or conversation is a fact about the pair, and a
@@ -3245,7 +3246,7 @@ not even that.
 | Reveal requested | "Someone you matched with wants to see who you are." |
 | They revealed | "Someone you matched with showed you who they are." |
 
-A lock screen is not an authenticated surface, and a dating match visible to
+A lock screen is not an authenticated surface, and a match visible to
 whoever picks the phone up is a safety problem rather than a UX one. A body that
 carried a name would also have to branch on reveal state to stay correct, and
 the branch that leaks is the one that ships. Each carries `conversationId` in
@@ -3881,9 +3882,8 @@ stays: one stranger facing a big group is a safety concern, not a size choice.
 which lasts until the end of the occurrence they said it at, and `false` clears
 it (403 for their own like until they do — it is their switch); the crew has
 "Room for one more" (`openToSolo`) and 6 or fewer **active** members (403 for a
-crew member's like until it does); and if the crew is out for dating, the
-person must be too. A crew member's like of a **person** tells them nothing
-about that person: not here, not opted in, not out for dating, kept apart
+crew member's like until it does). A crew member's like of a **person** tells
+them nothing about that person: not here, not opted in, kept apart
 from anybody in the crew, or a member of your own crew (by their room handle:
 a 404 said "this handle is in my crew", SCRUM-1476) — each answers
 `{ liked: true, blend: null }`, exactly
@@ -3964,10 +3964,7 @@ private. Deleting your account deletes your reveals.
 
 | Field | Values | Who sees it |
 |---|---|---|
-| `intent_default` | `dating` · `networking` · `friendship` · `just_here` | the shared subset only, via `sharedIntents` on a match card |
-| `gender` | `woman` · `man` · `non_binary` · `prefer_not_to_say` | **nobody but the owner** |
-| `interested_in` | array of the same values | **nobody but the owner** |
-| `orientations` | array of `straight` · `gay` · `lesbian` · `bisexual` · `pansexual` · `queer` · `asexual` · `prefer_not_to_say` — **up to three**, distinct, and `prefer_not_to_say` alone | **nobody but the owner**, unless `show_orientation` *and* `maySeeIdentity` |
+| `intent_default` | `networking` · `friendship` · `just_here` | the shared subset only, via `sharedIntents` on a match card |
 | `work_field` | a slug from `GET /work-fields` | anyone who can see the profile |
 | `languages` | up to five slugs from `GET /profile-options` (besides English; `kannada_learning` is "Learning Kannada") | as a shared line on a card (Tier B); the labels to whoever can see who you are |
 | `home_state` | a region slug from `GET /profile-options` (an Indian state or union territory, a Canadian province or territory), or `abroad`. With a home city in a country that has its own lists (India, Canada) the slug must be one of **that country's** (the city sent in the same save, else the one on file): otherwise 400 `VALIDATION_ERROR` "Not a province we list for your home city". With no home city, any region we list (installed builds) | the same |
@@ -4028,9 +4025,6 @@ your check-ins the query happened to return. Until now the default could **only*
 through that route with `remember: true`, which 403s without a check-in — so a
 stable fact about a person was unrecordable until they had walked into a venue.
 
-`gender` and `interested_in` are matching inputs, never card content. They are
-absent from every response but the owner's, and a match card carries neither.
-
 `reveal_by_default` is deliberately **not** settable here. Being named in a room
 has to be something a person did in that room, not a profile switch they flipped
 once — see `PUT /events/:eventId/matches/preferences`.
@@ -4060,8 +4054,7 @@ where it makes sense: at the door of the first room.
 app asks *"Why do you go out?"* and sends the answer with **`rememberIntent:
 true`** on `PUT /events/:eventId/matches/preferences`, which writes both the
 per-event intent and the default. After that it is `false` at every later door,
-and re-checking in to a room already answered for does not ask again. An
-under-18 profile is refused `dating` on that PUT (403), as everywhere else.
+and re-checking in to a room already answered for does not ask again.
 
 **`remember` on the preferences route is split.** It set *both*
 `intent_default` and `reveal_by_default`, while the app renders that switch
@@ -4071,72 +4064,28 @@ different screen. Send `rememberIntent` or `rememberReveal`. `remember` is still
 accepted and still means both, because a build in the store is a client you
 cannot upgrade.
 
-### Dating compatibility is a tag filter, not a pool filter
+### Dating answers are accepted and not stored
 
-`lib/matches.ts` never read gender, so a straight man who ticked dating got
-**"Both open to dating"** on cards for other straight men.
+Dating is not offered in 1.0. Installed builds still send its answers, so a
+request that carries them is not refused, at any age:
 
-The fix removes the **tag**, never the person. Everyone stays in the list — two
-men who both ticked dating still match on interests and on networking — and what
-changes is whether `dating` appears in `sharedIntents`. A hard filter here would
-be *"the partition the one-pool decision exists to avoid"*, and it would also
-mean a card whose absence discloses something. It follows that a card reading
-"Both open to dating" has already had compatibility checked, so it never has to
-state anyone's gender to be accurate.
-
-Compatibility is **mutual**: `A.gender ∈ B.interested_in && B.gender ∈
-A.interested_in`. Anything undeclared **fails closed** — no tag, person still
-listed.
-
-**Under 18, none of this is collected.** `orientations`, `interested_in` and
-`show_orientation` exist for dating, and dating is 18+, so `PUT /profiles/:id`
-answers **403** `Orientation and who you're interested in are for 18+ only.` for
-a profile under 18 (`Add your age to your profile first.` when the age is
-unknown), and an age that drops below 18 clears all three on the row. The app
-does not show the Orientation step to a minor.
-
-**`interested_in` is what matching reads; `orientations` is what someone calls
-themselves.** Both are stored, because the labels only *sometimes* imply the
-set:
-
-| Sent | Result |
+| Sent | What happens |
 |---|---|
-| `interested_in` explicitly | stored as given — **client always wins** |
-| `gender` + `orientations`, every label unambiguous | derived and stored |
-| `gender` + `orientations`, any label ambiguous | **column untouched** — the app asks directly |
+| `dating` in `intent_default`, in the per-event `intent` (with or without `remember`) or in a crew's `intent` | dropped; the other intents are saved |
+| an item of `looking_for` with the word "dating" in it, in any case | dropped; the other items are saved, in order |
+| `gender`, `interested_in`, `show_orientation`, `orientations`, and the older singular `orientation` | ignored |
 
-Ambiguous means what it says: "straight" plus "non-binary" has no defined target
-set, and neither do `pansexual` or `queer`, which are identities rather than
-tables. `asexual` derives to an **empty** set — a complete answer, not a missing
-one. Sending only one of the pair re-derives against the stored other, so saving
-gender and orientation in two steps ends up where sending both would.
+The save answers **200** with what is on file, never an echo of what was sent.
 
-**More than one label unions.** People hold more than one — "queer" alongside
-"bisexual", "asexual" alongside a romantic orientation — so `orientations` takes
-up to three and `interested_in` is the union of what they imply. Never the
-intersection: adding a label must not narrow the pool, because nobody picks a
-second word for themselves in order to be shown fewer people. A biromantic
-asexual person is the case that settles it — `asexual` alone derives `[]`, and
-an intersection would delete a real combination down to nobody.
+Somebody whose only intent was `dating` is somebody who has not stated one:
+`intentNeeded` is `true` at the door, their match card shares no intent, and the
+Lobby asks why they go out.
 
-**One unrecognised label makes the whole derivation unknown.** If any single
-label returns "ask", so does the set, rather than unioning the ones that
-resolved. A woman who picked `straight` and `queer` would otherwise derive from
-`straight` alone and be pinned to `["man"]`, having just said in her second
-label that this is not the whole picture.
-
-`prefer_not_to_say` cannot be combined with anything — the same rule
-`intentsAreCoherent` applies to `just_here`. Declining to answer is not a fourth
-thing you are.
-
-**The singular `orientation` is deprecated and still accepted**, writing one
-label into `orientations`; a singular `null` clears them. It is kept because
-dropping it fails silently — an old client's save would return 200 and store
-nothing. Send `orientations`.
-
-The precedence is the load-bearing part. Two writers to one column with no
-ordering is how a hand-picked preference gets silently replaced by a derived
-empty set on the next save.
+Your own `GET /profiles/:userId` keeps the keys `gender` (`null`),
+`interested_in` and `orientations` (`[]`) and `show_orientation` (`false`),
+because installed builds read them. Nobody else's profile carries any of the
+four, `dating` is in no `sharedIntents` and no crew's `intent`, and ranking does
+not read it.
 
 ### Field of work
 
@@ -4434,28 +4383,6 @@ This is the same failure shape as a `?workField=` query parameter, which is why
 the client filters the payload it already holds instead: a feature meant to *use*
 the data must not become the thing that leaks it.
 
-### Dating is 18+
-
-Enforced on **both** write paths — `PUT /profiles/:userId` and
-`PUT /events/:eventId/matches/preferences` — because a gate on one of two is not
-a gate, and the per-event route also writes the profile default via
-`remember: true`. `PUT /profiles/:userId` applies it to `looking_for` as well:
-that field is free text, so `"dating"` is matched in any case and spacing, and
-an age that drops below 18 takes it out of `looking_for` (the other choices
-stay) as it does out of `intent_default` (SCRUM-294). Refused with **403** and a
-message that names the rule:
-
-```json
-{ "success": false, "error": "Dating is for 18+ only. Your other choices are fine." }
-```
-
-**An unknown age is refused too**, with different words (`"Add your age to your
-profile before choosing dating."`) because the user's next action differs. This
-matters more than it looks: `profiles.age` is nullable, OAuth accounts are
-created without one, and in JavaScript `null < 18` is `true` — so the obvious
-check admits exactly the case it was written to stop. The rule lives in
-`lib/age.ts` and is tested there.
-
 ### The age is derived, never remembered
 
 `PUT /profiles/:userId` accepts **`dateOfBirth`** as `"YYYY-MM-DD"`, and it is
@@ -4465,7 +4392,7 @@ turned back into a date.
 
 Why it exists: **`profiles.age` was a snapshot that started decaying the day it
 was taken.** Nothing ever rewrote it, so someone who signed up at 17 was refused
-every 18+ event and the dating tag a year later, indefinitely, and the only way
+every 18+ event a year later, indefinitely, and the only way
 out was to lie about their age — the opposite of what the gate wants. A birth
 date does not go stale.
 
@@ -4495,11 +4422,11 @@ date under 18 is not malformed: it locks the account (below).
 
 Five consequences worth knowing about:
 
-- **Age and intent may be sent together.** The gate reads the age *after* the
-  request, so the onboarding screens can save both in one call. Works with
+- **Age and `onboarded: true` may be sent together.** The gate reads the age
+  *after* the request, so the onboarding screens can save both in one call. Works with
   `dateOfBirth` in place of `age`, with the same precedence as everywhere else.
-- **A new age or `dateOfBirth` under 18 locks the account** (D-027), so
-  "set 25, tick dating, set 15" never lands. The answer is **403** `FORBIDDEN`,
+- **A new age or `dateOfBirth` under 18 locks the account** (D-027). The answer
+  is **403** `FORBIDDEN`,
   `reasonCode` `AGE_RESTRICTED`, “Blend’n is for people 18 and over. If your
   date of birth is wrong, write to grievance@blendn.app.”, and nothing else the
   request carried is written. `profiles.under_18_since` is set (a stamp already
@@ -4566,40 +4493,6 @@ Five consequences worth knowing about:
   nothing; reading the thread's history is unchanged. Declining its message
   request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
-- **Check-in filters rather than refuses.** A profile written before this rule
-  can still carry `dating`; copying it onto a check-in row drops it silently,
-  because nobody should be kept out of a room over a stale profile field.
-
-### Orientation is shown only when two things are true
-
-`profiles.show_orientation` defaults **false** and is settable on
-`PUT /profiles/:userId`. When it is true, `GET /profiles/:userId` returns
-`orientations` — **and only to callers who also pass `maySeeIdentity`**.
-
-Two gates, because they answer different questions:
-
-| Gate | Question |
-|---|---|
-| `show_orientation` | may this be shown at all? |
-| `maySeeIdentity` | shown to *whom*? |
-
-**Why the second one exists.** The design asked for a single "show on profile"
-switch, which would publish orientation to any caller holding a token. This API
-withholds someone's real name and photograph from anyone who has not matched,
-opened a conversation, or been revealed to — so a field more sensitive than a
-name cannot be less protected than one. Co-presence at an event is enough to
-send a message request; it is not enough to learn who someone is, and it is not
-enough for this.
-
-**Why the first one exists.** Orientation is special-category data under GDPR
-Article 9. The lawful basis for showing it is explicit consent, and a column
-that defaults on is not consent. It resets to false on account deletion.
-
-`gender` and `interested_in` stay withheld from everyone regardless. They are
-matching *inputs*; the compatibility they compute surfaces as a tag on a card —
-"Both open to dating" — never as the values behind it. That separation is not
-incidental: the allow-list this sits in was written because a deny-list once
-shipped `orientation` and `gender` together to any authenticated caller.
 
 ### Events can require a minimum age
 

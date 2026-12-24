@@ -4,10 +4,9 @@ process.env.MOBILE_JWT_SECRET = "test-secret-at-least-32-characters-long!!"
 /*
  * The age rules where they are actually enforced.
  *
- * `age.test.ts` pins the rules; this pins that the routes call them. A gate on
- * one of two write paths is not a gate, and the per-event route is the more
- * likely bypass of the two — it is the path the check-in flow uses, and
- * `remember: true` writes the profile default straight through it.
+ * `age.test.ts` pins the rules; this pins that the routes call them. Both
+ * routes that write an intent are here: `remember: true` on the per-event one
+ * writes the profile default too.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
@@ -45,7 +44,7 @@ jest.mock("@/lib/rate-limit", () => ({
 // The friend offer is covered in friend-after-reveal.itest.ts; this file is about ages.
 jest.mock("@/lib/friend-offer", () => ({ friendOfferFor: jest.fn().mockResolvedValue({ state: "none", canAdd: false }) }))
 jest.mock("@/lib/conversations", () => ({ blockedEitherWay: jest.fn().mockResolvedValue(false) }))
-// The badges and the owner's photo states are read through their own queries; this file is about the age and orientation gates.
+// The badges and the owner's photo states are read through their own queries; this file is about the ages and the dating answers.
 jest.mock("@/lib/profile-badges", () => ({ profileBadges: jest.fn().mockResolvedValue([]) }))
 jest.mock("@/lib/photo-checks", () => ({
   ...jest.requireActual("@/lib/photo-checks"),
@@ -107,61 +106,30 @@ beforeEach(() => {
   mockDb.private_conversations.updateMany.mockResolvedValue({ count: 0 })
 })
 
-describe("PUT /profiles/:userId — dating intent", () => {
-  it("refuses a 17-year-old", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 17, intent_default: [] })
-    const res = await putProfile(profileReq({ intent_default: ["dating"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(403)
-    expect((await res.json()).error).toMatch(/18\+/)
-    expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
-  })
-
-  it("refuses when we have no age at all", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: null, intent_default: [] })
-    const res = await putProfile(profileReq({ intent_default: ["dating"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(403)
-    expect((await res.json()).error).toMatch(/add your age/i)
-  })
-
-  it("allows an adult", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 30, intent_default: [] })
-    const res = await putProfile(profileReq({ intent_default: ["dating", "networking"] }), {
+describe("PUT /profiles/:userId — dating is accepted and not stored (SCRUM-1470)", () => {
+  // The same for everybody: an installed build still offers it, and the rest of the save must stand.
+  it.each([["an adult", 30], ["a 17-year-old", 17], ["an unknown age", null]])("%s: 200, and the other choices are stored", async (_who, age) => {
+    mockDb.profiles.findUnique.mockResolvedValue({ age })
+    const res = await putProfile(profileReq({ intent_default: ["dating", "networking"], looking_for: ["Dating", "travel"] }), {
       params: Promise.resolve({ userId: USER }),
     })
     expect(res.status).toBe(200)
+    const { create, update } = mockDb.profiles.upsert.mock.calls[0][0]
+    for (const written of [create, update]) {
+      expect(written).toMatchObject({ intent_default: ["networking"], looking_for: ["travel"] })
+    }
   })
 
-  it("accepts an age and a dating intent in the same request", async () => {
-    /*
-     * The about-you screen sends both at once. Judging the request against the
-     * age already on file would refuse a null the user is in the act of
-     * filling in — a gate that only ever fires on the first save.
-     */
-    mockDb.profiles.findUnique.mockResolvedValue({ age: null, intent_default: [] })
-    const res = await putProfile(profileReq({ age: 24, intent_default: ["dating"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(200)
-  })
-
-  it("does not gate a request that never mentions dating", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 15, intent_default: [] })
-    const res = await putProfile(profileReq({ intent_default: ["friendship"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(200)
+  it("stores an empty intent when dating was the only one, and still refuses just_here beside it", async () => {
+    await putProfile(profileReq({ intent_default: ["dating"] }), { params: Promise.resolve({ userId: USER }) })
+    expect(mockDb.profiles.upsert.mock.calls[0][0].update.intent_default).toEqual([])
+    const res = await putProfile(profileReq({ intent_default: ["just_here", "dating"] }), { params: Promise.resolve({ userId: USER }) })
+    expect(res.status).toBe(400)
   })
 
   it("locks the account on an age lowered under 18, so the two-request bypass never lands", async () => {
-    /*
-     * The two-request bypass: set 25, tick dating, then set 15. It used to be
-     * stripped; since D-027 a new age under 18 locks the account.
-     */
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 25, intent_default: ["dating", "friendship"] })
+    // Set 25, then set 15: since D-027 a new age under 18 locks the account.
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 25, intent_default: ["friendship"] })
     const res = await putProfile(profileReq({ age: 15 }), {
       params: Promise.resolve({ userId: USER }),
     })
@@ -171,22 +139,8 @@ describe("PUT /profiles/:userId — dating intent", () => {
     expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
   })
 
-  it("strips dating when the age is cleared to unknown", async () => {
-    // Unknown may not date; clearing the age is the one way left to lose it.
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 25, intent_default: ["dating", "friendship"] })
-    const res = await putProfile(profileReq({ age: null }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(200)
-    expect(mockDb.profiles.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({ age: null, intent_default: ["friendship"] }),
-      })
-    )
-  })
-
-  it("leaves the intents alone when the new age still qualifies", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 25, intent_default: ["dating"] })
+  it("leaves the intents alone when only the age changes", async () => {
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 25 })
     await putProfile(profileReq({ age: 26 }), { params: Promise.resolve({ userId: USER }) })
     const update = mockDb.profiles.upsert.mock.calls[0][0].update
     expect(update).not.toHaveProperty("intent_default")
@@ -194,21 +148,8 @@ describe("PUT /profiles/:userId — dating intent", () => {
 })
 
 describe("PUT /events/:eventId/matches/preferences — dating intent", () => {
-  it("refuses a 17-year-old from inside a room", async () => {
-    // The bypass this closes: the profile gate alone could be walked around by
-    // setting the same value here, which also writes the default via `remember`.
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 17 })
-    const res = await putPrefs(prefsReq({ intent: ["dating"], remember: true }), {
-      params: Promise.resolve({ eventId: EVENT }),
-    })
-    expect(res.status).toBe(403)
-    expect(mockDb.event_match_preferences.upsert).not.toHaveBeenCalled()
-    expect(mockDb.profiles.update).not.toHaveBeenCalled()
-  })
-
-  it("allows an adult", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({ age: 22 })
-    const res = await putPrefs(prefsReq({ intent: ["dating"] }), {
+  it.each(["remember", "rememberIntent"])("is accepted and not stored, on the event's row or the profile default (%s)", async (flag) => {
+    const res = await putPrefs(prefsReq({ intent: ["dating", "friendship"], [flag]: true }), {
       params: Promise.resolve({ eventId: EVENT }),
     })
     expect(res.status).toBe(200)
@@ -217,14 +158,15 @@ describe("PUT /events/:eventId/matches/preferences — dating intent", () => {
     expect(mockDb.event_match_preferences.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { event_id_user_id: { event_id: EVENT, user_id: USER } },
+        create: expect.objectContaining({ intent: ["friendship"] }),
+        update: expect.objectContaining({ intent: ["friendship"] }),
       })
     )
+    expect(mockDb.profiles.update.mock.calls[0][0].data.intent_default).toEqual(["friendship"])
   })
 
-  it("does not read the profile when intent is not being set", async () => {
-    // Reveal-only saves are the common case from the room screen; they should
-    // not pay for a lookup the rule does not need.
-    await putPrefs(prefsReq({ revealed: true }), { params: Promise.resolve({ eventId: EVENT }) })
+  it("does not read the profile", async () => {
+    await putPrefs(prefsReq({ intent: ["dating"], revealed: true }), { params: Promise.resolve({ eventId: EVENT }) })
     expect(mockDb.profiles.findUnique).not.toHaveBeenCalled()
   })
 
@@ -238,154 +180,28 @@ describe("PUT /events/:eventId/matches/preferences — dating intent", () => {
   })
 })
 
-describe("PUT /profiles/:userId — orientation and interested_in", () => {
-  it("derives interested_in from gender and orientation", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-    })
-    await putProfile(profileReq({ gender: "woman", orientations: ["straight"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(mockDb.profiles.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({ orientations: ["straight"], interested_in: ["man"] }),
-      })
-    )
-  })
-
-  it("lets a client-supplied interested_in win over derivation", async () => {
-    /*
-     * The precedence that keeps a hand-picked preference from being replaced.
-     * Two writers to one column with no ordering is exactly how someone's
-     * explicit list becomes a derived empty set on the next save.
-     */
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-    })
-    await putProfile(
-      profileReq({ gender: "woman", orientations: ["straight"], interested_in: ["woman", "man"] }),
-      { params: Promise.resolve({ userId: USER }) }
-    )
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update.interested_in).toEqual(["woman", "man"])
-  })
-
-  it("leaves interested_in alone when the pair implies nothing", async () => {
-    // "Straight" plus "non-binary" has no defined target set, so the column is
-    // untouched and the app asks directly — null must not mean "clear it".
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-    })
-    await putProfile(profileReq({ gender: "non_binary", orientations: ["straight"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update).not.toHaveProperty("interested_in")
-    expect(update.orientations).toEqual(["straight"])
-  })
-
-  it("re-derives against the stored half when only one is sent", async () => {
-    // Saving gender first and orientation second is a legal two-step, and it
-    // has to end up in the same place as sending both at once.
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: "man",
-      orientations: [],
-    })
-    await putProfile(profileReq({ orientations: ["gay"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update.interested_in).toEqual(["man"])
-  })
-
-  it("refuses an orientation that is not on the list", async () => {
-    const res = await putProfile(profileReq({ orientations: ["heterosexual"] }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(res.status).toBe(400)
-  })
-
-  it("refuses prefer_not_to_say combined with another label", async () => {
-    const res = await putProfile(
-      profileReq({ orientations: ["prefer_not_to_say", "gay"] }),
-      { params: Promise.resolve({ userId: USER }) }
-    )
-    expect(res.status).toBe(400)
-  })
-
-  it("refuses a fourth label", async () => {
-    const res = await putProfile(
-      profileReq({ orientations: ["gay", "queer", "bisexual", "pansexual"] }),
-      { params: Promise.resolve({ userId: USER }) }
-    )
-    expect(res.status).toBe(400)
-  })
-
+describe("PUT /profiles/:userId — gender, orientation and interested_in are accepted and not stored (SCRUM-1470)", () => {
   /*
-   * The deprecated singular, which is the shape every installed build sends.
-   *
-   * Worth a test rather than a comment because its failure mode is invisible:
-   * drop the key from the schema and zod strips it, the request still returns
-   * 200, and the field silently stops being stored. Nothing in the response
-   * says so.
+   * The shapes installed builds send, the deprecated singular among them, and
+   * values the old rules refused: none may fail a save that carries other
+   * fields, and none may reach the row.
    */
-  it("still accepts the singular `orientation` and stores it as one label", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: "man",
-      orientations: [],
-    })
-    await putProfile(profileReq({ orientation: "gay" }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update.orientations).toEqual(["gay"])
-    // And it still reaches derivation, so an old client's save is not a
-    // second-class one.
-    expect(update.interested_in).toEqual(["man"])
-  })
-
-  it("reads a singular null as clearing the labels", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: "man",
-      orientations: ["gay"],
-    })
-    await putProfile(profileReq({ orientation: null }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update.orientations).toEqual([])
-  })
-
-  it("lets the array win when a request carries both shapes", async () => {
-    // A client that knows about `orientations` is the one whose intent to
-    // follow; the singular is what a stale layer underneath it might add.
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: "man",
-      orientations: [],
-    })
-    await putProfile(
-      profileReq({ orientation: "gay", orientations: ["bisexual", "queer"] }),
-      { params: Promise.resolve({ userId: USER }) }
-    )
-    const update = mockDb.profiles.upsert.mock.calls[0][0].update
-    expect(update.orientations).toEqual(["bisexual", "queer"])
+  it.each([
+    { gender: "woman", orientations: ["straight"], interested_in: ["man"], show_orientation: true },
+    { orientation: "gay", show_orientation: false },
+    { orientation: null, gender: null, orientations: [] },
+    { orientations: ["heterosexual"], gender: "unlisted", interested_in: "man", show_orientation: "yes" },
+  ])("%j", async (answers) => {
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 30 })
+    const res = await putProfile(profileReq({ bio: "hello", ...answers }), { params: Promise.resolve({ userId: USER }) })
+    expect(res.status).toBe(200)
+    const { create, update } = mockDb.profiles.upsert.mock.calls[0][0]
+    for (const written of [create, update]) {
+      expect(written.bio).toBe("hello")
+      for (const key of ["gender", "orientation", "orientations", "interested_in", "show_orientation"]) {
+        expect(written).not.toHaveProperty(key)
+      }
+    }
   })
 })
 
@@ -421,12 +237,12 @@ describe("PUT /events/:eventId/matches/preferences — remember means one thing 
   it("still honours the deprecated `remember` as both", async () => {
     // The shipped build sends this, and an app in the store is a client you
     // cannot upgrade. Removing it the day the split lands would break them.
-    await putPrefs(prefsReq({ intent: ["dating"], revealed: true, remember: true }), {
+    await putPrefs(prefsReq({ intent: ["networking"], revealed: true, remember: true }), {
       params: Promise.resolve({ eventId: EVENT }),
     })
     expect(mockDb.profiles.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { intent_default: ["dating"], reveal_by_default: true },
+        data: { intent_default: ["networking"], reveal_by_default: true },
       })
     )
   })
@@ -459,19 +275,15 @@ const profileGetReq = () =>
   new NextRequest(`https://api.blendn.app/api/mobile/profiles/${USER}`)
 
 describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
-  it("lets someone who signed up at 17 choose dating once they are 19", async () => {
+  it("lets someone who signed up at 17 finish onboarding once they are 19", async () => {
     /*
      * The whole reason the column exists. `profiles.age` still says 17 because
      * that is what they typed two years ago and nothing has ever rewritten it,
-     * so the gate went on refusing an adult indefinitely — and the only way out
-     * was to lie about their age, which is the opposite of what the gate wants.
+     * so a gate on it would refuse an adult indefinitely — and the only way out
+     * would be to lie about their age, the opposite of what the gate wants.
      */
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 17,
-      date_of_birth: new Date(dobForAge(19)),
-      intent_default: [],
-    })
-    const res = await putProfile(profileReq({ intent_default: ["dating"] }), {
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 17, date_of_birth: new Date(dobForAge(19)) })
+    const res = await putProfile(profileReq({ onboarded: true }), {
       params: Promise.resolve({ userId: USER }),
     })
     expect(res.status).toBe(200)
@@ -480,23 +292,19 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
   it("refuses a 17-year-old whose stored age says 30", async () => {
     // The same precedence in the direction that matters for safety. A stale or
     // invented number must not be able to outvote the date.
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      date_of_birth: new Date(dobForAge(17)),
-      intent_default: [],
-    })
-    const res = await putProfile(profileReq({ intent_default: ["dating"] }), {
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 30, date_of_birth: new Date(dobForAge(17)) })
+    const res = await putProfile(profileReq({ onboarded: true }), {
       params: Promise.resolve({ userId: USER }),
     })
     expect(res.status).toBe(403)
     expect(mockDb.profiles.upsert).not.toHaveBeenCalled()
   })
 
-  it("accepts a birth date and a dating intent in one request", async () => {
-    // Onboarding sends both together, same as it does with `age`.
-    mockDb.profiles.findUnique.mockResolvedValue({ age: null, date_of_birth: null, intent_default: [] })
+  it("accepts a birth date and the end of onboarding in one request", async () => {
+    // Judged against the date in the request, not the null it fills in.
+    mockDb.profiles.findUnique.mockResolvedValue({ age: null, date_of_birth: null })
     const res = await putProfile(
-      profileReq({ dateOfBirth: dobForAge(21), intent_default: ["dating"] }),
+      profileReq({ dateOfBirth: dobForAge(21), onboarded: true }),
       { params: Promise.resolve({ userId: USER }) }
     )
     expect(res.status).toBe(200)
@@ -506,7 +314,7 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
     // A new birth date under 18 is not stored at all (D-027): the account is stamped instead.
     mockDb.profiles.findUnique.mockResolvedValue({ age: null, date_of_birth: null, intent_default: [] })
     const res = await putProfile(
-      profileReq({ dateOfBirth: dobForAge(17), intent_default: ["dating"] }),
+      profileReq({ dateOfBirth: dobForAge(17), onboarded: true }),
       { params: Promise.resolve({ userId: USER }) }
     )
     expect(res.status).toBe(403)
@@ -530,7 +338,7 @@ describe("PUT /profiles/:userId — the age is derived, not remembered", () => {
     mockDb.profiles.findUnique.mockResolvedValue({
       age: 25,
       date_of_birth: null,
-      intent_default: ["dating", "networking"],
+      intent_default: ["networking"],
     })
     const res = await putProfile(profileReq({ dateOfBirth: dobForAge(16) }), {
       params: Promise.resolve({ userId: USER }),
@@ -617,28 +425,19 @@ describe("GET /profiles/:userId — the date never leaves the server", () => {
 })
 
 /*
- * Orientation is shown only when two independent things are true.
- *
- * `show_orientation` is consent to show it at all — special-category data under
- * GDPR Article 9, so the column defaults false and silence is not consent.
- * `maySeeIdentity` is *who to*. They are different questions and the design
- * only asked one of them: the Figma frame is a single "Show on profile" switch,
- * which would publish orientation to any caller holding a token.
- *
- * That ordering is what these pin. This app withholds someone's real name and
- * photograph from anyone who has not matched, opened a conversation, or been
- * revealed to. A field more sensitive than a name cannot be less protected than
- * one, so all four combinations are worth stating rather than the happy path.
+ * The dating answers are nobody else's to read, whoever asks and whatever the
+ * row still holds. The owner's own profile keeps the keys: installed builds
+ * read them there.
  */
-describe("GET /profiles/:userId — orientation", () => {
+describe("GET /profiles/:userId — the dating answers (SCRUM-1470)", () => {
   const STRANGER = "99999999-9999-9999-9999-999999999999"
 
-  const rowWith = (show: boolean) => ({
+  const row = {
     id: USER,
     age: 30,
     date_of_birth: null,
     orientations: ["bisexual"],
-    show_orientation: show,
+    show_orientation: true,
     gender: "woman",
     interested_in: ["man", "woman"],
     interests: [],
@@ -649,9 +448,9 @@ describe("GET /profiles/:userId — orientation", () => {
     education: null,
     photos: [],
     location: null,
-  })
+  }
 
-  const asViewer = (viewerId: string, show: boolean) => {
+  const asViewer = (viewerId: string, profile: object = row) => {
     mockAuth.mockResolvedValue({ userId: viewerId, email: "v@b.com" })
     mockDb.user.findUnique.mockResolvedValue({
       id: USER,
@@ -659,64 +458,25 @@ describe("GET /profiles/:userId — orientation", () => {
       name: "A",
       image: null,
       createdAt: new Date(),
-      profile: rowWith(show),
+      profile,
       user_interests: [],
     })
     return getProfile(profileGetReq(), { params: Promise.resolve({ userId: USER }) })
   }
 
-  it("shows it when the switch is on and the viewer may see who they are", async () => {
-    maySeeIdentity.mockResolvedValue(true)
-    const body = await (await asViewer(STRANGER, true)).json()
-    expect(body.data.profile.orientations).toEqual(["bisexual"])
+  it.each([["a match", true], ["a stranger", false]])("never go to %s, with the old switch on", async (_who, identified) => {
+    maySeeIdentity.mockResolvedValue(identified)
+    const body = await (await asViewer(STRANGER)).json()
+    expect(body.data.name).toBe(identified ? "A" : "Attendee")
+    for (const key of ["gender", "interested_in", "orientations", "show_orientation"]) {
+      expect(body.data.profile).not.toHaveProperty(key)
+    }
   })
 
-  it("withholds it when the switch is on but the viewer is a stranger", async () => {
-    /*
-     * The case the design's single switch would have got wrong. Co-presence at
-     * an event is enough to send someone a message request; it is deliberately
-     * not enough to learn their name, and it is not enough for this either.
-     */
-    maySeeIdentity.mockResolvedValue(false)
-    const body = await (await asViewer(STRANGER, true)).json()
-    expect(body.data.profile).not.toHaveProperty("orientations")
-  })
-
-  it("withholds it when the switch is off, even from a match", async () => {
-    // Consent is the other gate, and it is not implied by a relationship.
-    maySeeIdentity.mockResolvedValue(true)
-    const body = await (await asViewer(STRANGER, false)).json()
-    expect(body.data.profile).not.toHaveProperty("orientations")
-  })
-
-  it("withholds it from a stranger with the switch off", async () => {
-    maySeeIdentity.mockResolvedValue(false)
-    const body = await (await asViewer(STRANGER, false)).json()
-    expect(body.data.profile).not.toHaveProperty("orientations")
-  })
-
-  it("never shows gender or interested_in, whatever the switch says", async () => {
-    /*
-     * These are matching *inputs*. The compatibility they compute surfaces as a
-     * tag on a card — "Both open to dating" — never as the values behind it.
-     * The switch is about orientation and must not quietly widen its neighbours,
-     * which is exactly how the original leak happened: a deny-list that shipped
-     * this column and `gender` together to any authenticated caller.
-     */
-    maySeeIdentity.mockResolvedValue(true)
-    const body = await (await asViewer(STRANGER, true)).json()
-    expect(body.data.profile).not.toHaveProperty("gender")
-    expect(body.data.profile).not.toHaveProperty("interested_in")
-  })
-
-  it("still shows the owner their own, switch or no switch", async () => {
-    // `isSelf` short-circuits `maySeeIdentity`, and the whole row minus the
-    // birth date goes back — otherwise the settings screen could not render the
-    // switch in the state the person left it.
-    maySeeIdentity.mockResolvedValue(false)
-    const body = await (await asViewer(USER, false)).json()
-    expect(body.data.profile.orientations).toEqual(["bisexual"])
-    expect(body.data.profile.show_orientation).toBe(false)
+  it("the owner's own profile keeps the four keys, with their empty values", async () => {
+    const cleared = { gender: null, interested_in: [], orientations: [], show_orientation: false }
+    const body = await (await asViewer(USER, { ...row, ...cleared })).json()
+    expect(body.data.profile).toMatchObject(cleared)
   })
 })
 
@@ -769,30 +529,17 @@ describe("PUT /profiles/:userId — check-in visibility", () => {
 /*
  * Every field this route accepts has to reach the database.
  *
- * `show_orientation` shipped with a column, a validator, two read gates and a
- * switch on the onboarding screen — and no line writing it. Turning the switch
- * on returned 200 and changed nothing, which is the exact state it was added to
- * end: orientation collected, feeding `deriveInterestedIn`, shown to nobody.
- *
- * Nothing caught it because it failed in the safe direction. No data was
- * over-exposed; the feature was simply inert, and every existing test asserted
- * on fields that *were* wired. It was found by sending `show_orientation: true`
- * to staging and reading `false` back — the same way three of the eight
- * `date_of_birth` leaks were found.
- *
- * This is the version that does not need a deploy. It is deliberately a loop
- * over the schema rather than one assertion per field, because the failure mode
- * is *a field nobody remembered*, and a hand-written list forgets exactly the
- * same ones the handler does.
+ * A switch once shipped with a column, a validator and two read gates, and no
+ * line writing it: turning it on returned 200 and changed nothing. This is
+ * deliberately a loop over the fields rather than one assertion per field,
+ * because the failure mode is *a field nobody remembered*. The dating answers
+ * are the one named exception: taken and dropped on purpose, pinned above.
  */
 describe("PUT /profiles/:userId — accepted means written", () => {
   // Sent by the client → written to the row. Only the renames need an entry;
   // everything else maps to its own name.
   const RENAMED: Record<string, string> = {
     dateOfBirth: "date_of_birth",
-    // Deprecated singular, folded into the array. Covered by its own tests
-    // above, and it must not be expected as a column of its own.
-    orientation: "orientations",
   }
 
   // Not columns on `profiles`: these are handled elsewhere in the request.
@@ -809,15 +556,11 @@ describe("PUT /profiles/:userId — accepted means written", () => {
     interests: ["design"],
     photos: [],
     goals: ["meet people"],
-    looking_for: ["dating"],
+    looking_for: ["travel"],
     onboarded: true,
     reveal_by_default: true,
     intent_default: ["networking"],
-    gender: "woman",
-    interested_in: ["man"],
     work_field: "design",
-    orientations: ["bisexual"],
-    show_orientation: true,
     push_enabled: false,
     show_online: false,
     read_receipts: false,
@@ -825,13 +568,7 @@ describe("PUT /profiles/:userId — accepted means written", () => {
   }
 
   it("writes every field it accepts", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-      photos: [],
-    })
+    mockDb.profiles.findUnique.mockResolvedValue({ age: 30, photos: [] })
     await putProfile(profileReq(SAMPLE), { params: Promise.resolve({ userId: USER }) })
 
     const update = mockDb.profiles.upsert.mock.calls[0][0].update
@@ -844,36 +581,5 @@ describe("PUT /profiles/:userId — accepted means written", () => {
 
     // Named rather than counted, so the failure says which field is inert.
     expect(dropped).toEqual([])
-  })
-
-  it("stores the consent flag it was sent", async () => {
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-      photos: [],
-    })
-    await putProfile(profileReq({ orientations: ["bisexual"], show_orientation: true }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(mockDb.profiles.upsert.mock.calls[0][0].update.show_orientation).toBe(true)
-  })
-
-  it("lets it be turned back off", async () => {
-    // Withdrawing consent has to be at least as reliable as giving it. A
-    // conditional keyed on truthiness rather than on `undefined` would accept
-    // the `true` and quietly ignore every `false`.
-    mockDb.profiles.findUnique.mockResolvedValue({
-      age: 30,
-      intent_default: [],
-      gender: null,
-      orientations: [],
-      photos: [],
-    })
-    await putProfile(profileReq({ show_orientation: false }), {
-      params: Promise.resolve({ userId: USER }),
-    })
-    expect(mockDb.profiles.upsert.mock.calls[0][0].update.show_orientation).toBe(false)
   })
 })

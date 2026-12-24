@@ -169,7 +169,7 @@ const ADJECTIVES = ["Cosmic", "Quiet", "Amber", "Still", "Vivid", "Slow", "Brave
 const ANIMALS = ["Panda", "Otter", "Fox", "Heron", "Moth", "Comet", "Kite", "Finch", "Lynx", "Koel", "Myna", "Gecko"]
 const handle = (i: number) => `${ADJECTIVES[i % ADJECTIVES.length]} ${ANIMALS[(i + Math.floor(i / ADJECTIVES.length)) % ANIMALS.length]}`
 
-const INTENTS: connection_intent[][] = [["networking", "friendship"], ["dating", "just_here"], ["friendship"], ["networking"], ["just_here"]]
+const INTENTS: connection_intent[][] = [["networking", "friendship"], ["friendship"], ["networking"], ["just_here"]]
 
 /* -------------------------------------------------------------------------- */
 /* Venues                                                                      */

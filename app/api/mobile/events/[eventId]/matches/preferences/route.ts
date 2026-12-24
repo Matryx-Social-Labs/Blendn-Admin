@@ -11,7 +11,6 @@ import {
   errorResponse,
   ErrorCode,
 } from "@/lib/api-response"
-import { ageFrom, datingAgeRefusal } from "@/lib/age"
 import { db } from "@/lib/db"
 import { inRoomWhere } from "@/lib/event-kind"
 import { intentArray } from "@/lib/validations/profile"
@@ -149,8 +148,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 /**
  * Why you are here tonight, and whether you want to be named.
  *
- * Per event, because both genuinely change: someone open to dating at a Friday
- * party is often only there for the talk on Tuesday. Asking once at signup and
+ * Per event, because both genuinely change: someone out to make friends at a
+ * Friday party is often only there for the talk on Tuesday. Asking once at signup and
  * never again would get one of those wrong every time.
  *
  * `rememberIntent` and `rememberReveal` each write the matching profile default.
@@ -191,27 +190,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
      * per event, and a multi-day event's Tuesday answer is not Wednesday's.
      */
     const openToCrewsUntil = openToCrews === undefined ? undefined : openToCrews ? checkIn.occurrence.end_time : null
-
-    /*
-     * The other place dating intent can be written, and the reason the rule
-     * lives in `lib/age.ts` rather than in the profile route.
-     *
-     * A gate on one of two write paths is not a gate. This one is the more
-     * likely bypass of the two: it is per-event, it is the path the app's
-     * check-in flow uses, and `remember: true` writes the profile default
-     * through it — so without this, the profile check could be walked straight
-     * around by setting the same value from inside a room.
-     */
-    if (intent !== undefined) {
-      const profile = await db.profiles.findUnique({
-        where: { id: authUser.userId },
-        select: { age: true, date_of_birth: true },
-      })
-      // Derived — see `ageFrom` in lib/age.ts. Dating is 18+, and a stored age
-      // means someone who joined at 17 stays locked out after they turn 18.
-      const refusal = datingAgeRefusal(intent, ageFrom(profile))
-      if (refusal) return forbiddenResponse(refusal)
-    }
 
     /*
      * Tonight's answer: only to a question the room asks (a venue night asks

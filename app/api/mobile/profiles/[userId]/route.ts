@@ -9,15 +9,11 @@ import { profileBadges } from "@/lib/profile-badges"
 import {
   ADULTS_ONLY,
   ageFrom,
-  datingAgeRefusal,
   entersUnder18,
   isAdult,
   mayDate,
-  orientationAgeRefusal,
   parseDateOfBirth,
-  stripDating,
 } from "@/lib/age"
-import { deriveInterestedIn, type Gender, type Orientation } from "@/lib/dating"
 import { expertiseLabels, pruneExpertise } from "@/lib/expertise"
 import { blockedEitherWay } from "@/lib/conversations"
 import { friendOfferFor } from "@/lib/friend-offer"
@@ -110,13 +106,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * An allow-list, because a deny-list ships every column added later.
      *
      * This used to spread the whole `profiles` model and delete five fields,
-     * which meant `gender`, `interested_in`, `goals`, `looking_for`,
-     * `intent_default` and `reveal_by_default` all went to any authenticated
-     * caller for any user id. `schema.prisma` says `gender`/`interested_in` are
-     * collected **only** when intent includes dating, so that "less data is
-     * held about people who had no reason to give it" -- and then this handed
-     * both to strangers. Sexual orientation and stated dating intent for any
-     * account on the platform.
+     * which meant every private column (`goals`, `looking_for`,
+     * `intent_default`, `reveal_by_default` and more) went to any authenticated
+     * caller for any user id.
      *
      * `users/[userId]` next door already selects explicitly. This now matches.
      */
@@ -191,7 +183,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       // their photographs single them out as surely as a name does.
       ...(identified
         ? {
-            // Bio and orientation wait for an accepted request when only that request names them (A-32).
+            // The bio waits for an accepted request when only that request names them (A-32).
             ...(!askedOnly && { bio: p.bio }),
             occupation: p.occupation,
             education: p.education,
@@ -213,22 +205,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
              */
             blurPhoto: p.blur_photo,
           }),
-      /*
-       * Orientation, and only when *both* are true: they turned it on, and you
-       * are someone who can already see who they are.
-       *
-       * Two gates rather than one because they answer different questions.
-       * `show_orientation` is consent to show it at all — special-category data
-       * under GDPR Article 9, so silence is not consent and the column defaults
-       * false. `identified` is who to. A switch alone would publish it to any
-       * caller holding a token, which is a wider audience than the person's own
-       * name and photograph get, and that ordering is backwards.
-       *
-       * `gender` and `interested_in` stay withheld from everyone regardless.
-       * They are matching inputs; the compatibility they compute surfaces as a
-       * tag on a card, never as the values behind it.
-       */
-      ...(identified && !askedOnly && p.show_orientation ? { orientations: p.orientations } : {}),
+      // No `gender`, `interested_in` or `orientations`, whatever the row holds: they are nobody else's to read.
       /*
        * Languages, home state and sign — labels, and only to somebody who can
        * see who this is. Before that they are Tier B (plan v2 §8.5): a card
@@ -295,8 +272,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
              * appearing in this response the moment it was written, purely
              * because nothing here names its fields.
              *
-             * Self still gets everything else, including the free text and the
-             * dating fields the public branch withholds.
+             * Self still gets everything else, including the free text the public
+             * branch withholds. `gender`, `interested_in`, `orientations` and
+             * `show_orientation` stay as keys, empty: installed builds read them.
              */
             ...(isSelf ? { ...selfProfileFields, homeCitySlug: citySlugFor(await cityCatalogue(), homeCityId) } : publicProfileFields),
             location: identified ? storedCity(user.profile?.location) : null,
@@ -374,7 +352,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       name, phone, age, dateOfBirth, location, bio, occupation, education, interests,
       photos: sentPhotos, blur_photo: sentBlur,
       goals, looking_for, onboarded, reveal_by_default,
-      intent_default, gender, interested_in, work_field, expertise, show_orientation,
+      intent_default, work_field, expertise,
       push_enabled, show_online, read_receipts, share_location, friends_see_me_in_rooms,
       languages, home_state, sun_sign, sign_system, shows_up_badge, show_badges, homeCitySlug,
     } = parsed.data
@@ -425,46 +403,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const normalizedLocation = await locationToStore(location)
 
     /*
-     * One name for the labels, whichever key the request used.
-     *
-     * The singular is the deprecated shape (see `updateProfileSchema`) and it
-     * loses to the array when a request somehow carries both — a client that
-     * knows about `orientations` is the one whose intent we should follow. A
-     * singular `null` means *clear it*, which is the empty array here.
-     */
-    const orientations =
-      parsed.data.orientations ??
-      (parsed.data.orientation !== undefined
-        ? parsed.data.orientation
-          ? [parsed.data.orientation]
-          : []
-        : undefined)
-
-    /*
-     * Dating is 18+, and this is one of the two places it can be written.
-     *
-     * The age that matters is the age *after* this request: someone sending
-     * their age and their intent in one call — which is exactly what the
-     * about-you screen does — must not be refused for a null they are in the
-     * act of filling in.
-     */
-    /*
      * Validated in the schema, so a non-null string here always parses. Done
-     * once because it is needed three times below: the gate, the demotion, and
-     * the write.
+     * once because it is needed twice below: the age rules and the write.
      */
     const parsedDob = dateOfBirth !== undefined ? parseDateOfBirth(dateOfBirth) : null
 
-    // `looking_for` too: "dating" there is gated like the intent (SCRUM-294).
-    const touchesAgeGate =
-      intent_default !== undefined ||
-      looking_for !== undefined ||
-      age !== undefined ||
-      dateOfBirth !== undefined
-    const touchesDating = gender !== undefined || orientations !== undefined
-    // `interested_in` and the consent switch are gated on age too, and the
-    // gate needs the stored age when the request does not carry one.
-    const touchesOrientationGate = interested_in !== undefined || show_orientation !== undefined
+    const touchesAge = age !== undefined || dateOfBirth !== undefined
     // `photos` joins the reasons to fetch: the moderation pass below only
     // checks URLs that are not already on the profile, so re-saving a profile
     // does not re-fetch and re-moderate the same three photos every time.
@@ -482,9 +426,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // Finishing onboarding is gated on age (SCRUM-330), and needs to know whether it already happened.
     const finishesOnboarding = onboarded === true
     const existing =
-      touchesAgeGate ||
-      touchesDating ||
-      touchesOrientationGate ||
+      touchesAge ||
       touchesExpertise ||
       touchesTierB ||
       finishesOnboarding ||
@@ -497,9 +439,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
               age: true,
               date_of_birth: true,
               under_18_since: true,
-              intent_default: true,
-              looking_for: true,
-              gender: true,
               orientations: true,
               show_orientation: true,
               photos: true,
@@ -560,20 +499,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     })
 
     /*
-     * "Looking for: dating" is the same choice in free text. Onboarding offered
-     * a 17-year-old the Dating card and this route stored it while refusing the
-     * intent (SCRUM-294); same rule, same sentence.
-     */
-    const refusal =
-      datingAgeRefusal(intent_default, effectiveAge) ?? datingAgeRefusal(looking_for, effectiveAge)
-    if (refusal) return forbiddenResponse(refusal)
-    const orientationRefusal = orientationAgeRefusal(
-      { orientations, interested_in, show_orientation },
-      effectiveAge
-    )
-    if (orientationRefusal) return forbiddenResponse(orientationRefusal)
-
-    /*
      * Finishing onboarding needs an adult on file (SCRUM-330).
      *
      * Google and Apple create accounts with no age. The app holds them at "The
@@ -587,71 +512,15 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
 
     /*
-     * Lowering your age has to take the tag with it.
-     *
-     * Otherwise the gate is a one-time check at the moment of writing intent,
-     * and the way past it is to set 25, tick dating, then set 15 — two requests
-     * that are individually legal and leave a 15-year-old in the dating pool.
-     * Stripped rather than refused: the age they are giving us is more likely
-     * to be the true one, and refusing the correction is the wrong incentive.
-     *
-     * A new age or birth date under 18 locks the account before it gets here
-     * (`lockUnder18`). What still arrives is an age cleared to `null` with no
-     * birth date on file: unknown, which may not date either.
-     */
-    const demotedIntents =
-      (age !== undefined || dateOfBirth !== undefined) &&
-      intent_default === undefined &&
-      existing?.intent_default?.length
-        ? stripDating(existing.intent_default, effectiveAge)
-        : null
-    const stripsDating =
-      demotedIntents !== null && demotedIntents.length !== existing?.intent_default.length
-    // And from "looking for", on the same correction.
-    const demotedLookingFor =
-      (age !== undefined || dateOfBirth !== undefined) &&
-      looking_for === undefined &&
-      existing?.looking_for?.length
-        ? stripDating(existing.looking_for, effectiveAge)
-        : null
-    const stripsLookingFor =
-      demotedLookingFor !== null && demotedLookingFor.length !== existing?.looking_for.length
-    /*
-     * The same rule for orientation: an age that drops below 18 takes the
-     * stored orientation, "interested in" and the consent to show them with
-     * it. Otherwise "set 25, pick an orientation, set 15" leaves a child's
-     * special-category data on the row (SCRUM-200).
+     * An age that is no longer 18+ takes any stored orientation, "interested
+     * in" and the consent to show them with it (SCRUM-200). A new age under 18
+     * locks the account before it gets here (`lockUnder18`); what still arrives
+     * is an age cleared to `null` with no birth date on file.
      */
     const stripsOrientation =
-      (age !== undefined || dateOfBirth !== undefined) &&
+      touchesAge &&
       !mayDate(effectiveAge) &&
       ((existing?.orientations?.length ?? 0) > 0 || existing?.show_orientation === true)
-
-    /*
-     * `interested_in` is derived from gender and orientation — but only when
-     * the request did not supply it.
-     *
-     * Client-supplied always wins, and that precedence is the load-bearing
-     * part. Two writers to one column with no ordering is exactly how someone's
-     * hand-picked list gets silently replaced by a derived empty set on the
-     * next save that happens to carry an orientation.
-     *
-     * Derivation returns null for every pair whose meaning is not settled —
-     * "straight" plus "non-binary", "queer", "pansexual" — and null here means
-     * *leave the column alone and let the app ask*, never "clear it".
-     */
-    const derivedInterestedIn =
-      interested_in === undefined && touchesDating
-        ? deriveInterestedIn(
-            // The values *after* this request, so changing one of the pair
-            // re-derives against the other rather than against nothing.
-            (gender !== undefined ? gender : existing?.gender) as Gender | null | undefined,
-            (orientations !== undefined ? orientations : existing?.orientations) as
-              | Orientation[]
-              | null
-              | undefined
-          )
-        : null
 
     /*
      * The blurred photo is a copy of the primary one (SCRUM-476), so it is
@@ -825,25 +694,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         // must mean "unset", not "cleared". Writing `[]` here would look
         // identical to someone deliberately choosing nothing.
         ...(intent_default !== undefined && { intent_default }),
-        ...(gender !== undefined && { gender }),
-        ...(interested_in !== undefined && { interested_in }),
-        ...(derivedInterestedIn !== null && { interested_in: derivedInterestedIn }),
-        ...(orientations !== undefined && { orientations }),
-        /*
-         * Consent to show the labels, and it had never been written.
-         *
-         * The column, the validator, the two read gates and the switch on the
-         * onboarding screen all shipped; this line did not. So turning the
-         * switch on returned 200 and changed nothing, and the field stayed
-         * false for everybody — which is the exact state the switch was added
-         * to end, where orientation is collected, feeds `deriveInterestedIn`,
-         * and is shown to nobody.
-         *
-         * It failed in the safe direction, which is why nothing caught it: no
-         * data was over-exposed, the feature was simply inert. Found by sending
-         * `show_orientation: true` to staging and reading `false` back.
-         */
-        ...(show_orientation !== undefined && { show_orientation }),
         // Tier B, first answers (`firstAnswers`).
         ...(prunedExpertise !== undefined && { expertise: prunedExpertise }),
         // Omitted rather than defaulted: the column defaults to true, which is
@@ -874,37 +724,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(storedBlur !== undefined && { blur_photo: storedBlur }),
         ...(goals !== undefined && { goals }),
         ...(looking_for !== undefined && { looking_for }),
-        ...(stripsLookingFor && { looking_for: demotedLookingFor! }),
         ...(onboarded !== undefined && { onboarded }),
         // A suggestion the room re-asks by way of a tap — check-in still
         // creates the row with `revealed: false` whatever this says.
         ...(reveal_by_default !== undefined && { reveal_by_default }),
         ...homeCityData,
         ...(intent_default !== undefined && { intent_default }),
-        // Only when an age change has invalidated a tag they already had.
-        ...(stripsDating && { intent_default: demotedIntents! }),
         ...(stripsOrientation && { orientations: [], interested_in: [], show_orientation: false }),
-        ...(gender !== undefined && { gender }),
-        ...(interested_in !== undefined && { interested_in }),
-        // Only when the request did not supply it — client-supplied wins, and
-        // a null derivation leaves the column alone rather than clearing it.
-        ...(derivedInterestedIn !== null && { interested_in: derivedInterestedIn }),
-        ...(orientations !== undefined && { orientations }),
-        /*
-         * Consent to show the labels, and it had never been written.
-         *
-         * The column, the validator, the two read gates and the switch on the
-         * onboarding screen all shipped; this line did not. So turning the
-         * switch on returned 200 and changed nothing, and the field stayed
-         * false for everybody — which is the exact state the switch was added
-         * to end, where orientation is collected, feeds `deriveInterestedIn`,
-         * and is shown to nobody.
-         *
-         * It failed in the safe direction, which is why nothing caught it: no
-         * data was over-exposed, the feature was simply inert. Found by sending
-         * `show_orientation: true` to staging and reading `false` back.
-         */
-        ...(show_orientation !== undefined && { show_orientation }),
         // No Tier B here: `writeTierB` wrote it under the row's lock.
         // Also when only the FIELD moved -- see `prunedExpertise` above.
         ...(prunedExpertise !== undefined && { expertise: prunedExpertise }),

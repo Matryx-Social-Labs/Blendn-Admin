@@ -37,7 +37,7 @@ import {
  * twelve is a mismatch however much they share.
  */
 
-const SOCIAL = new Set(["dating", "networking", "friendship"])
+const SOCIAL = new Set(["networking", "friendship"])
 
 /** Room size below which origin-like crew lines are not printed (the work-field floor). */
 const MIN_ROOM_FOR_TIER_B = 8

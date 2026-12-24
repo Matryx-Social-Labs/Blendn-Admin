@@ -717,7 +717,7 @@ export const MatchListResponseSchema = z
         photo: z.string().nullable(),
         /** Category names, which is what the card renders. */
         sharedInterests: z.array(z.string()),
-        sharedIntents: z.array(z.enum(["dating", "networking", "friendship", "just_here"])),
+        sharedIntents: z.array(z.enum(["networking", "friendship", "just_here"])),
         /**
          * A label — "Design", never a slug and never an employer. Null when
          * they have not said, and null in rooms below eight people, where an
@@ -896,6 +896,7 @@ export const WavesWaitingResponseSchema = z
 
 export const MatchPreferencesSchema = z
   .object({
+    /** `dating` is accepted and not stored: the answer's `intent` is what was. */
     intent: z.array(z.enum(["dating", "networking", "friendship", "just_here"])).optional(),
     revealed: z.boolean().optional(),
     /** "Open to joining a crew tonight": crews are shown to you, and may like you, only with this on — until the end of the occurrence you are checked in at; `false` clears it. */
@@ -921,7 +922,7 @@ export const MatchPreferencesSchema = z
 
 export const MatchPreferencesStateSchema = z
   .object({
-    intent: z.array(z.enum(["dating", "networking", "friendship", "just_here"])),
+    intent: z.array(z.enum(["networking", "friendship", "just_here"])),
     revealed: z.boolean(),
     openToCrews: z.boolean(),
     tonightAnswer: z.string().nullable(),

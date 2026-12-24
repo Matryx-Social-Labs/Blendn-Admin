@@ -33,7 +33,7 @@ const CREW_TEXT_UNCHECKED = {
   ...json(ErrorResponseSchema),
 }
 
-const Intent = z.enum(["dating", "networking", "friendship", "just_here"])
+const Intent = z.enum(["networking", "friendship", "just_here"])
 const Tag = z
   .object({
     slug: z.string().describe("An old curated slug as stored (`quiz-team`), or a crew's own tag case-folded (`sundayrunclub`): the dedupe key"),
@@ -124,7 +124,7 @@ const CrewCardSchema = z
 const CrewFields = {
   name: z.string().min(2).max(32),
   bio: z.string().max(140).nullable().optional(),
-  intent: z.array(Intent).optional(),
+  intent: z.array(z.enum(["dating", ...Intent.options])).optional().describe("`dating` is accepted and not stored; the others are saved"),
   tags: z
     .array(z.string())
     .max(CREW.MAX_TAGS)
@@ -411,7 +411,7 @@ registry.registerPath({
     "at this occurrence — derived, never stored. Never your own crews (those are `myCrews`), never a hidden crew, never a crew with any member " +
     "kept apart (a block or a closed conversation, either way) from you or any member of your crews here, never one with somebody you reported in it. Without a crew of your own here " +
     "you see crews only after opting in (\"Open to joining a crew tonight\", for the night you said it), and only crews with room for one more " +
-    "no bigger than 6, and not out for dating unless you are too. Cards carry counts, never people. Most here first, a page at a time. `crewsEnabled: false` when the host turned crews off.",
+    "and no bigger than 6. Cards carry counts, never people. Most here first, a page at a time. `crewsEnabled: false` when the host turned crews off.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid() }),
@@ -468,7 +468,7 @@ registry.registerPath({
   description:
     "You must be checked in here now (403). With `asCrewId` (one of your crews here — two of you checked in, 403 otherwise) it is crew → crew, " +
     "on your crew's behalf: no vote, and your crew chat says \"liked <crew> for the crew\". Without it, it is you → crew: you must have opted in " +
-    "to crews tonight (403), and the crew must have room for one more, be 6 or fewer active members, and not be out for dating unless you are. " +
+    "to crews tonight (403), and the crew must have room for one more and be 6 or fewer active members. " +
     "403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept apart from anybody on the other (a block or a " +
     "closed conversation — asked again inside the transaction that would write the like, so nothing is stored), two crews sharing a member, " +
     "or a guardrail about the other side is the same 404. If they liked you back, `blend` is the one Mix room it made — two likes at the " +
