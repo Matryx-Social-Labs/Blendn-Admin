@@ -1456,7 +1456,7 @@ async function emitAsSeenBy<E extends keyof ServerToClientEvents>(
  *
  * The handle is per room: an event's room by its event (one room per event),
  * a room of another kind by its own id and kind (`roomScope`). A caller that
- * already holds the scope passes it — room delivery, the announce routes,
+ * already holds the scope passes it — room delivery, the announcements route,
  * polls and the organiser moderation routes all do — and the rest are looked
  * up here rather than asked for, since a handle minted from the wrong id
  * would be a different person. Never rejects, like the rest of this file's

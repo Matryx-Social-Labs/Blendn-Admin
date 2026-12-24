@@ -8,9 +8,9 @@ import { auditInTx } from "@/lib/audit-log"
  * status of a published event moved under the people who had heard of it, and
  * what they were before, so the Scene can strike the old time through.
  *
- * Stored as `events.changed_at` and `events.changed_from`, written by the three
- * doors that can move these (the dashboard PATCH, the mobile PATCH and the
- * admin status dropdown) through `updateEventTracked`. Which fields changed is
+ * Stored as `events.changed_at` and `events.changed_from`, written by the two
+ * doors that can move these (the dashboard PATCH and the admin status
+ * dropdown) through `updateEventTracked`. Which fields changed is
  * derived on read from `changed_from` and the row (`changedFieldsOf`), never
  * stored, so a time moved and put back reads as no change at all.
  */

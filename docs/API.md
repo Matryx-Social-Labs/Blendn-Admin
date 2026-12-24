@@ -4863,7 +4863,7 @@ photo, and the reports queue shows it (signed); *Remove post* takes both down.
 
 #### The host's pinned post
 
-`GET | PUT | DELETE /api/events/:id/lobby-pin` (dashboard session), for anybody
+`PUT | DELETE /api/events/:id/lobby-pin` (dashboard session), for anybody
 the event's organisation lets edit it (`eventPermissions(...).canEdit`; a venue
 owner who only operates the event cannot). One per event, 1–500 characters,
 editable and unpinnable until the Lobby closes (then **409**). Shown on the list's

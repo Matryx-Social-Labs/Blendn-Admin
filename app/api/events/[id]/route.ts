@@ -508,8 +508,7 @@ export async function PATCH(req: Request, { params }: RouteContext) {
       )
     }
 
-    // Fix #35, now shared with the mobile PATCH route, which cancelled events
-    // without cascading. See lib/event-cancellation.ts.
+    // Fix #35. See lib/event-cancellation.ts.
     let toldInside: string[] = []
     if (isCancelling) {
       toldInside = (await cancelEventCheckIns(resolvedParams.id)).inside

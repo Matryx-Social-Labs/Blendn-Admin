@@ -16,10 +16,10 @@ import { stripComments } from "./support/strip-comments"
  * write: `events.changed_at` and `changed_from`. A door that writes `start_time`,
  * `end_time`, `venue_name`, `address` or `status` with a bare `events.update`
  * moves the event under the people going and leaves no record and no
- * `event_changed` for them. Three doors were converted when this was written
- * (the dashboard PATCH, the mobile PATCH, the admin status dropdown), and a
- * fourth would not look wrong in a diff: it would look like every other update.
- * So the grep is the enforcement, in the style of `authz-scoping-boundary`.
+ * `event_changed` for them. Two doors go through it (the dashboard PATCH and
+ * the admin status dropdown), and a third would not look wrong in a diff: it
+ * would look like every other update. So the grep is the enforcement, in the
+ * style of `authz-scoping-boundary`.
  *
  * It reads `events.update(` / `events.updateMany(` in `app/` and `lib/`, the
  * argument's brace-matched text, and fails when its `data` names one of the five

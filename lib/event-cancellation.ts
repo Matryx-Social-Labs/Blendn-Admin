@@ -24,9 +24,8 @@ import { logger } from "@/lib/logger"
  * occurrence was over, as inference. `ended` here because the room closed at a
  * known instant, by a person's decision.
  *
- * It lives here rather than inline because the mobile route cancels events too
- * and did not cascade, so the exact state Fix #35 was written to prevent was
- * reachable through the other door. Two routes, one rule, one implementation.
+ * It lives here rather than inline because an admin's status move cancels
+ * events too (`updateEventStatus`). Two doors, one rule, one implementation.
  *
  * Idempotent: the `status` and `departed_at` filters mean a second call over an
  * already-cancelled event updates nothing, and a departure already recorded
@@ -152,7 +151,7 @@ export function isCancellingEvent(
  *
  * Publish and cancel are the edits people outside the organisation feel, and
  * no event write but DELETE was audited (SCRUM-89). One answer for both doors,
- * the dashboard PATCH and the mobile one, as the cancel cascade already is.
+ * the dashboard PATCH and an admin's status move, as the cancel cascade already is.
  */
 export function eventWriteAction(
   nextStatus: string | undefined,
@@ -171,7 +170,7 @@ export function eventWriteAction(
  * organiser accepted says "This cannot be undone". Driven 2026-09-13: the
  * editor's "Save as draft" then flipped the row to `draft`, from where
  * Publish reopens it, and nobody who was told it was off is told it is on.
- * Both PATCH routes refuse the transition; a cancelled event is re-run by
+ * Both doors refuse the transition; a cancelled event is re-run by
  * creating a new one (or cloning it).
  */
 export function isUncancellingEvent(
