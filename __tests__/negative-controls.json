@@ -1552,7 +1552,7 @@
     },
     "integration/room-visibility.itest.ts": {
       "guards": "show_online off is counted and not listed on the participants list and the grid, a person with no profile row is still listed; check-in says intentNeeded while there is no default and the room has no answer of its own, and stops after rememberIntent or a one-night answer for that room (SCRUM-141, SCRUM-77); the door answers a private event with 404 for a stranger and 200 for a guest (SCRUM-147)",
-      "mutation": "Three, one at a time: delete the `user: { OR: [...] }` filter in checkins/route.ts; delete the `show_online === false` skip in lib/matches.ts; drop `&& prefs.intent.length === 0` from intentNeeded (in lib/check-in-core.ts since step 4; re-run there as M539, 2026-10-02: 'is not asked again in a room already answered for' fails). Fourth: delete the `visibility === \"private\"` check in checkin/route.ts.",
+      "mutation": "Three, one at a time: delete the `user: { OR: [...] }` filter in chat/groups/[chatGroupId]/participants/route.ts (the checkins route until SCRUM-663); delete the `show_online === false` skip in lib/matches.ts; drop `&& prefs.intent.length === 0` from intentNeeded (in lib/check-in-core.ts since step 4; re-run there as M539, 2026-10-02: 'is not asked again in a room already answered for' fails). Fourth: delete the `visibility === \"private\"` check in checkin/route.ts.",
       "observed": "1 failing each: the roster lists the hidden person with total 4; the grid offers their card; a room already answered for asks again. The fourth: the stranger checks in.",
       "date": "2026-09-17"
     },
