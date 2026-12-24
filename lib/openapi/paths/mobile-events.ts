@@ -685,8 +685,8 @@ registry.registerPath({
     "`userId` must be the handle this event's deck or roster gave you (SCRUM-371). A raw user id, another event's handle or a forged one is answered exactly as an unknown person — 404 `User not found` — because a raw-id like would say whether that account is in this room. Your own id is 400. A pair that left each other (an unmatch) is liked as a stranger: stored, `{ mutual: false }`, and never a match, a like back included (SCRUM-1476)." +
     "\n\nWith `asCrewId` it is a **crew → person** like, on your crew's behalf (step 8): your crew must be here (two of you checked in; 403 otherwise) with " +
     "\"Room for one more\" on and 6 or fewer active members (403). About the person, nothing is said: if they are not here now, not opted in " +
-    "to crews tonight, kept apart from anybody in the crew (a block or a closed conversation), a member of your own crew, or — when your crew is out for dating — not " +
-    "out for dating too, the answer is `{ liked: true, blend: null }`, exactly as for a like that stood, and nothing is stored. " +
+    "to crews tonight, kept apart from anybody in the crew (a block or a closed conversation), or a member of your own crew, " +
+    "the answer is `{ liked: true, blend: null }`, exactly as for a like that stood, and nothing is stored. " +
     "Answers `{ liked: true, blend }`: `blend` is the Mix room when they had liked your crew. Nothing is said in your crew chat: a line only for a like that stood would tell the crew what the answer hides.",
   security: bearerAuth,
   request: {

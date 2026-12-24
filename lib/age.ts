@@ -117,9 +117,6 @@ export function mayParticipate(profile: ParticipationProfile | null | undefined)
   return participationDenial(profile) === null
 }
 
-/** Every intent that is gated on age. `dating` is currently the only one. */
-const AGE_GATED_INTENTS = ["dating"] as const
-
 /**
  * May this account carry `dating` as an intent?
  *
@@ -132,80 +129,27 @@ export function mayDate(age: number | null | undefined): boolean {
 }
 
 /**
- * Why this set of intents is refused, or `null` if it is allowed.
- *
- * Returns prose because every caller shows it to the person: a refusal that
- * does not say what rule was broken reads as a bug, and the two cases need
- * different actions from the user — one adds their age, the other cannot
- * proceed at all.
- */
-/**
  * Whether a choice is dating, however it was written. The intent is an enum,
- * but `looking_for` is free text — "Dating", " dating " — and a gate that only
+ * but `looking_for` is free text — "Dating", " dating " — and a rule that only
  * matched the exact lowercase word would be one capital letter wide (SCRUM-294).
  */
-const AGE_GATED_WORD = new RegExp(`\\b(?:${AGE_GATED_INTENTS.join("|")})\\b`)
+const DATING_WORD = /\bdating\b/
 // Compatibility-folded (fullwidth → ASCII), accents and invisible format
 // characters dropped ("DATİNG", "dat​ing"), lower-cased, then matched as a
 // word — "casual dating" counts, "updating" does not. Found by the security
 // review: an exact match let look-alikes through for a minor.
-const isAgeGated = (value: string) =>
-  AGE_GATED_WORD.test(value.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase())
-
-export function datingAgeRefusal(
-  intents: readonly string[] | undefined,
-  age: number | null | undefined
-): string | null {
-  if (!intents?.some(isAgeGated)) return null
-  if (mayDate(age)) return null
-  return age == null
-    ? "Add your age to your profile before choosing dating."
-    : `Dating is for ${DATING_MIN_AGE}+ only. Your other choices are fine.`
-}
+const isDating = (value: string) =>
+  DATING_WORD.test(value.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase())
 
 /**
- * Why orientation and "interested in" are refused for this account, or `null`.
+ * The same choices without `dating`, which Blend'n does not offer (D-002).
  *
- * They exist for dating, and dating is 18+ — so under 18 the app never asks
- * (SCRUM-200) and this refuses a write that arrives anyway. Special-category
- * data from a child, held for a feature they cannot use, is the one field
- * worth being strict about. `show_orientation` is consent to show a value
- * that must not exist; refused on the same rule.
+ * Installed builds still send it, so every write takes it and stores the rest;
+ * a crew's intent is read through this too, so a row written while a deploy was
+ * swapping servers never shows it. Refusing it waits for the minimum build.
  */
-export function orientationAgeRefusal(
-  input: {
-    orientations?: readonly string[]
-    interested_in?: readonly string[]
-    show_orientation?: boolean
-  },
-  age: number | null | undefined
-): string | null {
-  const carries =
-    (input.orientations?.length ?? 0) > 0 ||
-    (input.interested_in?.length ?? 0) > 0 ||
-    input.show_orientation === true
-  if (!carries) return null
-  if (mayDate(age)) return null
-  return age == null
-    ? "Add your age to your profile first."
-    : `Orientation and who you’re interested in are for ${DATING_MIN_AGE}+ only.`
-}
-
-/**
- * The same intents with `dating` removed when the account may not carry it.
- *
- * For the paths that seed rather than accept — check-in copies
- * `profiles.intent_default` onto the check-in row, and a profile written before
- * this rule existed can still hold `dating`. Dropping it quietly is right there:
- * the person is not making a choice at that moment, and refusing the check-in
- * over a stale profile field would keep them out of the room entirely.
- */
-export function stripDating<T extends string>(
-  intents: readonly T[],
-  age: number | null | undefined
-): T[] {
-  if (mayDate(age)) return [...intents]
-  return intents.filter((i) => !isAgeGated(i))
+export function stripDating<T extends string>(intents: readonly T[]): T[] {
+  return intents.filter((i) => !isDating(i))
 }
 
 /**

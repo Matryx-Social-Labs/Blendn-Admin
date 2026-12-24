@@ -1,7 +1,6 @@
 import type { connection_intent } from "@prisma/client"
 
 import { firstName } from "./conversation-identity"
-import { matchCompatibleForDating, type DatingProfile } from "@/lib/dating"
 import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
 
 /**
@@ -33,8 +32,8 @@ import { MIN_ROOM_FOR_WORK_FIELD } from "@/lib/work-fields"
 
 export type Intent = connection_intent
 
-/** Intents that describe wanting to meet someone. `just_here` is not one. */
-const SOCIAL_INTENTS: readonly Intent[] = ["dating", "networking", "friendship"]
+/** Intents that describe wanting to meet someone. `just_here` is not one, and `dating` is not offered (D-002). */
+const SOCIAL_INTENTS: readonly Intent[] = ["networking", "friendship"]
 
 /**
  * Weight for each intent both people share.
@@ -236,11 +235,6 @@ export interface MatchCandidate {
   /** Coarse field-of-work slug, or null. Never an employer or a job title. */
   workField: string | null
   /**
-   * Dating inputs. Read here and emitted nowhere — a `Match` carries neither,
-   * and no card has ever stated anyone's gender.
-   */
-  dating: DatingProfile
-  /**
    * Whole years, already derived. Never a birth date.
    *
    * Optional on the way in because a profile may carry neither a birth date nor
@@ -280,7 +274,6 @@ export interface MatchViewer {
   interestIds: string[]
   intents: Intent[]
   workField: string | null
-  dating: DatingProfile
 }
 
 export interface Match {
@@ -502,30 +495,10 @@ export function rankMatches(
         intersect(viewer.interestIds, candidate.interestIds),
         opts.parentOf ?? EMPTY_PARENTS
       )
-      /*
-       * `dating` survives only if the two are plausibly a match.
-       *
-       * A tag filter, not a pool filter: nobody is removed from the list, and
-       * two men who both ticked dating still match on interests and on
-       * networking. What changes is that the card stops telling them they are a
-       * dating match, which it used to do for everyone — `matches.ts` never
-       * read gender at all.
-       *
-       * Removing the tag rather than the person is what keeps the one-pool
-       * decision intact (`JUST_HERE_DAMPING` above has the same shape), and it
-       * means "Both open to dating" has *already* had compatibility checked —
-       * so the card can be accurate without ever stating anyone's gender.
-       *
-       * Undeclared fails closed: no gender, no `interested_in`, no tag.
-       */
-      const sharedIntents = (
-        intersect(
-          viewer.intents.filter((i) => SOCIAL_INTENTS.includes(i)),
-          candidate.intents
-        ) as Intent[]
-      ).filter(
-        (i) => i !== "dating" || matchCompatibleForDating(viewer.dating, candidate.dating)
-      )
+      const sharedIntents = intersect(
+        viewer.intents.filter((i) => SOCIAL_INTENTS.includes(i)),
+        candidate.intents
+      ) as Intent[]
 
       let score = sharedInterestIds.reduce(
         (sum, id) => sum + interestWeight(id, opts.interestHolders, opts.population),
@@ -549,18 +522,18 @@ export function rankMatches(
       if (candidate.insideNow) score += PRESENCE_BONUS
 
       /*
-       * Only when `just_here` is *all* they said — someone who picked it
+       * Only when they said nothing social — someone who picked `just_here`
        * alongside "networking" is networking.
        *
-       * `.every()` on an empty array is true, and that is deliberate: silence
-       * and "just here" are damped identically. The guard used to require
+       * True for an empty array too, and that is deliberate: silence and
+       * "just here" are damped identically. The guard used to require
        * `length > 0`, which meant answering the question honestly ranked you
        * strictly below refusing to answer it — an empty intent array escaped
        * the damping that an explicit `just_here` received, with an otherwise
        * identical score. Punishing the honest answer is the wrong incentive in
        * a product whose whole premise is knowing what someone is open to.
        */
-      const onlyJustHere = candidate.intents.every((i) => i === "just_here")
+      const onlyJustHere = !candidate.intents.some((i) => SOCIAL_INTENTS.includes(i))
       if (onlyJustHere) score *= JUST_HERE_DAMPING
 
       /*

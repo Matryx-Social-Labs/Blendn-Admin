@@ -354,7 +354,7 @@ went public, at which point twenty-five accounts on a reachable host had a
 password anyone could read. Re-running rotates it, so that is also how you
 recover if it leaks again.
 
-Matching, the roster, the dating tag, the small-room work-field floor and the
+Matching, the roster, the small-room work-field floor and the
 `just_here` damping are all invisible in an empty room, and an empty room is
 what every environment has by default. This creates one event running thirty
 days with twenty-five people in it, shaped so each of those behaviours shows up

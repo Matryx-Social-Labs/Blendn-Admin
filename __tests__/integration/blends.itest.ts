@@ -219,14 +219,14 @@ describe("crew ↔ crew: any present member likes for the crew; mutual is one Bl
   })
 })
 
-describe("crew ↔ person: the person opts in, the crew has room for one more, dating only if both chose it (CR-I08)", () => {
-  async function soloWorld(label: string, opts: { crewSize?: number; crewIntent?: ("dating" | "friendship")[] } = {}) {
+describe("crew ↔ person: the person opts in, the crew has room for one more (CR-I08)", () => {
+  async function soloWorld(label: string, opts: { crewSize?: number } = {}) {
     const host = await person(`${label}-host`)
     const { eventId, occurrenceId } = await liveEvent(host.id)
     const solo = await person(`${label}-solo`, "Meera Iyer")
     const crew = await Promise.all(Array.from({ length: opts.crewSize ?? 3 }, (_, i) => person(`${label}-c${i}`)))
     const C = await crewOf(crew[0], crew.slice(1), "Room For One")
-    await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: opts.crewIntent ?? ["friendship"] } })
+    await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     const soloPseudonym = await arrive(eventId, occurrenceId, solo)
     for (const p of crew.slice(0, 2)) await arrive(eventId, occurrenceId, p)
     return { eventId, occurrenceId, solo, crew, C, soloPseudonym }
@@ -256,7 +256,7 @@ describe("crew ↔ person: the person opts in, the crew has room for one more, d
     void w.soloPseudonym
   })
 
-  it("refuses each guardrail: a crew without room for one more, a crew of seven, dating one-sided, a person who did not opt in", async () => {
+  it("refuses each guardrail: a crew without room for one more, a crew of seven, a person who did not opt in", async () => {
     // A refusal about the PERSON answers as a like that stood, and stores nothing (C7).
     const nothingTold = { status: 200, body: expect.objectContaining({ data: { liked: true, blend: null } }) }
 
@@ -272,14 +272,12 @@ describe("crew ↔ person: the person opts in, the crew has room for one more, d
     expect((await api.likeCrew(big.solo, big.eventId, big.C.crewId)).status).toBe(404)
     expect((await api.likePerson(big.crew[0], big.eventId, roomHandle(big.eventId, big.solo.id), big.C.crewId)).status).toBe(403)
 
-    const dating = await soloWorld("g3", { crewIntent: ["dating"] })
-    await api.prefs(dating.solo, dating.eventId, { openToCrews: true, intent: ["friendship"] })
-    expect((await api.likeCrew(dating.solo, dating.eventId, dating.C.crewId)).status).toBe(404)
-    expect(await api.likePerson(dating.crew[0], dating.eventId, roomHandle(dating.eventId, dating.solo.id), dating.C.crewId)).toEqual(nothingTold)
-    expect(await db.crew_likes.count({ where: { occurrence_id: dating.occurrenceId, to_user_id: dating.solo.id } })).toBe(0)
-    // Both chose it: allowed.
-    await api.prefs(dating.solo, dating.eventId, { intent: ["dating"] })
-    expect((await api.likeCrew(dating.solo, dating.eventId, dating.C.crewId)).status).toBe(200)
+    // Dating is no guardrail any more (SCRUM-1470): a crew whose row still holds it meets a person who is out for friends.
+    const old = await soloWorld("g3")
+    await db.crews.update({ where: { id: old.C.crewId }, data: { intent: ["dating"] } })
+    await api.prefs(old.solo, old.eventId, { openToCrews: true, intent: ["friendship"] })
+    expect((await api.likeCrew(old.solo, old.eventId, old.C.crewId)).body.data).toEqual({ liked: true, blend: null })
+    expect((await api.likePerson(old.crew[0], old.eventId, roomHandle(old.eventId, old.solo.id), old.C.crewId)).body.data.blend).not.toBeNull()
 
     // Not opted in, kept apart (a closed conversation), not here: each the same answer as a like that stood.
     const shy = await soloWorld("g4")

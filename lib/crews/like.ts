@@ -47,8 +47,8 @@ import {
  *   vote. Nobody else is told, and nobody learns who liked first: the only
  *   outcome anybody outside the crew sees is a Blend.
  * - **Crew ↔ person has guardrails** (`crewMayMeetSolo`): the person opted in
- *   for tonight, the crew has room for one more, crews over 6 match crews
- *   only, and dating only if both chose it.
+ *   for tonight, the crew has room for one more, and crews over 6 match crews
+ *   only.
  * - **Anybody on one side kept apart from anybody on the other** — a block or
  *   a closed conversation, either way (C6) — refuses the like: the same 404
  *   as a crew that is not here, asked again inside the transaction that
@@ -59,8 +59,8 @@ import {
  *   liker's side as any is. It makes no Blend, and the other side is told
  *   nothing. A Blend that is open already stays open.
  * - **A like of one person tells the liker nothing about them** (C7): not
- *   here, not opted in, not open to dating, kept apart — each is the same
- *   `{ liked: true, blend: null }` as a like that stood, and none is stored.
+ *   here, not opted in, kept apart — each is the same `{ liked: true, blend: null }`
+ *   as a like that stood, and none is stored.
  *
  * ## One Blend per pair, however the likes land
  *
@@ -164,7 +164,7 @@ async function crewHereNow(crewId: string, occurrenceId: string) {
   if (present.length < CREW.MIN_MEMBERS) return null
   const crew = await db.crews.findFirst({
     where: { id: crewId, dissolved_at: null },
-    select: { id: true, name: true, intent: true, open_to_solo: true, room: { select: { id: true, name: true } } },
+    select: { id: true, name: true, open_to_solo: true, room: { select: { id: true, name: true } } },
   })
   if (!crew) return null
   const members = (await membersOf([crewId])).get(crewId) ?? []
@@ -212,7 +212,7 @@ export async function likeCrew(
 
   const me = await intentsAt(eventId, likerId)
   if (!me.openToCrews) return NOT_OPTED_IN
-  if (!crewMayMeetSolo(target, target.members.length, me.intents)) return NO_CREW
+  if (!crewMayMeetSolo(target, target.members.length)) return NO_CREW
   if (blocksExclude([likerId], target.members, await strangersApartBetween([likerId], target.members, db, REPORTS_HANDLED_BY_CALLER))) return NO_CREW
   const sides = { a: target.members, b: [likerId] }
   // Their pseudonym in this room, never a name (Q3), and the handle "Wave back" answers with (`POST …/matches/likes` + asCrewId).
@@ -238,7 +238,7 @@ export async function likeCrew(
  * (`crewMayMeetSolo`) and be kept apart from nobody in it. Every refusal about
  * THEM answers exactly as a like that stood — `{ liked: true, blend: null }`,
  * nothing stored (C7) — so the like cannot be used to learn whether somebody
- * is here, opted in, out for dating, or blocked one of you. Refusals about
+ * is here, opted in, or blocked one of you. Refusals about
  * the liker's own crew (not here, no room for one more) say so.
  */
 export async function likePersonAsCrew(
@@ -265,7 +265,7 @@ export async function likePersonAsCrew(
   // Your own crewmate, by their room handle: the answer about anybody not opted in, after the same reads; a 404 said
   // "this handle is in my crew" (SCRUM-1476).
   if (mine.members.includes(personId)) return nothingTold
-  if (!theirCheckIn || !them.openToCrews || !crewMayMeetSolo(mine, mine.members.length, them.intents)) return nothingTold
+  if (!theirCheckIn || !them.openToCrews || !crewMayMeetSolo(mine, mine.members.length)) return nothingTold
   if (blocksExclude(mine.members, [personId], await strangersApartBetween(mine.members, [personId], db, REPORTS_HANDLED_BY_CALLER))) return nothingTold
   // A person a host banned from the room is not here to be liked: the same answer, never which (review H2).
   if (await eventRoomBan(eventId, personId)) return nothingTold
