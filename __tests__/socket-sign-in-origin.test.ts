@@ -107,7 +107,7 @@ describe("with NEXTAUTH_URL set", () => {
   })
 
   it("lists exactly these origins: another one is a decision", () => {
-    expect(allowed).toEqual(["https://api.blendn.app", "https://blendn.app", DASHBOARD_URL])
+    expect(allowed).toStrictEqual(["https://api.blendn.app", "https://blendn.app", DASHBOARD_URL])
   })
 })
 
@@ -125,6 +125,6 @@ describe("with no NEXTAUTH_URL", () => {
   })
 
   it("lists the two fixed origins and nothing in its place", () => {
-    expect(allowed).toEqual(["https://api.blendn.app", "https://blendn.app"])
+    expect(allowed).toStrictEqual(["https://api.blendn.app", "https://blendn.app"])
   })
 })
