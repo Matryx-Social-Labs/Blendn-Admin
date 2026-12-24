@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 
+import type { Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 process.env.MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET ?? "itest-mobile-secret-0123456789abcdefghij"
@@ -23,7 +24,7 @@ jest.mock("@/lib/block-pair", () => {
 jest.mock("@/lib/socket-server", () => ({ ...jest.requireActual("@/lib/socket-server"), closeConversationRoom: jest.fn() }))
 
 import { blockPairIn } from "@/lib/block-pair"
-import { conversationPair, openConversation } from "@/lib/conversations"
+import { blockedEitherWay, conversationPair, openConversation } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 import { closeConversationRoom } from "@/lib/socket-server"
@@ -114,6 +115,7 @@ describe("POST /message-requests/:id/respond", () => {
 
 describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
   type Pair = Awaited<ReturnType<typeof pending>>
+  type Tx = Prisma.TransactionClient
   const report = (by: string, about: string) => db.user_reports.create({ data: { reporter_id: by, reported_id: about, reason: "harassment" } })
   const read = async (res: Response) => ({ status: res.status, body: await res.json() })
   const accept = (w: Pair) => answer(w.requestId, w.token, "accept")
@@ -143,7 +145,7 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     await file(w)
     const nobodys = await read(await answer(randomUUID(), w.token, "accept"))
     expect(nobodys.status).toBe(404)
-    for (const action of ["accept", "accept", "decline", "block"] as const) {
+    for (const action of ["accept", "accept", "decline"] as const) {
       expect(await read(await answer(w.requestId, w.token, action))).toEqual(nobodys)
     }
     await expectNothingOpened(w)
@@ -233,7 +235,11 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     expect((await conversations(w)).map((c) => c.closed_at !== null)).toEqual([true])
   })
 
-  it("a sender whose account is deleted while the conversation opens: as a request nobody has, and it is rolled back (SCRUM-1668)", async () => {
+  it.each([
+    ["deleted", (tx: Tx, id: string) => tx.user.update({ where: { id }, data: { deletedAt: new Date() } })],
+    ["suspended", (tx: Tx, id: string) => tx.user.update({ where: { id }, data: { suspended_at: new Date() } })],
+    ["locked as under 18", (tx: Tx, id: string) => tx.profiles.create({ data: { id, name: "Test", under_18_since: new Date() } })],
+  ] as const)("a sender whose account is %s while the conversation opens: as a request nobody has, and it is rolled back (SCRUM-1668)", async (_, end) => {
     const w = await pending()
     let accepting!: Promise<Response>
     await db.$transaction(
@@ -242,7 +248,7 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
         await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
         accepting = accept(w)
         await untilQueuedOnARow()
-        await tx.user.update({ where: { id: w.sender }, data: { deletedAt: new Date() } })
+        await end(tx, w.sender)
       },
       { timeout: 20_000 }
     )
@@ -270,8 +276,56 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
       expect(await blocks(w)).toEqual([])
 
       expect((await block(w)).status).toBe(200)
-      expect(await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).toMatchObject({ status: "blocked", responded_at: expect.any(Date) })
+      // As at every other block door: when it was blocked is on the block's own row.
+      expect(await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).toMatchObject({ status: "blocked", responded_at: null })
       expect(await blocks(w)).toEqual([{ blocker_id: w.recipient, blocked_id: w.sender }])
+    })
+
+    // SCRUM-1737: a block is about the person, whatever became of their request.
+    it.each([
+      ["the sender blocked them", (w: Pair) => db.$transaction((tx) => blockPairIn(tx, w.sender, w.recipient)), "blocked"],
+      ["they declined it", (w: Pair) => answer(w.requestId, w.token, "decline"), "declined"],
+      ["they accepted it", accept, "accepted"],
+      ["they blocked it already", block, "blocked"],
+    ] as const)("a block after %s: 200, a block of their own that outlives the other's, and the request keeps its answer", async (_, before, status) => {
+      const w = await pending()
+      await before(w)
+
+      expect(await read(await block(w))).toMatchObject({ status: 200, body: { data: { status: "blocked", conversationId: null } } })
+
+      expect(await statusOf(w)).toBe(status)
+      expect((await conversations(w)).map((c) => c.closed_reason)).toEqual(status === "accepted" ? ["block"] : [])
+      await db.blocked_users.deleteMany({ where: { blocker_id: w.sender } })
+      expect(await blocks(w)).toEqual([{ blocker_id: w.recipient, blocked_id: w.sender }])
+      expect(await blockedEitherWay(w.sender, w.recipient)).toBe(true)
+      // The sender hears of an accept, and never of the block.
+      await settle()
+      expect(sendPushNotification).toHaveBeenCalledTimes(status === "accepted" ? 1 : 0)
+    })
+
+    it("a block on a request that is not theirs is the 404 of an id nobody has, waiting or answered, and stores nothing", async () => {
+      const [w, stranger] = [await pending(), await pending()]
+      const senders = signAccessToken(w.sender, `${w.sender}@itest.invalid`)
+      const nobodys = await read(await answer(randomUUID(), stranger.token, "block"))
+      expect(nobodys.status).toBe(404)
+      for (const status of ["pending", "declined"] as const) {
+        await db.message_requests.update({ where: { id: w.requestId }, data: { status } })
+        expect(await read(await answer(w.requestId, stranger.token, "block"))).toEqual(nobodys)
+        expect(await read(await answer(w.requestId, senders, "block"))).toEqual(nobodys)
+        expect(await statusOf(w)).toBe(status)
+      }
+      expect(await db.blocked_users.count({ where: { blocker_id: { in: [w.sender, w.recipient, stranger.recipient] } } })).toBe(0)
+    })
+
+    it("a block that waits while the sender blocks them: both blocks stand", async () => {
+      const w = await pending()
+      const res = await raceTheLock({ id: w.sender }, { id: w.recipient }, () => block(w), async () => {
+        await db.blocked_users.create({ data: { blocker_id: w.sender, blocked_id: w.recipient } })
+        await db.message_requests.update({ where: { id: w.requestId }, data: { status: "blocked" } })
+      })
+      expect(res.status).toBe(200)
+      expect(await blocks(w)).toHaveLength(2)
+      expect(await blocks(w)).toContainEqual({ blocker_id: w.recipient, blocked_id: w.sender })
     })
 
     /** Two answers at once: `first` waits for rows somebody else holds, `second` comes behind it, and the rows are let go. */
@@ -297,34 +351,43 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
 
     it.each([
       ["block", "accept", 400, "blocked"],
-      ["block", "block", 400, "blocked"],
-      ["accept", "block", 400, "accepted"],
+      ["block", "block", 200, "blocked"],
+      ["accept", "block", 200, "accepted"],
       ["accept", "decline", 400, "accepted"],
       ["decline", "accept", 404, "declined"],
-      ["decline", "block", 404, "declined"],
+      ["decline", "block", 200, "declined"],
     ] as const)("%s, and %s at the same moment: the first stands, and the second hears %i as a later try does", async (first, second, code, status) => {
       const w = await pending()
+      const blocked = first === "block" || second === "block"
 
       const [one, two] = await atOnce(w, first, second)
 
       expect([one.status, two.status]).toEqual([200, code])
       expect(two).toEqual(await read(await answer(w.requestId, w.token, second)))
       expect(await statusOf(w)).toBe(status)
-      expect(await blocks(w)).toHaveLength(status === "blocked" ? 1 : 0)
-      expect((await conversations(w)).map((c) => c.closed_at)).toEqual(status === "accepted" ? [null] : [])
+      expect(await blocks(w)).toEqual(blocked ? [{ blocker_id: w.recipient, blocked_id: w.sender }] : [])
+      expect((await conversations(w)).map((c) => c.closed_reason)).toEqual(status === "accepted" ? [blocked ? "block" : null] : [])
       await settle()
       expect(sendPushNotification).toHaveBeenCalledTimes(status === "accepted" ? 1 : 0)
     })
 
-    it("a block while the sender's account is being deleted: neither waits for the other in a circle, and both stand", async () => {
+    it.each([
+      ["a first block", false],
+      ["a block they already had", true],
+    ] as const)("%s while the sender's account is being deleted: neither waits for the other in a circle, and both stand", async (_, already) => {
       const w = await pending()
+      if (already) await db.blocked_users.create({ data: { blocker_id: w.recipient, blocked_id: w.sender } })
       let blocking!: Promise<Response>
+      let answered = false
       await db.$transaction(
         async (tx) => {
           // In `eraseAccount`'s order: the person, and then the requests they sent.
           await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
-          blocking = block(w)
-          await untilWaiting(1)
+          blocking = block(w).finally(() => {
+            answered = true
+          })
+          // The first waits for the person; the other has nothing to wait for.
+          await untilWaiting(1, () => answered)
           await tx.message_requests.updateMany({ where: { sender_id: w.sender }, data: { message: null } })
         },
         { timeout: 20_000 }
@@ -334,7 +397,7 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
       expect(await blocks(w)).toHaveLength(1)
     })
 
-    it("a socket room that fails to close, after the commit, leaves the block standing", async () => {
+    it("a socket room that fails to close, after the commit, leaves the block standing: 500, and 200 on a retry", async () => {
       const w = await pending()
       const [user1_id, user2_id] = conversationPair(w.sender, w.recipient)
       const { id } = await db.private_conversations.create({ data: { user1_id, user2_id } })
@@ -342,12 +405,13 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
         throw new Error("no socket server")
       })
 
-      await block(w)
+      expect((await block(w)).status).toBe(500)
 
       expect(closeConversationRoom).toHaveBeenCalledWith(id)
       expect(await statusOf(w)).toBe("blocked")
       expect(await blocks(w)).toHaveLength(1)
       expect((await conversations(w)).map((c) => c.closed_reason)).toEqual(["block"])
+      expect((await block(w)).status).toBe(200)
     })
   })
 })
