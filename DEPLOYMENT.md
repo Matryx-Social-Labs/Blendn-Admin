@@ -333,8 +333,8 @@ deleting the variable.
 ### 8. Populate a room — staging only
 
 ```bash
-SEED_ROOM=yes SEED_ROOM_PASSWORD=<pick one> DATABASE_URL=<staging> npm run seed:room
-SEED_ROOM=yes SEED_ROOM_PASSWORD=<same one> DATABASE_URL=<staging> npm run seed:room -- --clean
+RAILWAY_ENVIRONMENT_NAME=staging SEED_ROOM=yes SEED_ROOM_PASSWORD=<pick one> DATABASE_URL=<staging> npm run seed:room
+RAILWAY_ENVIRONMENT_NAME=staging SEED_ROOM=yes SEED_ROOM_PASSWORD=<same one> DATABASE_URL=<staging> npm run seed:room -- --clean
 ```
 
 The room's organiser is the organizer test account in Nightshift Collective, so it
@@ -357,11 +357,10 @@ on a screen rather than in a query plan.
 `/api/health` carries no product metrics) is the check that it worked: `status`
 moves from `no_signal` to `ok` with a `rankableShare` around 0.8.
 
-**Two guards, and the second is the one that matters.** `SEED_ROOM=yes` is
-required, and the script prints the host it resolved from `DATABASE_URL` before
-it writes anything. Staging and production sit on the same internal hostname and
-differ only by credentials — `seed-volume.ts`'s ">1000 users means production"
-check passes on both and protects neither.
+**Two guards.** The script refuses any database that is not staging or on this
+machine, `--clean` included, and it requires `SEED_ROOM=yes`. It needs
+`RAILWAY_ENVIRONMENT_NAME=staging`, or a `DATABASE_URL` that names this machine
+and no other host. `seed-volume.ts` asks the same question.
 
 Never on production. The accounts use `@blendn.invalid` addresses and a shared
 password, and they would appear in real rooms.

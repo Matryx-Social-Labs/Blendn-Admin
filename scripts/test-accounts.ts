@@ -223,9 +223,11 @@ type Env = Record<string, string | undefined>
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
-function hostOf(url: string | undefined): string {
+/** Every host the URL names: pg lets the last `?host=` override the URL's own. */
+export function hostOf(url: string | undefined): string {
   try {
-    return new URL(url ?? "").hostname
+    const { hostname, searchParams } = new URL(url ?? "")
+    return [hostname, ...searchParams.getAll("host")].join(", ")
   } catch {
     return "(unparseable DATABASE_URL)"
   }
@@ -238,7 +240,7 @@ export function environmentRefusal(env: Env): string | null {
   if (!name && LOCAL_HOSTS.has(hostOf(env.DATABASE_URL))) return null
   return (
     `${name ? `Railway environment "${name}"` : hostOf(env.DATABASE_URL)} is neither staging nor a local database. ` +
-    "If this really is staging, set RAILWAY_ENVIRONMENT_NAME=staging."
+    "For staging, set RAILWAY_ENVIRONMENT_NAME=staging. For a local database, set a DATABASE_URL that names this machine and no other host."
   )
 }
 
