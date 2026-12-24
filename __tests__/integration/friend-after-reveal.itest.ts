@@ -520,7 +520,7 @@ describe("a mutual like between friends", () => {
 })
 
 describe("the offer drops for somebody who is gone or blocked", () => {
-  it("is canAdd false for a deleted account and for a block, with the conversation still open", async () => {
+  it("is canAdd false for a block, with the conversation still open, and a deleted account's conversation is a 404", async () => {
     const [ana, ben, dee, cam] = [
       await person("far-g-a", "Ana"),
       await person("far-g-b", "Ben"),
@@ -533,6 +533,6 @@ describe("the offer drops for somebody who is gone or blocked", () => {
     const offer = async (id: string) => (await detail(ana, id)).body.data.friend
     expect(await offer(fine)).toEqual({ state: "none", canAdd: true })
     expect(await offer(blocked)).toEqual({ state: "none", canAdd: false })
-    expect(await offer(deleted)).toEqual({ state: "none", canAdd: false })
+    expect((await detail(ana, deleted)).status).toBe(404)
   })
 })

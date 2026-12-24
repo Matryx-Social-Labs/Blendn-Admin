@@ -10,6 +10,7 @@ import { idInConversation } from "@/lib/conversation-ref"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { closeConversationRoom } from "@/lib/socket-server"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
+import { REACHABLE } from "@/lib/room-people"
 import {
   successResponse,
   unauthorizedResponse,
@@ -36,7 +37,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const conversation = await db.private_conversations.findUnique({
-      where: { id: conversationId },
+      // Gone while the other person cannot be reached, as from the inbox; nothing is closed, so it comes back with them.
+      where: { id: conversationId, user1: REACHABLE, user2: REACHABLE },
       include: {
         user1: { select: { id: true, name: true, image: true } },
         user2: { select: { id: true, name: true, image: true } },

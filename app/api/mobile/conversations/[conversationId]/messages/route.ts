@@ -88,9 +88,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
      * and none of it.
      */
     const [conversation, messages] = await Promise.all([
-      // Verify conversation exists and user has access
+      // Verify conversation exists and user has access; gone while either cannot be reached, as in the thread's detail
       db.private_conversations.findUnique({
-        where: { id: conversationId },
+        where: { id: conversationId, user1: REACHABLE, user2: REACHABLE },
         include: {
           // The other party's `read_receipts` decides whether the caller may be
           // told their message was read. The list route already asks; this one

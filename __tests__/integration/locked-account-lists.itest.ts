@@ -40,6 +40,7 @@ import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { idForViewer, roomHandle } from "@/lib/room-handle"
 import { admittingBlendRooms } from "@/lib/room-kind"
 import { roomPreview } from "@/lib/room-preview"
+import { liftSuspension } from "@/lib/suspension"
 import { ratablePeers } from "@/lib/trust"
 import { receivedWaves } from "@/lib/waves"
 
@@ -55,6 +56,7 @@ const userCardRoute = require("@/app/api/mobile/users/[userId]/route") as typeof
 const messageRequestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const conversationsRoute = require("@/app/api/mobile/conversations/route") as typeof import("@/app/api/mobile/conversations/route")
+const conversationRoute = require("@/app/api/mobile/conversations/[conversationId]/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/route")
 const messagesRoute = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/messages/route")
 const boardRequestsRoute = require("@/app/api/mobile/board/requests/route") as typeof import("@/app/api/mobile/board/requests/route")
 const decideRoute = require("@/app/api/mobile/board/requests/[requestId]/route") as typeof import("@/app/api/mobile/board/requests/[requestId]/route")
@@ -442,7 +444,7 @@ describe("one person's card answers for a stamped account as for an erased one",
 })
 
 describe("a conversation that already exists with a stamped account", () => {
-  it("refuses a send as it refuses one to an erased peer, writes nothing, and the history still reads", async () => {
+  it("refuses a send as it refuses one to an erased peer, writes nothing, and answers a read of it the same way", async () => {
     const c = await cast("ll-send")
     const [withAdult, withMinor, withGone] = [await conversationOf(c.viewer, c.adult), await conversationOf(c.viewer, c.minor), await conversationOf(c.viewer, c.gone)]
     await db.private_messages.create({ data: { conversation_id: withMinor, sender_id: c.minor.id, message_text: "before" } })
@@ -464,8 +466,52 @@ describe("a conversation that already exists with a stamped account", () => {
     expect(toMinor).toEqual(toGone)
     expect(await db.private_messages.count({ where: { conversation_id: withMinor } })).toBe(written)
     const history = await read(withMinor)
-    expect(history.status).toBe(200)
-    expect(mentions(history.body, "before")).toBe(true)
+    expect(history.status).toBe(404)
+    expect(history).toEqual(await read(withGone))
+  })
+})
+
+describe("a thread with an account nobody can reach", () => {
+  const reads = (as: Person, conversationId: string) =>
+    Promise.all([
+      call(conversationRoute.GET, `/api/mobile/conversations/${conversationId}`, as, { params: { conversationId } }),
+      call(messagesRoute.GET, `/api/mobile/conversations/${conversationId}/messages`, as, { params: { conversationId } }),
+    ])
+  const statuses = async (as: Person, conversationId: string) => (await reads(as, conversationId)).map((r) => r.status)
+  /** A thread holding one message the viewer has not opened yet. */
+  async function unreadThread(viewer: Person, from: Person) {
+    const conversation_id = await conversationOf(viewer, from)
+    await db.private_messages.create({ data: { conversation_id, sender_id: from.id, message_text: "before" } })
+    return conversation_id
+  }
+
+  it.each(STATES)("a %s account: the thread and its messages answer as for an id nobody has, and nothing is written", async (state) => {
+    const [viewer, adult, other] = [await person(`ll-th-${state}-v`), await person(`ll-th-${state}-a`), await person(`ll-th-${state}-o`)]
+    const [withAdult, withOther] = [await unreadThread(viewer, adult), await unreadThread(viewer, other)]
+    await makeUnreachable[state](other)
+    const stored = () => db.private_conversations.findUniqueOrThrow({ where: { id: withOther }, include: { messages: true } })
+    const before = await stored()
+
+    const nobody = await reads(viewer, randomUUID())
+    expect(nobody.map((r) => r.status)).toEqual([404, 404])
+    expect(await reads(viewer, withOther)).toEqual(nobody)
+    // Not closed, and the message neither read nor delivered.
+    expect(await stored()).toEqual(before)
+    expect(await statuses(viewer, withAdult)).toEqual([200, 200])
+  })
+
+  it.each([
+    ["suspended", "reinstated", (p: Person) => liftSuspension(db, p.id)],
+    ["locked", "unlocked", (p: Person) => db.profiles.update({ where: { id: p.id }, data: { under_18_since: null } })],
+  ] as const)("is back whole once the %s account is %s", async (state, _lifted, lift) => {
+    const [viewer, other] = [await person(`ll-back-${state}-v`), await person(`ll-back-${state}-o`)]
+    const thread = await unreadThread(viewer, other)
+    await makeUnreachable[state](other)
+    expect(await statuses(viewer, thread)).toEqual([404, 404])
+
+    await lift(other)
+    expect(await statuses(viewer, thread)).toEqual([200, 200])
+    expect(mentions((await reads(viewer, thread))[1].body, "before")).toBe(true)
   })
 })
 

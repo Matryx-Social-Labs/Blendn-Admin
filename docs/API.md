@@ -2934,8 +2934,8 @@ does not offer Delist.
 |--------|----------|-------------|
 | GET | `/conversations` | List conversations, newest first, a page at a time: 50, `pagination.nextCursor`, `pagination.totalCount`; see *Lists are paged* |
 | POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
-| GET | `/conversations/:id` | Get conversation |
-| GET | `/conversations/:id/messages` | Get messages |
+| GET | `/conversations/:id` | Get conversation. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
+| GET | `/conversations/:id/messages` | Get messages. With such an account, the same `404` |
 | POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
 | DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
@@ -4497,9 +4497,10 @@ Five consequences worth knowing about:
   asks you have out. `GET
   /users/:id`, `GET /profiles/:id` (and its `/interests`), `GET
   /users/:id/shared-events`, `GET /friends/:id` and a friend's invite preview
-  answer it with their own 404. A send into a conversation that already exists with it is
-  `404` "Conversation not found", as for a closed conversation, and writes
-  nothing; reading the thread's history is unchanged. Declining its message
+  answer it with their own 404. A conversation that already exists with it is
+  `404` "Conversation not found", as a closed one is, to a read of the thread,
+  a read of its messages and a send. Nothing is written or closed, so the thread
+  is back, with its messages, once a suspension or a lock is lifted. Declining its message
   request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
 

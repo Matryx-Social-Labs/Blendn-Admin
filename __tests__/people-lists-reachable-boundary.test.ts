@@ -102,6 +102,7 @@ const PEOPLE_SURFACES = [
   "app/api/mobile/friends/[userId]/conversation/route.ts",
   "app/api/mobile/friends/invite/[token]/preview/route.ts",
   "app/api/mobile/conversations/route.ts",
+  "app/api/mobile/conversations/[conversationId]/route.ts",
   "app/api/mobile/conversations/[conversationId]/messages/route.ts",
   "app/api/mobile/message-requests/route.ts",
   "app/api/mobile/message-requests/[requestId]/respond/route.ts",
