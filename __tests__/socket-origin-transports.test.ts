@@ -66,7 +66,7 @@ const answer = (res: IncomingMessage, body: string) => ({
   body,
   allowOrigin: res.headers["access-control-allow-origin"],
   allowMethods: res.headers["access-control-allow-methods"],
-  // Never sent, for any origin: a page elsewhere may not use a visitor's cookies.
+  // Never sent, for any origin: a page elsewhere cannot read a poll made with the visitor's cookies.
   allowCredentials: res.headers["access-control-allow-credentials"],
   vary: res.headers.vary,
 })
