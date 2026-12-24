@@ -23,6 +23,8 @@ const HOST = "staging-api.blendn.app"
 const ORIGINS: Array<[name: string, origin: string | undefined, allowed: boolean]> = [
   ["its own host", `https://${HOST}`, true],
   ["a listed origin", "https://blendn.app", true],
+  ["the listed API, from another host", "https://api.blendn.app", true],
+  ["the dashboard NEXTAUTH_URL names", "https://dashboard.example.test", true],
   ["no origin", undefined, true],
   ["a sibling origin", "https://staging-dashboard.blendn.app", false],
   ["another site", "https://evil.test", false],
@@ -64,6 +66,8 @@ const answer = (res: IncomingMessage, body: string) => ({
   body,
   allowOrigin: res.headers["access-control-allow-origin"],
   allowMethods: res.headers["access-control-allow-methods"],
+  // Never sent, for any origin: a page elsewhere may not use a visitor's cookies.
+  allowCredentials: res.headers["access-control-allow-credentials"],
   vary: res.headers.vary,
 })
 type Answer = ReturnType<typeof answer>
