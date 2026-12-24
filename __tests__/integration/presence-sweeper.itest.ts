@@ -394,9 +394,12 @@ describe("the guard's hold (SCRUM-1331)", () => {
     const tripped = new Date()
     expect((await sweepPresence(tripped)).guarded).toContain(eventId)
 
-    // The process that comes back has its own copy of the module and none of the first one's memory.
+    // The process that comes back has its own copy of the module and none of the first one's memory. Prisma alone is
+    // shared: the client on `globalThis` takes a second copy's `Prisma.empty` for a value and the SQL does not parse.
+    const prisma = jest.requireActual("@prisma/client")
     let restarted!: typeof import("@/lib/presence-sweeper")
     jest.isolateModules(() => {
+      jest.doMock("@prisma/client", () => prisma)
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       restarted = require("@/lib/presence-sweeper")
     })
