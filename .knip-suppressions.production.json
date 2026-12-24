@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "suppressions": {
+    "components/ui/card.tsx": {
+      "exports": {
+        "CardAction": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "CardContent": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "CardDescription": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "CardFooter": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "CardHeader": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "CardTitle": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/chart.tsx": {
+      "exports": {
+        "ChartLegend": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "ChartLegendContent": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/dropdown-menu.tsx": {
+      "exports": {
+        "DropdownMenuGroup": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuPortal": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuRadioGroup": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuRadioItem": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuShortcut": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuSub": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuSubContent": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "DropdownMenuSubTrigger": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/select.tsx": {
+      "exports": {
+        "SelectGroup": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SelectLabel": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SelectSeparator": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/sheet.tsx": {
+      "exports": {
+        "SheetClose": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SheetTrigger": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/sidebar.tsx": {
+      "exports": {
+        "SidebarGroupAction": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarGroupLabel": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarInput": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuAction": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuBadge": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuSkeleton": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuSub": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuSubButton": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarMenuSubItem": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarRail": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "SidebarSeparator": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "components/ui/table.tsx": {
+      "exports": {
+        "TableCaption": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"},
+        "TableFooter": {"reason":"shadcn kit part no screen renders; its deletion waits for a ruling, the kit may be kept whole on purpose (SCRUM-1812)"}
+      }
+    },
+    "lib/dashboard-types.ts": {
+      "types": {
+        "DashboardOverview": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/dating.ts": {
+      "files": {
+        "lib/dating.ts": {"reason":"already allowed by server-actions-reachable.test.ts: dating is not offered in 1.0; lib/dating.ts and its unit test are kept for the later removal step, SCRUM-1470 step 2"}
+      }
+    },
+    "lib/expertise.ts": {
+      "exports": {
+        "workFieldsMissingExpertise": {"reason":"already allowed by server-actions-reachable.test.ts: its own docblock says exported for the test rather than run at import"}
+      }
+    },
+    "lib/exposure.ts": {
+      "exports": {
+        "resetExposureMemory": {"reason":"already allowed by server-actions-reachable.test.ts: test seam for the in-process impression counters"}
+      }
+    },
+    "lib/go-live.ts": {
+      "types": {
+        "GoLiveInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/identity.ts": {
+      "exports": {
+        "maySeeIdentity": {"reason":"already allowed by server-actions-reachable.test.ts: the one-person wrapper over maySeeIdentityFor, kept for its five test files"}
+      }
+    },
+    "lib/leads.ts": {
+      "types": {
+        "LeadInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/moderation/contact-info.ts": {
+      "exports": {
+        "contactInfoWarning": {"reason":"already allowed by server-actions-reachable.test.ts: a confirm before sending; it needs the API to return a warning and the client to offer a second step"}
+      }
+    },
+    "lib/moderation/keyword-filter.ts": {
+      "exports": {
+        "CHAT_KEYWORDS": {"reason":"read only by tests: keyword-banter.test.ts and keyword-identity.test.ts"}
+      }
+    },
+    "lib/moderation/spam-detector.ts": {
+      "exports": {
+        "clearAllSpamHistory": {"reason":"already allowed by server-actions-reachable.test.ts: test seam for module-level state; production never wants it"},
+        "resetSpamHistory": {"reason":"already allowed by server-actions-reachable.test.ts: test seam for module-level state; production never wants it"}
+      }
+    },
+    "lib/offers/pass-code.ts": {
+      "exports": {
+        "PASS_STEP_MS": {"reason":"read only by tests: offers.test.ts"},
+        "passStep": {"reason":"read only by tests: offers.test.ts and regulars.itest.ts"}
+      }
+    },
+    "lib/org-invites.ts": {
+      "types": {
+        "OnboardingTier": {"reason":"a re-export nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/presence-sessions.ts": {
+      "exports": {
+        "attended": {"reason":"already allowed by server-actions-reachable.test.ts: the presence-sessions fold has only itest callers"},
+        "departureQuality": {"reason":"already allowed by server-actions-reachable.test.ts: the degraded-occupancy signal R31 wants on the organiser's screen; no screen reads it yet"},
+        "dwellSeconds": {"reason":"already allowed by server-actions-reachable.test.ts: the fold occupancy and dwell readers move to; they still read event_check_ins"},
+        "insideNow": {"reason":"already allowed by server-actions-reachable.test.ts: the presence-sessions fold of who is inside now; the Room still counts event_check_ins"}
+      }
+    },
+    "lib/product-events.ts": {
+      "exports": {
+        "resetProductEventCache": {"reason":"already allowed by server-actions-reachable.test.ts: test seam for the per-process day cache in front of product_events"}
+      }
+    },
+    "lib/rate-limit-store.ts": {
+      "exports": {
+        "resetMemoryStore": {"reason":"already allowed by server-actions-reachable.test.ts: test seam for the in-process rate-limit fallback"}
+      }
+    },
+    "lib/sponsor-merge.ts": {
+      "files": {
+        "lib/sponsor-merge.ts": {"reason":"read only by tests: sponsor-merge-coverage.test.ts holds the list equal to the relations of model sponsors"}
+      }
+    },
+    "lib/suspension.ts": {
+      "exports": {
+        "SUSPENSION_READ_GATES": {"reason":"read only by tests: suspension-blast-radius.test.ts asserts each entry is wired"},
+        "SUSPENSION_WRITE_CHANNELS": {"reason":"read only by tests: suspension-blast-radius.test.ts asserts each entry is wired"}
+      }
+    },
+    "lib/ticket-types.ts": {
+      "types": {
+        "TicketTypeForm": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/validations/auth.ts": {
+      "types": {
+        "RefreshTokenInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "SigninInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "SignupInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/validations/chat.ts": {
+      "types": {
+        "ChatQueryInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "SendMessageInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/validations/event.ts": {
+      "types": {
+        "EventQueryInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "RatingInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/validations/profile.ts": {
+      "duplicates": {
+        "addInterestsSchema|removeInterestsSchema": {"reason":"one schema under two names: the interests route checks its POST with one and its DELETE with the other"}
+      },
+      "exports": {
+        "GENDERS": {"reason":"used only by lib/dating.ts, which nothing that ships imports; goes with it"}
+      },
+      "types": {
+        "AddInterestsInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "RemoveInterestsInput": {"reason":"a type nobody imports (SCRUM-1812)"},
+        "UpdateProfileInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    },
+    "lib/validations/venue.ts": {
+      "types": {
+        "VenueQueryInput": {"reason":"a type nobody imports (SCRUM-1812)"}
+      }
+    }
+  }
+}

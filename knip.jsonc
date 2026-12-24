@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // What starts by itself. Next's own files (routes, pages, middleware, instrumentation) are knip's Next plugin's.
+  "entry": [
+    "server.ts!", // `npm start` runs its compiled copy
+    "lib/csp-report.ts!", // next.config.ts builds the response headers with it, and knip --production never reads a config file
+    "prisma/seed.ts!",
+    "scripts/*.ts!", // started by hand, by CI or by the deploy
+    "services/media-worker/main.mjs!", // a Railway service of its own
+    ".railway/railway.ts!" // applied by hand with `railway config apply`
+  ],
+  "project": ["**/*.{js,mjs,ts,tsx}!", "!{__tests__,e2e}/**!"],
+  "ignoreDependencies": ["server-only"], // Next resolves it itself, there is no such package to list
+  "ignoreBinaries": ["memory_pressure"], // part of macOS, asked by scripts/qa.ts
+  // An export its own file uses is live code with one word too many.
+  "ignoreExportsUsedInFile": true
+}

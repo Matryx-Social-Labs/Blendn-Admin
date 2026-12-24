@@ -117,6 +117,24 @@ Two rules earned the hard way:
 - A guard must **pin where a value comes from, not only what is done with it**,
   and must not pin a scheduling decision it has no opinion about.
 
+### Dead code
+
+CI's `lint-and-types` job ends with `npx knip --production --check-suppressions`.
+It fails on a file, export, type or dependency that nothing which ships uses; a
+test is not a use. **Delete what it names.** If knip is wrong, say so in
+`knip.jsonc`, with the reason: `entry` for what starts by itself, an `ignore…`
+line for the rest.
+
+The leftovers that were there when the step came are in
+`.knip-suppressions.production.json`, one line each under their file and kind:
+`"name": {"reason":"…"}`. The list only shrinks, and
+`__tests__/knip-ledger.test.ts` holds its length. After deleting a leftover, run
+`npx knip --production --prune-suppressions` and lower the number in that test;
+an entry whose code is gone fails the job.
+
+It does not see an export only its own file uses, a script in `scripts/` that
+nobody runs, or a line of `knip.jsonc` that nothing needs any more.
+
 ---
 
 ## 3 · Measuring a screen
