@@ -14,6 +14,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 // What is under test is what an erasure leaves to read; who may delete is deletion-reauth.itest.ts.
 jest.mock("@/lib/deletion-reauth", () => ({ deletionReauthRefusal: async () => null }))
 
+import { SYSTEM_USER_ID } from "@/lib/event-kind"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 
 import { api, arrive, call, cleanupCrewWorld, crewOf, liveEvent, person, world, type Person } from "./crew-world"
@@ -33,7 +34,7 @@ const suspend = (p: Person) => db.user.update({ where: { id: p.id }, data: { sus
 const erase = async (p: Person) => expect((await api.erase(p)).status).toBe(200)
 
 /** One line in a room, as the author's row; its id. */
-const speak = async (roomId: string, p: Person) =>
+const speak = async (roomId: string, p: Pick<Person, "id">) =>
   (await db.chat_messages.create({ data: { chat_group_id: roomId, user_id: p.id, content: testId("line") }, select: { id: true } })).id
 
 interface Line {
@@ -78,13 +79,15 @@ async function crewRoom(label: string, ...firstNames: string[]) {
   return { viewer, roomId, authors, reads }
 }
 
-const named = ({ first, photo }: { first: string; photo: string }) => ({ author: first, photo, quoted: first, answered: first, last: first })
+const named = ({ first, photo }: { first: string; photo: string | null }) => ({ author: first, photo, quoted: first, answered: first, last: first })
 const SOMEONE = { author: "Someone", photo: null, quoted: "Someone", answered: "Someone", last: "Someone" }
 
 describe("a crew's room", () => {
   it("says Someone for a locked author as for a deleted one, and the first name of a suspended or an ordinary one", async () => {
     const { viewer, roomId, authors, reads } = await crewRoom("rha", "Tara", "Lakshmi", "Suman", "Devika")
     const [adult, locked, suspended, deleted] = authors
+    // Blend’n's own line, as when another crew waves: that account has no profile row, and no row is no lock.
+    const ours = await speak(roomId, { id: SYSTEM_USER_ID })
     await markLocked(locked, new Date())
     await suspend(suspended)
     await erase(deleted)
@@ -94,7 +97,8 @@ describe("a crew's room", () => {
       locked: await reads(locked.line),
       suspended: await reads(suspended.line),
       deleted: await reads(deleted.line),
-    }).toEqual({ adult: named(adult), locked: SOMEONE, suspended: named(suspended), deleted: SOMEONE })
+      ours: await reads(ours),
+    }).toEqual({ adult: named(adult), locked: SOMEONE, suspended: named(suspended), deleted: SOMEONE, ours: named({ first: "Blendn", photo: null }) })
 
     // And nothing else in the page says who they are.
     const page = JSON.stringify((await api.read(viewer, roomId)).body)
@@ -123,6 +127,8 @@ describe("a room that goes by pseudonyms", () => {
   it("keeps the one each author had there: an event's room by both its doors, a Blend's and a Lobby post's", async () => {
     const [viewer, mate, other, locked, suspended, deleted] = await Promise.all(["v", "m", "o", "l", "s", "d"].map((l) => person(`rhp-${l}`)))
     const authors = { locked, suspended, deleted }
+    // A photo each, so a line without one is the room's doing.
+    await db.user.updateMany({ where: { id: { in: Object.values(authors).map((p) => p.id) } }, data: { image: "https://cdn.itest.invalid/face.jpg" } })
     const host = await makeUser("rhp-host", "organizer")
     world.users.push(host)
     const A = await crewOf(viewer, [mate], "Night Owls")
