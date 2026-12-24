@@ -626,9 +626,12 @@ describe("the host's switch, the person's opt-in, and size counted on active mem
     await db.crews.update({ where: { id: C.crewId }, data: { open_to_solo: true, intent: ["friendship"] } })
     for (const p of [solo, crew[0], crew[1]]) await arrive(eventId, occurrenceId, p)
     await api.prefs(solo, eventId, { openToCrews: true })
+    const crewWaves = async () => (await api.wave(crew[0], eventId, roomHandle(eventId, solo.id), C.crewId)).status
     expect((await api.waveCrew(solo, eventId, C.crewId)).status).toBe(404)
+    expect(await crewWaves()).toBe(403)
     await db.user.update({ where: { id: crew[6].id }, data: { suspended_at: new Date() } })
     expect((await api.waveCrew(solo, eventId, C.crewId)).body.data).toEqual({ liked: true, waved: true, blend: null })
+    expect(await crewWaves()).toBe(200)
   })
 })
 

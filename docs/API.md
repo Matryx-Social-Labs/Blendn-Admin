@@ -4508,9 +4508,9 @@ Five consequences worth knowing about:
   suspension or a lock is lifted. Declining its message request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
 - **Who is kept apart asks everybody, whoever can be reached.** A block, a
-  report or a closed conversation with somebody in a crew counts as it did before
-  once that account is suspended or locked: on the crew's card and its waves, its
-  invites and links, and a Mix with it.
+  report, a closed conversation or a friendship with somebody in a crew counts as
+  it did before once that account is suspended or locked: on the crew's card and
+  its waves, its invites and links, and a Mix with it.
 
 ### Events can require a minimum age
 

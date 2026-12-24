@@ -10,6 +10,7 @@ import { CREW } from "../constants"
 import { blocksBetween } from "./blocks"
 import { CREW_TAG_IDEAS, openInviteWhere, tagView } from "./crews"
 import { crewPlansOf } from "./plans"
+import { membersOf } from "./presence"
 import { crewBadges, nightsTogether } from "./signals"
 import { REACHABLE } from "../room-people"
 
@@ -252,7 +253,6 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
             emblem_seed: true,
             tags: true,
             members: { select: { user_id: true } },
-            _count: { select: { members: { where: { user: REACHABLE } } } },
           },
         },
       },
@@ -274,6 +274,7 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
   const { limit, after } = invitesQuery
   const rest = after ? acceptable.filter((i) => isAfter(i, after)) : acceptable
   const page = keysetPage(rest.slice(0, limit + 1), limit, (i) => ({ at: i.created_at, id: i.id }))
+  const sizes = await membersOf(page.items.map((i) => i.crew.id), { reachable: true })
   return {
     crews: crews.map((c) => crewView(userId, c, apart, friends, blockedByMe, extras)),
     /** Hashtag ideas for "Add your own" (owner pick A): tapped, each is a tag like any typed one. */
@@ -290,7 +291,7 @@ export async function crewsOf(userId: string, invitesQuery: { limit: number; aft
       bio: i.crew.bio,
       emblemSeed: i.crew.emblem_seed,
       tags: tagView(i.crew.tags),
-      size: i.crew._count.members,
+      size: sizes.get(i.crew.id)?.length ?? 0,
       // A friend asked them in: their first name, the friend-surface rule.
       invitedBy: firstName(i.inviter.profile?.name || i.inviter.name || UNNAMED),
       // Their first photo, shown to exactly who is shown their name: the invite is only listed

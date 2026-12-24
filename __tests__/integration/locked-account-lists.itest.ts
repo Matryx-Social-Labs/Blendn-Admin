@@ -902,12 +902,12 @@ describe("a crew's door asks about everybody in it, whoever can be reached", () 
     expect(inside.map((m) => m.user_id).sort()).toEqual([owner.id, member.id, fine.id, guest.id].sort())
   })
 
-  it.each(LIFTABLE)("whoever blocked or reported a %s member sees neither the crew's card nor its wave, and anybody else sees both", async (state) => {
+  it.each(LIFTABLE)("whoever blocked, reported or is friends with a %s member sees neither the crew's card nor its wave, and anybody else sees both", async (state) => {
     const [owner, mate, member] = await Promise.all(["o", "m", "x"].map((l) => person(`ll-card-${state}-${l}`)))
-    const [blocker, reporter, fine] = await Promise.all(["b", "r", "f"].map((l) => person(`ll-card-${state}-${l}`)))
+    const [blocker, reporter, friend, fine] = await Promise.all(["b", "r", "p", "f"].map((l) => person(`ll-card-${state}-${l}`)))
     const { crewId } = await openCrew(owner, [mate, member])
-    const { eventId } = await liveRoom(`ll-card-${state}`, owner, mate, member, blocker, reporter, fine)
-    for (const p of [blocker, reporter, fine]) {
+    const { eventId } = await liveRoom(`ll-card-${state}`, owner, mate, member, blocker, reporter, friend, fine)
+    for (const p of [blocker, reporter, friend, fine]) {
       await api.prefs(p, eventId, { openToCrews: true })
       await api.wave(owner, eventId, roomHandle(eventId, p.id), crewId)
     }
@@ -917,16 +917,20 @@ describe("a crew's door asks about everybody in it, whoever can be reached", () 
     })
     await makeUnreachable[state](member)
     const shown = { cards: [[crewId, 2]], waves: [crewId] }
-    for (const p of [blocker, reporter, fine]) expect(await seen(p)).toEqual(shown)
+    for (const p of [blocker, reporter, friend, fine]) expect(await seen(p)).toEqual(shown)
     await db.blocked_users.create({ data: { blocker_id: blocker.id, blocked_id: member.id } })
     await db.user_reports.create({ data: { reporter_id: reporter.id, reported_id: member.id, reason: "harassment" } })
+    await befriend(friend, member)
 
-    for (const p of [blocker, reporter]) expect(await seen(p)).toEqual({ cards: [], waves: [] })
+    for (const p of [blocker, reporter, friend]) expect(await seen(p)).toEqual({ cards: [], waves: [] })
     expect(await seen(fine)).toEqual(shown)
-    // A wave at it and hiding it: the 404 of a crew not there, for the one who blocked.
-    const answers = async (p: Person) => [(await api.waveCrew(p, eventId, crewId)).status, (await api.hide(p, crewId)).status]
-    expect(await answers(blocker)).toEqual([404, 404])
-    expect(await answers(fine)).toEqual([200, 200])
+    // A wave back: a crew not there for the one who blocked and for the friend, no Mix for the one who reported, a Mix for anybody else.
+    const mixes = async (p: Person) => {
+      const { status, body } = await api.waveCrew(p, eventId, crewId)
+      return status === 200 ? body.data.blend !== null : status
+    }
+    expect([await mixes(blocker), await mixes(friend), await mixes(reporter), await mixes(fine)]).toEqual([404, 404, false, true])
+    expect([(await api.hide(blocker, crewId)).status, (await api.hide(fine, crewId)).status]).toEqual([404, 200])
   })
 
   it.each(LIFTABLE)("somebody in the crew who blocked a %s member: its link's card is shut to them, and open to the others in it", async (state) => {
@@ -1075,6 +1079,17 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     expect(await opens(w.mate)).toEqual(open)
     expect(await listed(w.mate, chatGroupId)).toEqual(handles(w.mate, "blend", chatGroupId, w.mate, w.other, w.second))
     expect([await cards(w.viewer), await cards(w.other)]).toEqual([[], []])
+  })
+
+  it.each(LIFTABLE)("a crew's wave is not shown to a crew with somebody who had reported a %s person in it, and is shown without a report", async (state) => {
+    const w = await twoCrews(`ll-rep-${state}`)
+    await makeUnreachable[state](w.minor)
+    await api.waveCrew(w.other, w.eventId, w.A, w.B)
+    const waved = async () => (await api.atEvent(w.viewer, w.eventId)).body.data.crews.map((c: { wavedAtYou: boolean }) => c.wavedAtYou)
+    expect(await waved()).toEqual([true])
+    const before = new Date(Date.now() - 3600_000)
+    await db.user_reports.create({ data: { reporter_id: w.mate.id, reported_id: w.minor.id, reason: "harassment", created_at: before } })
+    expect(await waved()).toEqual([false])
   })
 
   it("a Blend's room made after it", async () => {

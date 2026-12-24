@@ -63,6 +63,7 @@ export async function crewEvent(eventId: string) {
  * is a crew's size and what it holds.
  */
 export async function membersOf(crewIds: readonly string[], { reachable = false } = {}): Promise<Map<string, string[]>> {
+  if (crewIds.length === 0) return new Map()
   const rows = await db.crew_members.findMany({
     where: { crew_id: { in: [...crewIds] }, ...(reachable && { user: REACHABLE }) },
     select: { crew_id: true, user_id: true },
