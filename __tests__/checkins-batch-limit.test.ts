@@ -45,8 +45,9 @@ it("asks who is calling first, so a request with no session spends nobody's allo
   expect((await batch("ana")).status).toBe(200)
 })
 
-it("keeps a ceiling per address", async () => {
-  for (let i = 0; i < 3_000; i++) await hit(`rl:checkins-batch-net:${VENUE}`, 60_000)
-  expect((await batch("ana")).status).toBe(429)
-  expect((await batch("ana", "198.51.100.21")).status).toBe(200)
+it("stops at 3,000 a minute per address, and does not count what a person's own limit refused", async () => {
+  await statusesOf(61, () => batch("ana"))
+  for (let i = 60; i < 2_999; i++) await hit(`rl:checkins-batch-net:${VENUE}`, 60_000)
+  expect(await statusesOf(2, () => batch("ben"))).toEqual([200, 429])
+  expect((await batch("ben", "198.51.100.21")).status).toBe(200)
 })

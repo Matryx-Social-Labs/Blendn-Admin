@@ -89,9 +89,8 @@ export async function POST(request: NextRequest) {
     if (onThisNetwork) return onThisNetwork
 
     /*
-     * The account from any network: per network alone lets a distributed
-     * attempt walk one account's password from a thousand addresses without
-     * ever tripping a counter.
+     * The account from any network: one count, however many addresses the
+     * tries come from.
      *
      * Same shape as the per-address limit in `/api/auth/forgot-password`.
      * Deliberately looser than that one (10/15min vs 3/hr) because this is a

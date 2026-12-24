@@ -17,14 +17,13 @@ import { POST as signup } from "@/app/api/mobile/auth/signup/route"
 
 afterEach(() => jest.restoreAllMocks())
 
-const post = (route: (req: NextRequest) => Promise<Response>, ip: string, body: object = {}) =>
-  route(
-    new NextRequest("http://localhost/api/mobile/auth", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": ip },
-      body: JSON.stringify(body),
-    })
-  )
+const request = (ip: string, body: object = {}) =>
+  new NextRequest("http://localhost/api/mobile/auth", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": ip },
+    body: JSON.stringify(body),
+  })
+const post = (route: (req: NextRequest) => Promise<Response>, ip: string, body?: object) => route(request(ip, body))
 
 it.each([
   ["email sign-up", 20, 10, signup],
@@ -35,8 +34,10 @@ it.each([
   for (let i = 0; i < tries; i++) statuses.push((await post(route, "198.51.100.7")).status)
   expect(statuses).toEqual(Array(tries).fill(400))
 
-  const refused = await post(route, "198.51.100.7")
+  const oneMore = request("198.51.100.7")
+  const refused = await route(oneMore)
   expect(refused.status).toBe(429)
+  expect(oneMore.bodyUsed).toBe(false)
   expect(refused.headers.get("X-RateLimit-Limit")).toBe(String(tries))
   const retryAfter = Number(refused.headers.get("Retry-After"))
   expect(retryAfter).toBeGreaterThan((minutes - 1) * 60)
@@ -67,6 +68,9 @@ it("password sign-in: one address gets 30 tries a minute and 300 in 15 minutes, 
     now += 60_001
   }
   expect(await answers(6, guess("quarter"))).toEqual(Array(6).fill("over 300, wait 300"))
+  const unread = request("198.51.100.7")
+  expect((await signin(unread)).status).toBe(429)
+  expect(unread.bodyUsed).toBe(false)
   expect((await post(signin, "198.51.100.8")).status).toBe(400)
 
   // The address starts over, inside the 15 minutes either account's window would have had: both still have all five.

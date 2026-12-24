@@ -55,17 +55,9 @@ beforeEach(() => {
   mockCompare.mockClear()
 })
 
-it("refuses a staff account's right password once the email is over its per-email cap, instead of confirming it with a 403", async () => {
-  const email = `staff-${run}-1@x.test`
-  mockFindUnique.mockResolvedValue(staff(email))
-  for (let i = 0; i < 20; i++) await authorize({ email, password: "wrong" }, { headers: { "x-real-ip": lone() } })
-  const res = await mobile(email, PASSWORD)
-  expect(res.status).toBe(429)
-})
-
-it("says how long to wait once the email is over its caps: 20 in 15 minutes, then 200 a day", async () => {
+it("refuses a staff account's right password once the email is over its caps, 20 in 15 minutes then 200 a day, and says how long to wait", async () => {
   jest.spyOn(Date, "now").mockReturnValue(Date.now())
-  const email = `staff-${run}-4@x.test`
+  const email = `staff-${run}-1@x.test`
   mockFindUnique.mockResolvedValue(staff(email))
   const wrongAtTheDashboard = async (count: number) => {
     for (let i = 0; i < count; i++) await authorize({ email, password: "wrong" }, { headers: { "x-real-ip": lone() } }).catch(() => null)

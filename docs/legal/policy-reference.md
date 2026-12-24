@@ -509,6 +509,7 @@ All chat messages pass through an **automated multi-layer moderation pipeline** 
 | Event check-ins | 10 | 10 minutes | User ID |
 | Batch check-in statuses | 60 | 1 minute | User ID |
 | Batch check-in statuses | 3,000 | 1 minute | IP address |
+| Batch interest statuses and counts, each | 30 | 1 minute | IP address |
 
 ### Anti-Spam Measures
 - Burst detection: 5+ messages in 10 seconds

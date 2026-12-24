@@ -7,9 +7,8 @@ import bcrypt from "bcryptjs"
  * on one network address (D-134). Every try also counts against the address
  * itself (auth-network-limits.test.ts).
  *
- * The first exists for guesses spread across many addresses, so its cases give
- * almost every request an address of its own and the second stays out of the
- * way. A 429 says which limit answered: `X-RateLimit-Limit` is 10 for the
+ * The first one's cases give almost every request an address of its own, so
+ * that the second is not what answers. A 429 says which limit answered: `X-RateLimit-Limit` is 10 for the
  * account's anywhere, 5 for the account's on one network.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
@@ -227,8 +226,8 @@ describe("the per-account sign-in limit on one network", () => {
     await expectAccountLimited(await signin(email, "wrong-guess", ip), 5)
     await expectAccountLimited(await signin(email, PASSWORD, ip), 5)
 
-    // A refused try spends nothing of the account's allowance anywhere else.
-    expect(await wrongTries(email, 10, ip)).toEqual(Array(10).fill(429))
+    // A refused try spends nothing of the account's allowance anywhere else: not its 10, not its email's 20.
+    expect(await wrongTries(email, 20, ip)).toEqual(Array(20).fill(429))
     expect((await signin(email, PASSWORD, `${net}.2.3`)).status).toBe(200)
     expect((await signin(await account(), PASSWORD, ip)).status).toBe(200)
   })
@@ -249,7 +248,8 @@ describe("the per-account sign-in limit on one network", () => {
   })
 
   it("gives a right password its try back", async () => {
-    const [email, ip] = [await account(), `${net}.2.5`]
+    // IPv6, where a network is the /64 and not the address.
+    const [email, ip] = [await account(), `2001:db8:${net.split(".")[1]}::5`]
     for (let i = 0; i < 7; i++) expect((await signin(email, PASSWORD, ip)).status).toBe(200)
     expect(await wrongTries(email, 5, ip)).toEqual(Array(5).fill(401))
     await expectAccountLimited(await signin(email, PASSWORD, ip), 5)

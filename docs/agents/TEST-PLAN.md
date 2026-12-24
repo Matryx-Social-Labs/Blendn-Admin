@@ -146,8 +146,8 @@ on a person **your session created**: sign one up through the app as
 back before you release the unit.
 
 **Sign-in is limited to 30 a minute and 300 per 15 minutes per IP, a success
-included, and to 5 wrong passwords per account per 15 minutes.** Every session
-on one machine shares the first two. Use `npm run -s qa token <email>`: it
+included, and to 5 wrong passwords per account on one IP per 15 minutes.** Every
+session on one machine shares them. Use `npm run -s qa token <email>`: it
 caches the token and refreshes it instead of signing in again.
 
 ---
