@@ -279,8 +279,9 @@ and `occurrence_ended` → `sweeper`, `expired` → `expired`, `event_started` �
 
 **Signing out ends the check-in with the last phone** (SCRUM-1330), as `manual`:
 `POST /auth/signout` checks the person out when no other phone session (an
-unrevoked, unexpired refresh token) is left, so signing out of every phone always
-does. While another phone is signed in they stay in the room.
+unrevoked, unexpired refresh token) is left. The app's "sign out of every phone"
+is the same route and always does. While another phone is signed in they stay in
+the room.
 
 **One open check-in per person** (SCRUM-705), in the database: the partial
 unique index `event_check_ins_one_open_per_user` (`WHERE status =

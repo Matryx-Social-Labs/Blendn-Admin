@@ -125,9 +125,9 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * Ends the open check-in when no phone session is left. A refresh stores the
- * new token and revokes the old one in one transaction, so a refresh in flight
- * never reads as none. A failure here is logged and the sign-out stands: the
+ * Ends the open check-in when no phone session is left. An ordinary refresh
+ * stores the new token and revokes the old one in one transaction, so it does
+ * not read as none. A failure here is logged and the sign-out stands: the
  * session is already over, and answering 500 would tell the app it is not.
  */
 async function checkOutWithTheLastPhone(userId: string): Promise<void> {

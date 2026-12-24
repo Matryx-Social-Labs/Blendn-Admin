@@ -152,3 +152,13 @@ describe("a check-out that fails at sign-out", () => {
     expect(mockLogError.mock.calls).toEqual([["Check-out at sign-out failed", { userId: USER, error: "connection lost" }]])
   })
 })
+
+it("asks for this person's open check-in and nobody else's", async () => {
+  // On the query itself: `findFirst` has no order, so on real rows a missing filter can still land on the right one.
+  await POST(req({ refreshToken: "rt-abc", pushToken: DEVICE }))
+
+  expect(mockDb.event_check_ins.findFirst).toHaveBeenCalledWith({
+    where: { user_id: USER, status: "checked_in" },
+    select: { id: true },
+  })
+})

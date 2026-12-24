@@ -269,6 +269,10 @@ async function sweepRooms(
       await db.$executeRaw`
         UPDATE event_check_ins SET departure_prompted_at = ${now}
          WHERE id = ANY(${departures.map((d) => d.row.id)}::uuid[]) AND status = 'checked_in' AND left_area_at IS NOT NULL`
+        // One room's failed write must not stop the other rooms' pass: these are held now all the same, and the next pass trips again.
+        .catch((error: unknown) =>
+          logger.error("Presence guard's hold not written", { eventId, error: error instanceof Error ? error.message : String(error) })
+        )
     }
 
     for (const { row, decision } of toCheckOut) {

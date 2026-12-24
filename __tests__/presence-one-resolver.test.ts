@@ -147,8 +147,9 @@ describe("C4 — the prompt is gone, and so is the question nobody was asked", (
      * not know it, and a ping may clear it and never set it.
      */
     expect(code("lib/presence.ts")).not.toMatch(/departurePromptedAt/)
+    // Selected (`true`) or cleared (`null`), and nothing else.
     expect(code("app/api/mobile/events/[eventId]/presence/route.ts")).not.toMatch(
-      /departure_prompted_at: now/
+      /departure_prompted_at: (?!null|true)/
     )
   })
 })

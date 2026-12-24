@@ -371,22 +371,70 @@ describe("the guard's hold (SCRUM-1331)", () => {
     expect(await stillIn()).toBe(3)
   })
 
-  it("puts no mark on somebody whose phone answers between the pass's read and its mark", async () => {
-    const { eventId, rows } = await roomOf18("ra", 5)
-    const [back] = rows
+  /** One pass, with this person's phone answering from inside right after the pass has read the rooms. */
+  async function sweepWhileAnswering(id: string) {
     const read = appDb.event_check_ins.findMany.bind(appDb.event_check_ins)
     const spy = jest.spyOn(appDb.event_check_ins, "findMany").mockImplementationOnce((async (args: never) => {
       const open = await read(args)
-      await db.event_check_ins.update({ where: { id: back.id }, data: { left_area_at: null } })
+      await db.event_check_ins.update({ where: { id }, data: { left_area_at: null } })
       return open
     }) as never)
     try {
-      expect((await sweepPresence()).guarded).toContain(eventId)
+      return await sweepPresence()
     } finally {
       spy.mockRestore()
     }
-    const row = await db.event_check_ins.findUniqueOrThrow({ where: { id: back.id } })
+  }
+
+  it("puts no mark on somebody whose phone answers between the pass's read and its mark", async () => {
+    const { eventId, rows } = await roomOf18("ra", 5)
+
+    expect((await sweepWhileAnswering(rows[0].id)).guarded).toContain(eventId)
+    const row = await db.event_check_ins.findUniqueOrThrow({ where: { id: rows[0].id } })
     expect(row).toMatchObject({ status: "checked_in", left_area_at: null, departure_prompted_at: null })
+  })
+
+  it("checks out nobody whose phone answers between the pass's read and its check-outs", async () => {
+    const { rows } = await roomOf18("an", 1)
+
+    await sweepWhileAnswering(rows[0].id)
+    const row = await db.event_check_ins.findUniqueOrThrow({ where: { id: rows[0].id } })
+    expect(row).toMatchObject({ status: "checked_in", left_area_at: null })
+  })
+
+  it("still closes somebody whose day is over on the very pass that holds a burst", async () => {
+    const { eventId, rows, stillIn } = await roomOf18("en", 5)
+    const yesterday = await db.event_occurrences.create({
+      data: { event_id: eventId, occurs_on: new Date(ago(26 * 60).toISOString().slice(0, 10)), start_time: ago(26 * 60), end_time: ago(22 * 60) },
+    })
+    const late = await present(eventId, yesterday.id, "late")
+
+    expect((await sweepPresence()).guarded).toContain(eventId)
+    const statusOf = async (id: string) => (await db.event_check_ins.findUniqueOrThrow({ where: { id } })).status
+    expect(await statusOf(late.id)).toBe("checked_out")
+    expect(await statusOf(rows[0].id)).toBe("checked_in")
+    expect(await stillIn()).toBe(18)
+  })
+
+  it("holds them and still sweeps the other rooms when the hold cannot be written, and trips again", async () => {
+    const { eventId, rows, stillIn } = await roomOf18("fa", 5)
+    const other = await roomOf18("ot", 1)
+    void appDb.$executeRaw // lib/db makes its client on first touch; the spy goes on that client
+    const client = globalThis.prisma!
+    const write = client.$executeRaw
+    const spy = jest.spyOn(client, "$executeRaw").mockImplementation(function (this: unknown, ...args: unknown[]) {
+      return args.flat().includes(rows[0].id) ? Promise.reject(new Error("statement timeout")) : Reflect.apply(write, this, args)
+    } as never)
+    try {
+      await expect(sweepPresence()).resolves.toMatchObject({ guarded: expect.arrayContaining([eventId]) })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await stillIn()).toBe(18)
+    expect(await other.stillIn()).toBe(17)
+
+    expect((await sweepPresence()).guarded).toContain(eventId)
+    expect(await stillIn()).toBe(18)
   })
 
   it("is on the row, so a restart between two passes changes nothing", async () => {

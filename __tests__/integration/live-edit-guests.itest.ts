@@ -13,6 +13,8 @@ jest.mock("@/lib/auth", () => ({ getAuth: async () => session }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 
+import { Prisma } from "@prisma/client"
+
 import { syncOccurrences } from "@/lib/occurrences"
 import { attended, cleanup, closeDb, db, makeUser, putInRoom, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -50,7 +52,7 @@ afterAll(async () => {
 })
 
 /** An event on now unless told otherwise, its day written by the code that writes every event's days. */
-async function night(start = at(-2 * HOUR), end = at(2 * HOUR)) {
+async function night(start = at(-2 * HOUR), end = at(2 * HOUR), timezone = "UTC") {
   const event = await db.events.create({
     data: {
       slug: testId("le"),
@@ -58,7 +60,7 @@ async function night(start = at(-2 * HOUR), end = at(2 * HOUR)) {
       description: "integration fixture",
       start_time: start,
       end_time: end,
-      timezone: "UTC",
+      timezone,
       status: "published",
       visibility: "public",
       organizer_id: host,
@@ -70,7 +72,7 @@ async function night(start = at(-2 * HOUR), end = at(2 * HOUR)) {
     },
   })
   events.push(event.id)
-  await syncOccurrences(event.id, start, end, "UTC")
+  await syncOccurrences(event.id, start, end, timezone)
   return event.id
 }
 
@@ -178,8 +180,8 @@ describe("an edit that would end the day people are at", () => {
 
     expect((await save(id, { title: "Thank you all", end_time: minute })).status).toBe(200)
     expect((await stored(id)).title).toBe("Thank you all")
-    // Moving that end earlier still is an edit of the end, and the end is past.
-    expect(await save(id, { end_time: at(-50 * MINUTE) })).toEqual({ status: 400, error: END_LATER })
+    // Moving that end a minute earlier is an edit of the end, and the end is past.
+    expect(await save(id, { end_time: at(-21 * MINUTE) })).toEqual({ status: 400, error: END_LATER })
   })
 
   it("does not refuse a cancel, which ends the check-ins itself", async () => {
@@ -203,6 +205,16 @@ describe("an edit that would take the day away", () => {
     expect((await checkIn(id, inside)).status).toBe("checked_in")
   })
 
+  it("refuses a time zone that puts the same hours on another date", async () => {
+    // 25 hours apart, so the date differs at any hour this runs.
+    const id = await night(undefined, undefined, "Pacific/Kiritimati")
+    await guest(id)
+    const before = await days(id)
+
+    expect(await save(id, { timezone: "Pacific/Pago_Pago" })).toEqual({ status: 400, error: DAY_STAYS })
+    expect(await days(id)).toEqual(before)
+  })
+
   it("moves it when nobody is checked in", async () => {
     const id = await night()
     const start = at(48 * HOUR)
@@ -213,11 +225,24 @@ describe("an edit that would take the day away", () => {
 })
 
 describe("an edit that changes the check-in area", () => {
-  it("forgets that people had left the old one", async () => {
+  it("forgets that people had left the old one, and nothing of another event's", async () => {
     const id = await night()
     const out = await guest(id, true)
+    const elsewhere = await night()
+    const theirs = await guest(elsewhere, true)
+    const untouched = await checkIn(elsewhere, theirs)
 
     expect((await save(id, { geofence: { ...AREA, radius: 90 } })).status).toBe(200)
+    expect(await checkIn(id, out)).toEqual({ status: "checked_in", left_area_at: null, departure_prompted_at: null })
+    expect(await checkIn(elsewhere, theirs)).toEqual(untouched)
+  })
+
+  it("forgets it for an event with a pin and a radius and no drawn area", async () => {
+    const id = await night()
+    await db.events.update({ where: { id }, data: { geofence: Prisma.DbNull } })
+    const out = await guest(id, true)
+
+    expect((await save(id, { check_in_radius: 90 })).status).toBe(200)
     expect(await checkIn(id, out)).toEqual({ status: "checked_in", left_area_at: null, departure_prompted_at: null })
   })
 
