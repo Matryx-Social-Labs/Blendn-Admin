@@ -3,6 +3,8 @@ import { ACCOUNT_MAX_AGE } from "@/lib/age"
 import { registry } from "@/lib/openapi/registry"
 import { FriendOfferSchema, PagedPaginationSchema, RoomLensSchema, RoomPersonFactsFields, UserRefParamSchema, StoredLocationSchema } from "./common"
 
+const NOT_STORED = { deprecated: true, description: "Accepted from installed builds, never stored." }
+
 /**
  * These mirror `lib/validations/profile.ts`, and a test holds them to it.
  *
@@ -62,7 +64,7 @@ export const UpdateProfileRequestSchema = z
           "A 40px derivative of the primary photo, made on the device (`createBlurDerivative`) and uploaded like a photo: the `publicUrl` of your own upload, stored as a sealed copy, 4 KB at most (`too_large` above — the app's 40px JPEG is 1–2 KB), moderated after the response. Cleared when a save changes `photos[0]` without a new one or leaves no photos, and when moderation pulls the primary; refused (`no_photo`) on a profile with no photo. `null` clears it. Served ONLY to viewers who have not earned the real photos — the matched-but-unrevealed state. Never send the real URL with a blur applied in the app: the original then sits in the payload and the device cache, where the blur is undone in one step.",
       }),
     goals: z.array(z.string()).optional(),
-    looking_for: z.array(z.string()).optional(),
+    looking_for: z.array(z.string()).optional().openapi({ description: "An item with the word \"dating\" in it is accepted and not stored." }),
     onboarded: z.boolean().optional(),
 
     /*
@@ -79,38 +81,17 @@ export const UpdateProfileRequestSchema = z
     intent_default: z
       .array(z.enum(["dating", "networking", "friendship", "just_here"]))
       .max(4)
-      .optional(),
+      .optional()
+      .openapi({ description: "`dating` is accepted and not stored; the others are saved." }),
 
-    // Matching inputs, never card content: these are returned to the owner and
-    // to nobody else.
-    gender: z.enum(["woman", "man", "non_binary", "prefer_not_to_say"]).optional().nullable(),
+    gender: z.enum(["woman", "man", "non_binary", "prefer_not_to_say"]).optional().nullable().openapi(NOT_STORED),
     interested_in: z
       .array(z.enum(["woman", "man", "non_binary", "prefer_not_to_say"]))
       .max(4)
-      .optional(),
+      .optional()
+      .openapi(NOT_STORED),
 
-    /*
-     * Show `orientation` to people who can already see who you are — matches,
-     * open conversations, rooms you revealed yourself in. Not to everyone.
-     *
-     * Defaults false and stays false unless deliberately set: orientation is
-     * special-category data under GDPR Article 9, so silence is not consent.
-     * The second gate is `maySeeIdentity`, because a field more sensitive than
-     * a name cannot be less protected than one.
-     */
-    show_orientation: z.boolean().optional(),
-
-    /*
-     * The labels they hold. `interested_in` is what matching reads; these are
-     * only *sometimes* enough to derive it, so both are stored. Send
-     * `interested_in` explicitly and it wins over derivation. Returned to its
-     * owner always, and to others only under the two gates above.
-     *
-     * Up to three, distinct, and "prefer not to say" cannot be combined with
-     * anything — declining to answer is not a fourth thing you are.
-     * `interested_in` derives from the **union**, so adding a label never
-     * narrows who you are shown.
-     */
+    show_orientation: z.boolean().optional().openapi(NOT_STORED),
     orientations: z
       .array(
         z.enum([
@@ -125,11 +106,8 @@ export const UpdateProfileRequestSchema = z
         ])
       )
       .max(3)
-      .optional(),
-
-    // Deprecated, still accepted: writes a single label into `orientations`.
-    // Kept because dropping it would make an old client's save succeed while
-    // silently storing nothing. Send `orientations`.
+      .optional()
+      .openapi(NOT_STORED),
     orientation: z
       .enum([
         "straight",
@@ -142,7 +120,8 @@ export const UpdateProfileRequestSchema = z
         "prefer_not_to_say",
       ])
       .optional()
-      .nullable(),
+      .nullable()
+      .openapi(NOT_STORED),
 
     // A slug from GET /work-fields, never free text — "Software" and
     // "software engineering" as two buckets is the mistake `interests` made.
@@ -251,10 +230,10 @@ export const ProfileResponseSchema = z
       interests: z.array(z.string()).describe("The profile row's own strings. Category interests are the top-level `interests`."),
       goals: z.array(z.string()),
       looking_for: z.array(z.string()),
-      intent_default: z.array(z.enum(["dating", "networking", "friendship", "just_here"])),
+      intent_default: z.array(z.enum(["networking", "friendship", "just_here"])),
       reveal_by_default: z.boolean(),
-      gender: z.string().nullable(),
-      interested_in: z.array(z.string()),
+      gender: z.string().nullable().describe("Your own profile only, kept for installed builds: null."),
+      interested_in: z.array(z.string()).describe("Your own profile only, kept for installed builds: empty."),
       work_field: z.string().nullable(),
       expertise: z
         .array(z.string())
@@ -265,14 +244,8 @@ export const ProfileResponseSchema = z
       created_at: z.string().datetime(),
       updated_at: z.string().datetime(),
 
-      /*
-       * Present for the owner, so the settings switch can render in the state
-       * they left it. Present for others only when `show_orientation` is true
-       * *and* the caller passes `maySeeIdentity` — absent, not null, so a
-       * client cannot tell "withheld" from "not answered".
-       */
-      show_orientation: z.boolean().optional(),
-      orientations: z.array(z.string()).optional(),
+      show_orientation: z.boolean().optional().describe("Your own profile only, kept for installed builds: false."),
+      orientations: z.array(z.string()).optional().describe("Your own profile only, kept for installed builds: empty."),
 
       // Read these back under `profile`, with these names. The client had been
       // looking for `shareReadReceipts` and falling back to `true`, so every
@@ -331,7 +304,7 @@ export const ProfileResponseSchema = z
     }).nullable().describe(
       "Your own profile: every column but `date_of_birth`, with `age` derived. Anybody else's is a subset: " +
         "`id, age, onboarded, location, interests, work_field, expertise`, plus `bio, occupation, education, photos` " +
-        "(and `orientations` when shown) if you can see who they are, else `blurPhoto`, with `age` and `location` null and " +
+        "if you can see who they are, else `blurPhoto`, with `age` and `location` null and " +
         "`ageBand`/`tenure` null (D-030). A room card is `id, age: null, onboarded, location: null, ageBand, tenure`."
     ),
     interests: z

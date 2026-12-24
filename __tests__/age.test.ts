@@ -8,7 +8,6 @@ import {
   DATING_MIN_AGE,
   entersUnder18,
   ageFrom,
-  datingAgeRefusal,
   mayDate,
   mayParticipate,
   minAgeRefusal,
@@ -57,54 +56,18 @@ describe("dating is 18+", () => {
   })
 })
 
-describe("datingAgeRefusal", () => {
-  it("says nothing when dating was not asked for", () => {
-    expect(datingAgeRefusal(["networking", "friendship"], 15)).toBeNull()
-    expect(datingAgeRefusal([], 15)).toBeNull()
-    expect(datingAgeRefusal(undefined, 15)).toBeNull()
-  })
-
-  it("allows an adult to pick dating", () => {
-    expect(datingAgeRefusal(["dating", "networking"], 30)).toBeNull()
-  })
-
-  it("refuses a 17-year-old and names the rule", () => {
-    const refusal = datingAgeRefusal(["dating"], 17)
-    expect(refusal).toMatch(/18\+/)
-  })
-
-  it("asks for an age rather than stating a rule the user cannot check", () => {
-    // Two different refusals because they need two different actions: one
-    // person adds their age, the other cannot proceed at all.
-    expect(datingAgeRefusal(["dating"], null)).toMatch(/add your age/i)
-    expect(datingAgeRefusal(["dating"], 17)).not.toMatch(/add your age/i)
-  })
-
-  it("catches dating anywhere in the list, not just first", () => {
-    expect(datingAgeRefusal(["networking", "just_here", "dating"], 16)).not.toBeNull()
-  })
-})
-
 describe("stripDating", () => {
-  it("leaves an adult's intents alone", () => {
-    expect(stripDating(["dating", "networking"], 25)).toEqual(["dating", "networking"])
-  })
-
-  it("removes only the gated tag, keeping the rest", () => {
-    // Someone under 18 is still here to make friends. Dropping the whole array
-    // would erase a choice they are entitled to make.
-    expect(stripDating(["dating", "friendship"], 16)).toEqual(["friendship"])
-  })
-
-  it("strips on an unknown age", () => {
-    expect(stripDating(["dating"], null)).toEqual([])
+  it("removes dating and keeps the rest, in order", () => {
+    expect(stripDating(["networking", "dating", "friendship"])).toEqual(["networking", "friendship"])
+    expect(stripDating(["dating"])).toEqual([])
+    expect(stripDating(["just_here"])).toEqual(["just_here"])
   })
 
   it("returns a copy rather than mutating the input", () => {
     // It is called on a row read straight out of Prisma; mutating that would
     // change what gets written back a few lines later.
     const original: string[] = ["dating", "networking"]
-    stripDating(original, 15)
+    stripDating(original)
     expect(original).toEqual(["dating", "networking"])
   })
 })
@@ -324,19 +287,15 @@ describe("the profile write holds the same ceiling (SCRUM-923)", () => {
 
 describe("free-text dating is caught however it is written (SCRUM-294, security review)", () => {
   // `looking_for` is free text: an exact match after trim and lowercase let
-  // look-alikes through for a minor, and failed to strip them on an age drop.
+  // look-alikes through.
   const variants = ["DATİNG", "dat​ing", "ｄａｔｉｎｇ", "dáting", "casual dating", "Dating!"]
 
-  it.each(variants)("refuses %j under 18", (value) => {
-    expect(datingAgeRefusal([value], 17)).toBe("Dating is for 18+ only. Your other choices are fine.")
-  })
-
-  it.each(variants)("strips %j when the age is under 18", (value) => {
-    expect(stripDating([value, "travel"], 16)).toEqual(["travel"])
+  it.each(variants)("strips %j", (value) => {
+    expect(stripDating([value, "travel"])).toEqual(["travel"])
   })
 
   it("does not mistake a word that merely contains it", () => {
-    expect(datingAgeRefusal(["updating my photos", "candidates"], 17)).toBeNull()
+    expect(stripDating(["updating my photos", "candidates"])).toEqual(["updating my photos", "candidates"])
   })
 })
 

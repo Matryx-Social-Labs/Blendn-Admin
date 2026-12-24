@@ -271,15 +271,7 @@ export async function seatAtTheDoor(input: SeatInput) {
   // live at their own venue are working, as at an event there (step 4).
   const kind = checkInKindFor({ orgIds: memberships.map((m) => m.org_id) }, event)
 
-  /*
-   * A profile written before the 18+ rule existed can still carry `dating`.
-   *
-   * Stripped rather than refused: the person is not making a choice at this
-   * moment, and keeping someone out of the room over a stale profile field
-   * would be a strange thing to do at a door they are standing at. The write
-   * paths refuse; this one, which only copies, filters.
-   */
-  const seededIntents = stripDating(profile?.intent_default ?? [], ageFrom(profile))
+  const seededIntents = stripDating(profile?.intent_default ?? [])
 
   // A Go Live's window, on the row the sweeper expires (null for an event).
   const window = live ? { expires_at: live.expiresAt, stay_until: live.stayUntil, stay: live.stay } : {}
@@ -480,7 +472,7 @@ export async function seatAtTheDoor(input: SeatInput) {
      * default, after which this is false at every later door. Re-checking
      * in to a room you already answered for does not ask again.
      */
-    intentNeeded: (profile?.intent_default ?? []).length === 0 && prefs.intent.length === 0,
+    intentNeeded: seededIntents.length === 0 && prefs.intent.length === 0,
   }
 }
 

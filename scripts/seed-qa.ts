@@ -777,9 +777,9 @@ async function main() {
   })
   const INTENT_POOL: connection_intent[][] = [
     ["networking", "friendship"],
-    ["dating", "just_here"],
+    ["just_here"],
     ["friendship"],
-    ["networking", "dating"],
+    ["networking"],
   ]
 
   for (let ai = 0; ai < ATTENDEES.length; ai++) {

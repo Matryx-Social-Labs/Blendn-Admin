@@ -1,4 +1,5 @@
 // Relative imports throughout — see lib/conversations.ts.
+import { stripDating } from "../age"
 import { firstName, UNNAMED } from "../conversation-identity"
 import { reportsBetween } from "../conversations"
 import { db } from "../db"
@@ -127,7 +128,7 @@ function crewView(
     crewId: crew.id,
     name: crew.name,
     bio: crew.bio,
-    intent: crew.intent,
+    intent: stripDating(crew.intent),
     tags: tagView(crew.tags),
     emblemSeed: crew.emblem_seed,
     openToSolo: crew.open_to_solo,

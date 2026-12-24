@@ -1,8 +1,7 @@
 import { z } from "zod"
 import { httpsUrl } from "@/lib/https-url"
 
-import { ACCOUNT_MAX_AGE, ADULTS_ONLY, AGE_TOO_OLD, dateOfBirthRefusal } from "@/lib/age"
-import { isOrientation, orientationsAreCoherent } from "@/lib/dating"
+import { ACCOUNT_MAX_AGE, ADULTS_ONLY, AGE_TOO_OLD, dateOfBirthRefusal, stripDating } from "@/lib/age"
 import { isExpertise, MAX_EXPERTISE } from "@/lib/expertise"
 import { isWorkField } from "@/lib/work-fields"
 import { isHomeState, isLanguage, isSign, MAX_LANGUAGES, SIGN_SYSTEMS } from "@/lib/about-you"
@@ -33,6 +32,8 @@ export const intentArray = z
   .refine(intentsAreCoherent, {
     message: "\"Just here for the event\" cannot be combined with anything else",
   })
+  // After the rule above, so the same requests are refused as before.
+  .transform((intents) => stripDating(intents))
 
 /** Mirrors the gender values the dating compatibility table understands. */
 export const GENDERS = ["woman", "man", "non_binary", "prefer_not_to_say"] as const
@@ -90,7 +91,10 @@ export const updateProfileSchema = z.object({
    */
   blur_photo: httpsUrl().nullish(),
   goals: z.array(z.string()).optional(),
-  looking_for: z.array(z.string()).optional(),
+  looking_for: z
+    .array(z.string())
+    .transform((choices) => stripDating(choices))
+    .optional(),
   onboarded: z.boolean().optional(),
 
   /*
@@ -107,18 +111,11 @@ export const updateProfileSchema = z.object({
   intent_default: intentArray.optional(),
 
   /*
-   * Dating inputs. Matching consults them; nobody else ever sees them — they
-   * are absent from every non-self response by way of the allow-list in
-   * `app/api/mobile/profiles/[userId]/route.ts`, which exists because a
-   * deny-list once leaked exactly these two fields.
-   *
-   * `reveal_by_default` used to be excluded here, with the note "being named
-   * has to be something a person did in a room, not a profile setting they
-   * flipped once". That reasoning was right and the exclusion was the wrong
-   * way to enforce it — see the field below.
+   * `gender`, `interested_in`, `orientations`, `orientation` and
+   * `show_orientation` are not here on purpose: they were asked for dating,
+   * which is not offered (D-002). Installed builds still send them beside
+   * other fields; an unknown key is dropped, so the rest of the save stands.
    */
-  gender: z.enum(GENDERS).optional().nullable(),
-  interested_in: z.array(z.enum(GENDERS)).max(4).optional(),
 
   /**
    * How you would *like* to enter a room: named, or as a pseudonym.
@@ -150,57 +147,6 @@ export const updateProfileSchema = z.object({
    * Still defaults false. Anonymous remains what happens when you do nothing.
    */
   reveal_by_default: z.boolean().optional(),
-
-  /*
-   * Show `orientation` to people who can already see who you are.
-   *
-   * Not "make it public" — even on, the value only reaches callers who pass
-   * `maySeeIdentity`. This app withholds someone's real name and face from
-   * anyone who has not matched, opened a conversation, or been revealed to, so
-   * a field more sensitive than a name cannot be less protected than one.
-   *
-   * A different question from `reveal_by_default` above, and worth keeping
-   * apart: that one is a *suggestion* the room re-asks by way of a tap, while
-   * this one takes effect the moment it is saved. Whether an attribute already
-   * on your profile is visible to people you have matched with is exactly the
-   * kind of thing a profile setting is for; being named in a room is not.
-   */
-  show_orientation: z.boolean().optional(),
-
-  /*
-   * The labels they hold. `interested_in` is what matching reads, and the route
-   * derives it from this pair *only when the request does not supply it* —
-   * client-supplied always wins. Two writers to one column with no precedence
-   * is how a hand-picked preference gets replaced by a derived empty set.
-   *
-   * Coherence is one refine rather than three chained ones so the message names
-   * the actual rule. `.max(3)` alone would answer "prefer not to say plus gay"
-   * with "at most 3", which is true and unhelpful.
-   */
-  orientations: z
-    .array(z.string())
-    .refine(orientationsAreCoherent, {
-      message:
-        "Up to three distinct recognised orientations, and 'prefer not to say' cannot be combined with others",
-    })
-    .optional(),
-
-  /*
-   * The singular, still accepted, writing into the array above.
-   *
-   * `orientations` replaced it and every client should send the array. This
-   * stays because the failure mode of removing it is silent: an installed build
-   * would keep sending `orientation`, zod would drop the unknown key, and the
-   * save would succeed while storing nothing. A rejected request is visible; a
-   * successful one that discards a field is not.
-   *
-   * Remove once no build in the field sends it.
-   */
-  orientation: z
-    .string()
-    .refine(isOrientation, { message: "Not a recognised orientation" })
-    .optional()
-    .nullable(),
 
   /*
    * Coarse field of work — a slug the server owns, never free text.
