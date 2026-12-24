@@ -223,7 +223,7 @@ type Env = Record<string, string | undefined>
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
-/** Every host the URL names: pg lets the last `?host=` override the URL's own. */
+/** Every host the URL names: its own and each `?host=`. */
 export function hostOf(url: string | undefined): string {
   try {
     const { hostname, searchParams } = new URL(url ?? "")
