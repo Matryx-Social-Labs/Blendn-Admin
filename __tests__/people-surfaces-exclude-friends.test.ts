@@ -18,11 +18,9 @@ const REFERENCES = /\b(notStrangersTo|knownToEachOther|strangersApartBetween|hid
 
 export const PEOPLE_SURFACES = [
   "lib/matches.ts",
-  "app/api/mobile/events/[eventId]/checkins/route.ts",
   "lib/room-preview.ts",
   "app/api/mobile/chat/groups/[chatGroupId]/participants/route.ts",
   "lib/socket-server.ts",
-  "app/api/mobile/events/[eventId]/matches/likes/route.ts",
   "app/api/mobile/events/[eventId]/waves/route.ts",
   "app/api/mobile/message-requests/route.ts",
   // B3
@@ -99,7 +97,6 @@ const ROOM_LISTS = [
   "lib/waves.ts",
   "lib/night-people.ts",
   "lib/room-preview.ts",
-  "app/api/mobile/events/[eventId]/checkins/route.ts",
   "app/api/mobile/chat/groups/[chatGroupId]/participants/route.ts",
   "lib/socket-server.ts",
   // The Lobby (SCRUM-1476): the list, one post, the event page's preview, the room card, the news count, an ask.

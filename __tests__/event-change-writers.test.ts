@@ -138,7 +138,7 @@ describe("events' time, venue, status and visibility are written through updateE
   })
 
   it("the converted doors really go through it", () => {
-    for (const rel of ["app/api/events/[id]/route.ts", "app/api/mobile/events/[eventId]/route.ts", "lib/admin-role-actions.ts"]) {
+    for (const rel of ["app/api/events/[id]/route.ts", "lib/admin-role-actions.ts"]) {
       expect(stripComments(readFileSync(join(ROOT, rel), "utf8"))).toMatch(/updateEventTracked\(/)
     }
   })

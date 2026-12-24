@@ -24,15 +24,12 @@ const code = (rel: string) =>
 describe("B1 — opening a conversation does not skip the reveal", () => {
   it("resolves the other person through the conversation gate", () => {
     /*
-     * `POST /conversations` returned the row's `{ id, name, image }` straight
-     * out, so opening a conversation from a match handed over the real name and
-     * face before either side had revealed. The GET six lines above it in the
-     * same file has always gated; the module was imported for that one.
+     * The route once returned the row's `{ id, name, image }` straight out,
+     * which hands over the real name and face before either side has revealed.
      */
     const src = code("app/api/mobile/conversations/route.ts")
-    // Two callers now: the list and the open.
-    expect((src.match(/displayNameInConversation\(/g) ?? []).length).toBe(2)
-    expect((src.match(/mayShowRealName\(/g) ?? []).length).toBe(2)
+    expect((src.match(/displayNameInConversation\(/g) ?? []).length).toBe(1)
+    expect((src.match(/mayShowRealName\(/g) ?? []).length).toBe(1)
     // And no raw participant object survives.
     expect(src).not.toMatch(/otherUser: conversationOtherUser\b/)
   })
@@ -41,11 +38,9 @@ describe("B1 — opening a conversation does not skip the reveal", () => {
 describe("B2 — the interested list is a count, not a directory", () => {
   it("does not select users behind the include flag", () => {
     /*
-     * `GET .../interested-users` was cut to a bare count with the argument
-     * written out in full: favouriting has no check-in, no pseudonym and no
-     * reveal, so nobody who used it consented to being shown, and it is
-     * harvestable by topic. `?include=interestedUsers` on the detail route was
-     * the same disclosure through a different door.
+     * Favouriting has no check-in, no pseudonym and no reveal, so nobody who
+     * used it consented to being shown, and it is harvestable by topic.
+     * `?include=interestedUsers` on the detail route once listed them.
      */
     const src = code("app/api/mobile/events/[eventId]/route.ts")
     expect(src).not.toMatch(/event_favorites\.findMany/)
@@ -178,12 +173,8 @@ describe("G12 — an announcement is the organisation, not a person", () => {
     const dash = code("app/api/events/[id]/announcements/route.ts")
     expect(dash).not.toMatch(/session\.user\.email/)
     expect(dash).toMatch(/broadcastAuthorName\(event\)/)
-
-    const mobile = code("app/api/mobile/events/[eventId]/announce/route.ts")
-    expect(mobile).toMatch(/broadcastAuthorName\(event\)/)
-    expect(mobile).not.toMatch(/sender\.name \?\? "Organiser"/)
     // And no avatar either: a face identifies as surely as a name.
-    expect(mobile).not.toMatch(/userImage: kind === "system" \? undefined : \(sender\.image/)
+    expect(dash).not.toMatch(/userImage/)
   })
 
   it("does not select a relation eventPermissionSelect already claims", () => {

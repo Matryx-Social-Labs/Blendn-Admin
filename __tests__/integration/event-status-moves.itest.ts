@@ -14,12 +14,10 @@ jest.mock("@/lib/push-notifications", () => ({
   ...jest.requireActual("@/lib/push-notifications"),
   notifyEventUpdate: jest.fn().mockResolvedValue({ sent: 0, failed: 0 }),
 }))
-import { NextRequest } from "next/server"
 
 import { fileEventClaim } from "@/lib/event-claim-actions"
 import { EventStatusMovedError, updateEventTracked } from "@/lib/event-change"
 import { CANCEL_DRAFT_REFUSAL, COMPLETED_REFUSAL, CREATE_STATUS_REFUSAL, FROM_COMPLETED_REFUSAL } from "@/lib/event-status-move"
-import { signAccessToken } from "@/lib/mobile-auth"
 import { inviteMember } from "@/lib/org-actions"
 import { REVIEW_ORG_REFUSAL } from "@/lib/review-demo-org"
 import { createVenue } from "@/lib/venue-actions"
@@ -31,8 +29,6 @@ import { cleanup, closeDb, db, makeUser, testId } from "./helpers"
 const eventRoute = require("@/app/api/events/[id]/route") as typeof import("@/app/api/events/[id]/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const eventsRoute = require("@/app/api/events/route") as typeof import("@/app/api/events/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const mobileEventRoute = require("@/app/api/mobile/events/[eventId]/route") as typeof import("@/app/api/mobile/events/[eventId]/route")
 
 const users: string[] = []
 const orgs: string[] = []
@@ -76,18 +72,6 @@ async function patch(id: string, body: Record<string, unknown>) {
   })
   return { status: res.status, body: (await res.json()) as { error?: string } }
 }
-async function mobilePatch(userId: string, id: string, body: Record<string, unknown>) {
-  const { email } = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } })
-  const res = await mobileEventRoute.PATCH(
-    new NextRequest(`http://localhost/api/mobile/events/${id}`, {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${signAccessToken(userId, email)}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ eventId: id }) }
-  )
-  return { status: res.status, body: (await res.json()) as { error?: string } }
-}
 const statusOf = async (id: string) => (await db.events.findUniqueOrThrow({ where: { id }, select: { status: true } })).status
 
 describe("any organizer", () => {
@@ -108,13 +92,11 @@ describe("any organizer", () => {
     }
   })
 
-  it("cannot cancel or complete a draft, through either door", async () => {
+  it("cannot cancel or complete a draft", async () => {
     const { body } = await create(payload())
     const id = body.id!
     expect(await patch(id, payload({ status: "cancelled" }))).toEqual({ status: 400, body: expect.objectContaining({ error: CANCEL_DRAFT_REFUSAL }) })
     expect((await patch(id, payload({ status: "completed" }))).status).toBe(400)
-    expect((await mobilePatch(host, id, { status: "cancelled" })).status).toBe(400)
-    expect((await mobilePatch(host, id, { status: "completed" })).status).toBe(400)
     expect(await statusOf(id)).toBe("draft")
   })
 
@@ -191,10 +173,9 @@ describe("Razorpay's review organisation", () => {
     expect((await patch(res.body.id!, payload({ title: "A draft edit" }))).status).toBe(200)
   })
 
-  it("is refused out of draft at POST, both PATCHes, and a venue link", async () => {
+  it("is refused out of draft at POST and PATCH, and a venue link", async () => {
     expect(await create(payload({ status: "published" }))).toEqual({ status: 403, body: { error: REVIEW_ORG_REFUSAL } })
     expect((await patch(eventId, payload({ status: "published" }))).status).toBe(403)
-    expect((await mobilePatch(reviewer, eventId, { status: "published" })).status).toBe(403)
     const venue = await db.venues.create({ data: { name: `${tag} real venue` } })
     try {
       expect((await patch(eventId, payload({ venue_id: venue.id }))).status).toBe(403)

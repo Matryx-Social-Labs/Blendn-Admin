@@ -76,10 +76,9 @@ export function startBackgroundWork(): void {
   startIssueSweeper()
   /*
    * The reminder the product tells people it sends. `sendEventReminders` was
-   * correct and had a cron route in front of it, and nothing called that route
-   * — no Railway cron, no scheduled workflow. It also prunes
-   * expired refresh tokens, which `cleanupExpiredTokens` has been ready to do
-   * since it was written and never been asked to.
+   * correct and nothing called it. It also prunes expired refresh tokens, which
+   * `cleanupExpiredTokens` has been ready to do since it was written and never
+   * been asked to.
    */
   startReminderSweeper()
   // Photos the vendor could not look at the first time (SCRUM-732).

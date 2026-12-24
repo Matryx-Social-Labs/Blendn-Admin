@@ -37,7 +37,7 @@ jest.mock("expo-server-sdk", () => {
   return { Expo }
 })
 
-import { NextRequest } from "next/server"
+import EventsPage from "@/app/dashboard/events/page"
 import { resolveReport } from "@/app/dashboard/moderation/reports/actions"
 import { duplicateFor } from "@/lib/event-duplicate"
 import { updateEventTracked } from "@/lib/event-change"
@@ -45,8 +45,6 @@ import { refusalText } from "@/lib/refusal"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const eventRoute = require("@/app/api/events/[id]/route") as typeof import("@/app/api/events/[id]/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const eventsRoute = require("@/app/api/events/route") as typeof import("@/app/api/events/route")
 
 const SENTENCE = "A moderator set this event to Unlisted, so its visibility can’t be changed. Contact support to ask for a review."
 const users: string[] = []
@@ -209,11 +207,9 @@ it("no answer to the organizer says which moderator delisted it", async () => {
   session = { user: { id: host, role: "organizer" } }
 
   const saved = await (await patch(eventId, { id: host, role: "organizer" }, { title: "Who did it, edited" })).json()
-  const shown = await (await eventRoute.GET(new Request(`http://localhost/api/events/${eventId}`), { params: Promise.resolve({ id: eventId }) })).json()
-  const listed = (await (await eventsRoute.GET(new NextRequest("http://localhost/api/events?limit=100"))).json()) as { id: string }[]
+  const page = (await EventsPage()) as { props: { rows: { id: string }[] } }
 
-  expect(shown.delisted_at).not.toBeNull()
-  for (const answer of [saved, shown, listed.find((e) => e.id === eventId)]) {
+  for (const answer of [saved, page.props.rows.find((e) => e.id === eventId)]) {
     expect(answer).toBeDefined()
     expect(JSON.stringify(answer)).not.toContain(admin)
   }

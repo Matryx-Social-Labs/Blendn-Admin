@@ -158,7 +158,7 @@ export function chatClosedMessage(
   return "This chat has closed. Event chats stay open for 24 hours after the event ends."
 }
 
-/** When a given event's chat closes — used by the cron and the dashboard. A venue day's at its reset (D-5). */
+/** When a given event's chat closes — used by the sweeper and the dashboard. A venue day's at its reset (D-5). */
 export function chatClosesAt(event: { end_time: Date; kind?: event_kind }): Date {
   if (event.kind === "venue_day") return event.end_time
   return new Date(event.end_time.getTime() + CHAT_WINDOW_HOURS * 60 * 60 * 1000)

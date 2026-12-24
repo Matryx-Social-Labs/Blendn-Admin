@@ -11,8 +11,6 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 const mockGetAuth = jest.fn()
 jest.mock("@/lib/auth", () => ({ getAuth: async () => { const s = await mockGetAuth(); return s?.user ? { ...s, user: { signedInAt: Date.now(), ...s.user } } : s } }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
-import { NextRequest } from "next/server"
-import { signAccessToken } from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeUser, occurrenceOf, putInRoom, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const eventRoute = require("@/app/api/events/[id]/route") as typeof import("@/app/api/events/[id]/route")
@@ -20,8 +18,6 @@ const eventRoute = require("@/app/api/events/[id]/route") as typeof import("@/ap
 const eventsRoute = require("@/app/api/events/route") as typeof import("@/app/api/events/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const adminActions = require("@/lib/admin-role-actions") as typeof import("@/lib/admin-role-actions")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const mobileEventRoute = require("@/app/api/mobile/events/[eventId]/route") as typeof import("@/app/api/mobile/events/[eventId]/route")
 
 const users: string[] = []
 const orgs: string[] = []
@@ -107,34 +103,20 @@ it("records create, publish, a material edit and a cancel, each by the person wh
   expect(rows[2].details).toMatchObject({ changes: expect.arrayContaining(["start time"]) })
 })
 
-it("records a publish and a delete made from the phone, marked as such", async () => {
+it("records a delete, by the person who did it", async () => {
   const res = await eventsRoute.POST(
     new Request("http://localhost/api/events", { method: "POST", body: JSON.stringify(payload()) }) as never
   )
   const { id } = (await res.json()) as { id: string }
   events.push(id)
-  const { email } = await db.user.findUniqueOrThrow({ where: { id: host }, select: { email: true } })
-  const auth = { authorization: `Bearer ${signAccessToken(host, email)}`, "content-type": "application/json" }
-  const params = { params: Promise.resolve({ eventId: id }) }
+  const deleted = await eventRoute.DELETE(new Request(`http://localhost/api/events/${id}`, { method: "DELETE" }), { params: Promise.resolve({ id }) })
+  expect(deleted.status).toBe(204)
 
-  const published = await mobileEventRoute.PATCH(
-    new NextRequest(`http://localhost/api/mobile/events/${id}`, { method: "PATCH", headers: auth, body: JSON.stringify({ status: "published" }) }),
-    params
-  )
-  expect(published.status).toBe(200)
-  const deleted = await mobileEventRoute.DELETE(
-    new NextRequest(`http://localhost/api/mobile/events/${id}`, { method: "DELETE", headers: auth }),
-    params
-  )
-  expect(deleted.status).toBe(200)
-
-  const rows = await actionsFor(id, 3)
-  expect(rows.map((r) => r.action)).toEqual(["event.created", "event.published", "delete"])
-  expect(rows[1].details).toMatchObject({ via: "mobile", from: "draft", to: "published" })
-  expect(rows[2].details).toMatchObject({ via: "mobile" })
+  const rows = await actionsFor(id, 2)
+  expect(rows.map((r) => [r.action, r.user_id])).toEqual([["event.created", host], ["delete", host]])
 })
 
-it("records a cancel from the admin's status dropdown, the fourth door, by the admin", async () => {
+it("records a cancel from the admin's status dropdown, by the admin", async () => {
   const res = await eventsRoute.POST(
     new Request("http://localhost/api/events", { method: "POST", body: JSON.stringify(payload({ status: "published" })) }) as never
   )
@@ -160,21 +142,8 @@ it("records a cancel from the admin's status dropdown, the fourth door, by the a
  * the cascade is a call each one makes after its own status write, and a door
  * that drops it leaves its cancelled events counting people inside for good.
  */
-async function cancelThrough(door: "dashboard" | "mobile" | "admin", id: string) {
+async function cancelThrough(door: "dashboard" | "admin", id: string) {
   if (door === "dashboard") return patch(id, { ...payload(), status: "cancelled" })
-  if (door === "mobile") {
-    const { email } = await db.user.findUniqueOrThrow({ where: { id: host }, select: { email: true } })
-    const res = await mobileEventRoute.PATCH(
-      new NextRequest(`http://localhost/api/mobile/events/${id}`, {
-        method: "PATCH",
-        headers: { authorization: `Bearer ${signAccessToken(host, email)}`, "content-type": "application/json" },
-        body: JSON.stringify({ status: "cancelled" }),
-      }),
-      { params: Promise.resolve({ eventId: id }) }
-    )
-    expect(res.status).toBe(200)
-    return
-  }
   const admin = await makeUser(testId("ela-admin"), "app_admin")
   users.push(admin)
   mockGetAuth.mockResolvedValue({ user: { id: admin, role: "app_admin" } })
@@ -185,7 +154,7 @@ async function cancelThrough(door: "dashboard" | "mobile" | "admin", id: string)
   }
 }
 
-it.each(["dashboard", "mobile", "admin"] as const)("a cancel through the %s door closes the presence sessions inside", async (door) => {
+it.each(["dashboard", "admin"] as const)("a cancel through the %s door closes the presence sessions inside", async (door) => {
   const res = await eventsRoute.POST(
     new Request("http://localhost/api/events", { method: "POST", body: JSON.stringify(payload({ status: "published" })) }) as never
   )

@@ -8,8 +8,7 @@
  * into `chat_messages.content`**, so an organiser with no display name put their
  * email address into a room where every attendee is "Cosmic Panda" — permanently,
  * in the table the sentiment classifier reads and the moderation queue exports.
- * The mobile twin fell back to `"Organiser"` instead of the email, and still
- * emitted the real name above it.
+ * The mobile one, gone since, emitted the real name too.
  *
  * ## An announcement is the organisation speaking
  *

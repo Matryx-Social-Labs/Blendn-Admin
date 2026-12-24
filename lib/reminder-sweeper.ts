@@ -13,16 +13,14 @@ import { sendEventReminders, sendRatingRequests } from "./services/event-notific
 /**
  * The reminder people were promised, and the tokens nobody pruned.
  *
- * `sendEventReminders` existed, was correct about its audience, and had a cron
- * route in front of it — and **nothing called that route**. There is no
- * Railway cron and no scheduled workflow, so the one notification
- * the product tells people it sends was never sent by anything.
+ * `sendEventReminders` existed, was correct about its audience, and **nothing
+ * called it**, so the one notification the product tells people it sends was
+ * never sent by anything.
  *
  * In-process rather than an external cron, matching the five loops already in
  * `lib/background.ts` and for the reason stated there: a job that only runs if
  * somebody remembers to configure a scheduler is a job that stops silently the
- * first time an environment is created without one. The cron route stays, so an
- * external scheduler can still drive it if the deployment ever wants that.
+ * first time an environment is created without one.
  *
  * `cleanupExpiredTokens` is folded in here rather than given a sixth loop. It
  * has had zero callers since it was written, it is a retention sweep on the
@@ -49,7 +47,7 @@ async function pass(): Promise<void> {
   const firstNudged = await sendFirstNightNudges()
   if (firstNudged > 0) logger.info("First-night nudges sent", { nudged: firstNudged })
 
-  // 60 minutes, matching the cron route's argument. The client schedules no local reminder: this is the only one.
+  // 60 minutes ahead. The client schedules no local reminder: this is the only one.
   const notified = await sendEventReminders(60)
   if (notified > 0) logger.info("Event reminders sent", { notified })
 

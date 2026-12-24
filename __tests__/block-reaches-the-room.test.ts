@@ -131,8 +131,7 @@ describe("blocking closes the conversation and cancels both request directions",
     /*
      * It cancelled only inbound ones, and the accept handler never re-checked —
      * so A could request B, block B, and B could then accept, creating a
-     * conversation between two blocked people. Once that row exists,
-     * `mayConverse` returns true for them forever.
+     * conversation between two blocked people.
      */
     // The block route blocks through the shared helper (lib/block-pair.ts).
     const helper = readFileSync(join(process.cwd(), "lib/block-pair.ts"), "utf8")

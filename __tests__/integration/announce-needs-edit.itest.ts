@@ -1,5 +1,3 @@
-import { NextRequest } from "next/server"
-
 /*
  * A venue owner operates an event in their building; they do not announce into
  * it (SCRUM-335).
@@ -18,11 +16,9 @@ const mockGetAuth = jest.fn()
 jest.mock("@/lib/auth", () => ({ getAuth: () => mockGetAuth() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 jest.mock("@/lib/socket-server", () => ({ ...jest.requireActual("@/lib/socket-server"), emitChatMessage: jest.fn() }))
-import { signAccessToken } from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { createPoll } = require("@/lib/poll-actions") as typeof import("@/lib/poll-actions")
-const announce = require("@/app/api/mobile/events/[eventId]/announce/route") as typeof import("@/app/api/mobile/events/[eventId]/announce/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const users: string[] = []
@@ -86,22 +82,6 @@ describe("the venue owner", () => {
     ).rejects.toThrow("Forbidden")
     expect(await inRoom()).toBe(0)
     expect(await polls()).toBe(0)
-  })
-
-  it("cannot announce through the mobile route either", async () => {
-    // Unreachable today (mobile sign-in refuses dashboard roles), and one sign-in
-    // change from reachable; it asks the same `canBroadcast`.
-    const { email } = await db.user.findUniqueOrThrow({ where: { id: venueOwner }, select: { email: true } })
-    const res = await announce.POST(
-      new NextRequest(`http://localhost/api/mobile/events/${eventId}/announce`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${signAccessToken(venueOwner, email)}`, "x-real-ip": "10.35.0.1" },
-        body: JSON.stringify({ content: "Doors close at midnight" }),
-      }),
-      { params: Promise.resolve({ eventId }) }
-    )
-    expect(res.status).toBe(403)
-    expect(await inRoom()).toBe(0)
   })
 })
 

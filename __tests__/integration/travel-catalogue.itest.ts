@@ -24,7 +24,6 @@ import { clearCityCatalogue } from "../support/city-catalogue"
 const eventsRoute = require("@/app/api/mobile/events/route") as typeof import("@/app/api/mobile/events/route")
 const venuesRoute = require("@/app/api/mobile/venues/route") as typeof import("@/app/api/mobile/venues/route")
 const summaryRoute = require("@/app/api/mobile/venues/summary/route") as typeof import("@/app/api/mobile/venues/summary/route")
-const searchRoute = require("@/app/api/mobile/events/search/route") as typeof import("@/app/api/mobile/events/search/route")
 const citiesRoute = require("@/app/api/mobile/events/cities/route") as typeof import("@/app/api/mobile/events/cities/route")
 const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 const eventRoute = require("@/app/api/mobile/events/[eventId]/route") as typeof import("@/app/api/mobile/events/[eventId]/route")
@@ -93,11 +92,6 @@ const venueIds = async (token: string, city: string | null) => {
   const q = city === null ? "" : `&city=${encodeURIComponent(city)}`
   const data = await get(venuesRoute, `venues?limit=100${q}`, token)
   return ((data.venues ?? data) as { id: string }[]).map((v) => v.id)
-}
-const searchIds = async (token: string, city: string | null) => {
-  const q = city === null ? "" : `&city=${encodeURIComponent(city)}`
-  const data = await get(searchRoute, `events/search?q=${WORD}&limit=50${q}`, token)
-  return (data.events as { id: string }[]).map((e) => e.id)
 }
 // The list filtered to this file's rows, so a row cannot be off the page: not.toContain means left out.
 const searched = async (token: string) => {
@@ -197,8 +191,6 @@ describe("a hidden city", () => {
       expect(await eventIds(token, null)).not.toContain(hiddenEvent)
       expect(await venueIds(token, HIDDEN)).toEqual([])
       expect(await venueIds(token, null)).not.toContain(hiddenVenue)
-      expect(await searchIds(token, HIDDEN)).toEqual([])
-      expect(await searchIds(token, null)).not.toContain(hiddenEvent)
     }
   })
 
@@ -214,12 +206,10 @@ describe("a preview city", () => {
     expect(findCity(await cities(plain, NEW_CLIENT), "toronto")).toMatchObject({ access: "comingSoon", launchState: "preview", eventCount: 0, placeCount: 0 })
     expect(await eventIds(plain, "Toronto")).toEqual([])
     expect(await venueIds(plain, "Toronto")).toEqual([])
-    expect(await searchIds(plain, "Toronto")).toEqual([])
     expect(await searched(preview)).toContain(torontoEvent)
     expect(await searched(plain)).not.toContain(torontoEvent)
     expect(await eventIds(plain, null)).not.toContain(torontoEvent)
     expect(await venueIds(plain, null)).not.toContain(torontoVenue)
-    expect(await searchIds(plain, null)).not.toContain(torontoEvent)
     const live = await get(venuesRoute, "venues?limit=100&order=live&city=Toronto", plain)
     expect(live.venues ?? live).toEqual([])
   })
@@ -238,7 +228,6 @@ describe("a preview city", () => {
     expect(listed).toContain(torontoEvent)
     expect(row.eventCount).toBe(listed.length)
     expect(await venueIds(preview, "Toronto")).toContain(torontoVenue)
-    expect(await searchIds(preview, "Toronto")).toContain(torontoEvent)
     expect(await eventIds(preview, null)).toContain(torontoEvent)
   })
 
@@ -280,13 +269,6 @@ describe("the list's own search box", () => {
     venues.push(none.id)
     expect(await venuesSearched(plain)).toContain(none.id)
   })
-
-  it("/events/search's total counts what the page may show", async () => {
-    const ask = async (token: string) => get(searchRoute, `events/search?q=${WORD}&limit=50`, token)
-    const [a, b] = [await ask(plain), await ask(preview)]
-    expect(a.pagination.totalCount).toBe(a.events.length)
-    expect(b.pagination.totalCount).toBeGreaterThan(a.pagination.totalCount)
-  })
 })
 
 describe("the unscoped summary and the tonight tier", () => {
@@ -317,7 +299,6 @@ describe("an alias", () => {
       const listed = await eventIds(plain, asked)
       expect(listed).toEqual(expect.arrayContaining([bangaloreEvent, bengaluruEvent]))
       expect(await venueIds(plain, asked)).toContain(bangaloreVenue)
-      expect(await searchIds(plain, asked)).toEqual(expect.arrayContaining([bangaloreEvent, bengaluruEvent]))
     }
   })
 
@@ -333,7 +314,6 @@ describe("an alias", () => {
 describe("the rows the rule must not lose", () => {
   it("an event with no city stays in the unscoped lists: a bare NOT would hide it", async () => {
     expect(await eventIds(plain, null)).toContain(noCityEvent)
-    expect(await searchIds(plain, null)).toContain(noCityEvent)
   })
 
   it("an uncatalogued city is still browsable, listed with no country", async () => {
@@ -349,7 +329,6 @@ describe("a city's spelling cannot get a row past the gate", () => {
     const id = await eventIn(padded)
     expect((await db.events.findUniqueOrThrow({ where: { id }, select: { city: true } })).city).toBe("Toronto")
     expect(await eventIds(plain, null)).not.toContain(id)
-    expect(await searchIds(plain, null)).not.toContain(id)
     expect(await eventIds(preview, "Toronto")).toContain(id)
   })
 

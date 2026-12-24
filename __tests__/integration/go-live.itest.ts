@@ -465,7 +465,7 @@ describe("muted, banned and left, at both doors", () => {
     expect((await member(group.id, me.id)).status).toBe("muted")
   })
 
-  it("keeps a ban a person pressed, and the room’s roster, grid and waves stay shut", async () => {
+  it("keeps a ban a person pressed, and the room’s grid and waves stay shut", async () => {
     const { v, me, dayId, groupId } = await liveRoom()
     await db.chat_group_members.update({
       where: { chat_group_id_user_id: { chat_group_id: groupId, user_id: me.id } },
@@ -473,7 +473,6 @@ describe("muted, banned and left, at both doors", () => {
     })
     expect((await goLive(me.token, v, { minutes: 45 })).status).toBe(200)
     expect((await member(groupId, me.id)).status).toBe("banned")
-    expect((await routes.roster.GET(req(`/api/mobile/events/${dayId}/checkins`, me.token), eventParams(dayId))).status).toBe(403)
     const grid = await routes.matches.GET(req(`/api/mobile/events/${dayId}/matches`, me.token), eventParams(dayId))
     expect([403, 404]).toContain(grid.status)
     expect(await canJoinEventRoom(me.id, dayId)).toBe(false)
@@ -575,7 +574,6 @@ describe("the venue’s room is for the people live in it (F6, F7, D-5)", () => 
     }
     expect((await read(me.token)).status).toBe(200)
     expect(await canJoinEventRoom(me.id, venueDayId)).toBe(true)
-    expect((await routes.roster.GET(req(`/api/mobile/events/${venueDayId}/checkins`, me.token), eventParams(venueDayId))).status).toBe(200)
     expect(await listed()).toContain(chatGroupId)
 
     await rewind(venueDayId, me.id, 25)
@@ -584,7 +582,6 @@ describe("the venue’s room is for the people live in it (F6, F7, D-5)", () => 
     expect((await checkInOf(venueDayId, me.id)).status).toBe("checked_in")
     expect(await chatJoinDenial(me.id, chatGroupId)).not.toBeNull()
     expect(await canJoinEventRoom(me.id, venueDayId)).toBe(false)
-    expect((await routes.roster.GET(req(`/api/mobile/events/${venueDayId}/checkins`, me.token), eventParams(venueDayId))).status).toBe(403)
     // Not in the Banter list either: no last message, no counts from outside (step 4 review).
     expect(await listed()).not.toContain(chatGroupId)
     const active = await routes.activeCheckins.GET(req("/api/mobile/checkins/active", me.token))

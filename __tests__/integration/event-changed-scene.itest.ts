@@ -474,7 +474,6 @@ describe("every route that refuses a suspended organiser's event says why (SCRUM
     "GET /board": (id, who) => boardRoute.GET(at(id, "/board", who), eventParams(id)),
     "GET /room-preview": (id, who) => previewRoute.GET(at(id, "/room-preview", who), eventParams(id)),
     "POST /checkin": (id, who) => routes.checkin.POST(at(id, "/checkin", who, "POST", COORDS), eventParams(id)),
-    "GET /checkins": (id, who) => routes.roster.GET(at(id, "/checkins", who), eventParams(id)),
     "GET /crews": (id, who) => crewsRoute.GET(at(id, "/crews", who), eventParams(id)),
     "GET /chat": (id, who) => routes.eventChat.GET(at(id, "/chat", who), eventParams(id)),
     "POST /chat": (id, who) => routes.eventChat.POST(at(id, "/chat", who, "POST", { content: "hello" }), eventParams(id)),

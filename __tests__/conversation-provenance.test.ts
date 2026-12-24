@@ -209,7 +209,7 @@ describe("a mutual like hands back what the moment needs to paint", () => {
      * before it could paint — a round trip in the one moment in the product that
      * should feel instant.
      *
-     * Free: `likeAtEvent` already loads both rows to snapshot them onto the
+     * Free: `openIfMutual` already loads both rows to snapshot them onto the
      * conversation. This returns what it just computed.
      */
     const src = MATCHES()
