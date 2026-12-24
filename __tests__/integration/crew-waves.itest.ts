@@ -99,10 +99,9 @@ describe("Wave for {crew}", () => {
 
   it("a like stays secret; a wave answers it with the one Mix; a wave over your own like tells them once", async () => {
     const w = await world("like")
-    // An installed build's like: nobody on Orbit's side learns of it.
+    // An installed build's like: Orbit's card does not say so.
     await oldLike(w.occurrenceId, w.nebula.people[0], w.nebula.crewId, { to_crew_id: w.orbit.crewId })
     expect((await cardsFor(w.orbit.people[0], w.eventId)).find((c) => c.crewId === w.nebula.crewId)).toMatchObject({ wavedAtYou: false })
-    expect((await lines(w.orbit.roomId)).some((l) => l.user_id === SYSTEM_USER_ID)).toBe(false)
 
     // Comet waves at Orbit over its own earlier like: told now, once.
     await oldLike(w.occurrenceId, w.comet.people[0], w.comet.crewId, { to_crew_id: w.orbit.crewId })

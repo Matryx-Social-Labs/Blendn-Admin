@@ -116,7 +116,7 @@ describe("crew ↔ crew: any present member waves for the crew; mutual is one Bl
       const crewRow = (await api.chatGroups(p)).body.data.rooms.find((r: { id: string }) => r.id === w.A.roomId)
       expect(crewRow.lastMessage).toMatchObject({ type: "system", content: "waved at Crew Five for the crew" })
     }
-    // The other side is told in their chat only (crew-waves.itest.ts): no bell row, and their card says nothing of a wave of theirs.
+    // The other side is told in their chat only (crew-waves.itest.ts): no bell row, and their card says they have not waved back.
     expect(await db.notifications.count({ where: { user_id: { in: [b1.id, b2.id, b3.id] } , kind: "blend" } })).toBe(0)
     const theirCard = (await api.atEvent(b1, w.eventId)).body.data.crews.find((c: { crewId: string }) => c.crewId === w.A.crewId)
     expect(theirCard.youLiked).toBe(false)
@@ -305,8 +305,11 @@ describe("crew ↔ person: the person opts in, the crew has room for one more, d
     await api.wave(hid.crew[0], hid.eventId, roomHandle(hid.eventId, hid.solo.id), hid.C.crewId)
     expect(await db.crew_likes.count({ where: { occurrence_id: hid.occurrenceId } })).toBe(1)
     expect(await db.crew_likes.count({ where: { occurrence_id: { in: [closed.occurrenceId, big.occurrenceId, shy.occurrenceId] } } })).toBe(0)
-    // And the waver's crew chat is as silent after a refused wave as after one that stood (a person's own wave is the system user's line).
-    expect(await db.chat_messages.count({ where: { chat_group_id: { in: [shy.C.roomId, dating.C.roomId] }, type: "system", user_id: { not: SYSTEM_USER_ID } } })).toBe(0)
+    // And the waver's crew chat is as silent after a refused wave as after one that stood; the one line is the person's own wave.
+    const systemLines = (roomId: string) => db.chat_messages.findMany({ where: { chat_group_id: roomId, type: "system" }, select: { user_id: true } })
+    expect(await systemLines(shy.C.roomId)).toEqual([])
+    expect(await systemLines(hid.C.roomId)).toEqual([])
+    expect(await systemLines(dating.C.roomId)).toEqual([{ user_id: SYSTEM_USER_ID }])
   })
 })
 

@@ -573,6 +573,7 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
 
     // Not checked in: nothing sent.
     expect(await api.here(owner, crewId, eventId)).toBe(false)
+    expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(0)
     await putInRoom({ eventId, occurrenceId, userId: owner.id })
     const checkInsBefore = await db.event_check_ins.count({ where: { user_id: { in: [a.id, muted.id] } } })
 
@@ -699,10 +700,11 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
     await db.events.update({ where: { id: eventId }, data: { crews_enabled: false } })
     const a = await person("off-a")
     const b = await person("off-b")
-    const { crewId } = await crewOf(a, [b])
+    const { crewId, roomId } = await crewOf(a, [b])
     await putInRoom({ eventId, occurrenceId, userId: a.id })
     expect((await api.atEvent(a, eventId)).body.data).toEqual({ crewsEnabled: false, crews: [], myCrews: [], total: 0, hasMore: false })
     expect(await api.here(a, crewId, eventId)).toBe(false)
+    expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(0)
   })
 })
 
