@@ -671,12 +671,22 @@ describe("answering a stamped account's request", () => {
   })
 })
 
-describe("the reads of one person answer for an account nobody can reach as for an id nobody has", () => {
+describe("the reads of one person answer for an account nobody can reach, and across a block, as for an id nobody has", () => {
+  /** `call`, with the headers of the answer beside its status and body. */
+  const whole = async (handler: (...args: never[]) => Promise<Response>, path: string, as: Person, ref: string) => {
+    let headers: [string, string][] = []
+    const kept = async (...args: never[]) => {
+      const res = await handler(...args)
+      headers = [...res.headers]
+      return res
+    }
+    return { ...(await call(kept, path, as, { params: { userId: ref } })), headers }
+  }
   const reads = (as: Person, ref: string) =>
     Promise.all([
-      call(profileRoute.GET, `/api/mobile/profiles/${ref}`, as, { params: { userId: ref } }),
-      call(interestsRoute.GET, `/api/mobile/profiles/${ref}/interests`, as, { params: { userId: ref } }),
-      call(sharedEventsRoute.GET, `/api/mobile/users/${ref}/shared-events`, as, { params: { userId: ref } }),
+      whole(profileRoute.GET, `/api/mobile/profiles/${ref}`, as, ref),
+      whole(interestsRoute.GET, `/api/mobile/profiles/${ref}/interests`, as, ref),
+      whole(sharedEventsRoute.GET, `/api/mobile/users/${ref}/shared-events`, as, ref),
     ])
   const seen = async (as: Person, ref: string) => {
     const [profile, interests, nights] = await reads(as, ref)
@@ -695,10 +705,15 @@ describe("the reads of one person answer for an account nobody can reach as for 
     expect([nights.status, nights.body.data.events, nights.body.data.pagination.totalCount]).toEqual([200, [], 0])
   })
 
-  it.each(STATES)("a %s account: its profile, its interests and the nights you share", async (state) => {
-    const [viewer, adult, other] = [await person(`ll-read-${state}-v`), await person(`ll-read-${state}-a`), await person(`ll-read-${state}-o`)]
+  const block = (by: Person, of: Person) => db.blocked_users.create({ data: { blocker_id: by.id, blocked_id: of.id } })
+  it.each([
+    ...STATES.map((state) => [`a ${state} account`, (_viewer: Person, other: Person) => makeUnreachable[state](other)] as const),
+    ["somebody you blocked", (viewer: Person, other: Person) => block(viewer, other)] as const,
+    ["somebody who blocked you", (viewer: Person, other: Person) => block(other, viewer)] as const,
+  ])("%s: its profile, its interests and the nights you share", async (_who, shut) => {
+    const [viewer, adult, other] = [await person("ll-read-v"), await person("ll-read-a"), await person("ll-read-o")]
     await befriend(viewer, adult, other)
-    const { eventId, host } = await liveRoom(`ll-read-${state}`, viewer, adult, other)
+    const { eventId, host } = await liveRoom("ll-read", viewer, adult, other)
     const slug = testId("ll-read")
     const { id: category_id } = await db.categories.create({ data: { name: slug, slug }, select: { id: true } })
     categories.push(category_id)
@@ -717,7 +732,7 @@ describe("the reads of one person answer for an account nobody can reach as for 
     const refs = (p: Person) => [p.id, roomHandle(eventId, p.id)]
     const shown = { profile: 200, interests: [category_id], nights: [night], total: 1 }
     for (const ref of refs(other)) expect(await seen(viewer, ref)).toEqual(shown)
-    await makeUnreachable[state](other)
+    await shut(viewer, other)
 
     const nobody = await reads(viewer, testId("nobody"))
     for (const ref of refs(other)) expect(await reads(viewer, ref)).toEqual(nobody)
