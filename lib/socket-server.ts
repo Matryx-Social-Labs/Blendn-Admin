@@ -4,6 +4,7 @@ import { Server, Socket, type RemoteSocket } from "socket.io"
 import { verifyAccessToken, accountBlockReason } from "./mobile-auth"
 import { db } from "./db"
 import { socketOriginAllowed } from "./socket-origin"
+import { logSocketRefusals } from "./socket-refusals"
 import { startSponsoredScheduler } from "./sponsored-scheduler"
 import { displayNameInConversation, firstName, isPseudonymous } from "./conversation-identity"
 import { viewersHiddenFromMany } from "./room-people"
@@ -1013,6 +1014,7 @@ export function initSocketServer(httpServer: HttpServer): Server {
     pingTimeout: 60000,
     pingInterval: 25000,
   })
+  logSocketRefusals(io.engine)
 
   /*
    * Cross-replica message delivery, opt-in with SOCKET_REDIS_ADAPTER=1.
