@@ -15,13 +15,21 @@ jest.mock("@/lib/conversations", () => {
   const actual = jest.requireActual<typeof import("@/lib/conversations")>("@/lib/conversations")
   return { ...actual, openConversation: jest.fn(actual.openConversation) }
 })
+// And these two: one case makes a block fail half way, one the closing of a socket room after the commit.
+jest.mock("@/lib/block-pair", () => {
+  const actual = jest.requireActual<typeof import("@/lib/block-pair")>("@/lib/block-pair")
+  return { ...actual, blockPairIn: jest.fn(actual.blockPairIn) }
+})
+jest.mock("@/lib/socket-server", () => ({ ...jest.requireActual("@/lib/socket-server"), closeConversationRoom: jest.fn() }))
 
+import { blockPairIn } from "@/lib/block-pair"
 import { conversationPair, mayConverse, openConversation } from "@/lib/conversations"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
+import { closeConversationRoom } from "@/lib/socket-server"
 
 import { cleanup, closeDb, db, makeUser } from "./helpers"
-import { raceTheLock, untilQueuedOnARow } from "./pair-lock"
+import { raceTheLock, untilQueuedOnARow, untilWaiting } from "./pair-lock"
 
 /**
  * SCRUM-621: a decline tells the sender nothing. The owner's ruling of 2026-10-09
@@ -58,7 +66,9 @@ async function pending() {
   return { sender, recipient, requestId: request.id, token: signAccessToken(recipient, email) }
 }
 
-const answer = (requestId: string, token: string, action: "accept" | "decline" | "block") =>
+type Action = "accept" | "decline" | "block"
+
+const answer = (requestId: string, token: string, action: Action) =>
   respond.POST(
     new NextRequest(`http://localhost/api/mobile/message-requests/${requestId}/respond`, {
       method: "POST",
@@ -221,5 +231,123 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
     expect((await accept(w)).status).toBe(409)
     expect(await statusOf(w)).toBe("accepted")
     expect((await conversations(w)).map((c) => c.closed_at !== null)).toEqual([true])
+  })
+
+  it("a sender whose account is deleted while the conversation opens: as a request nobody has, and it is rolled back (SCRUM-1668)", async () => {
+    const w = await pending()
+    let accepting!: Promise<Response>
+    await db.$transaction(
+      async (tx) => {
+        // As an account deletion holds it: the new conversation waits for this row.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
+        accepting = accept(w)
+        await untilQueuedOnARow()
+        await tx.user.update({ where: { id: w.sender }, data: { deletedAt: new Date() } })
+      },
+      { timeout: 20_000 }
+    )
+    const lost = await read(await accepting)
+    expect(lost.status).toBe(404)
+    expect(lost).toEqual(await read(await accept(w)))
+    expect(await statusOf(w)).toBe("pending")
+    await expectNothingOpened(w)
+  })
+
+  describe("a decline and a block too (SCRUM-1668)", () => {
+    const block = (w: Pair) => answer(w.requestId, w.token, "block")
+    const blocks = (w: Pair) =>
+      db.blocked_users.findMany({ where: { blocker_id: { in: [w.sender, w.recipient] } }, select: { blocker_id: true, blocked_id: true } })
+
+    it("a block that fails half way leaves the request waiting and no block, and a retry writes both", async () => {
+      const w = await pending()
+      jest.mocked(blockPairIn).mockImplementationOnce(async (...args) => {
+        await jest.requireActual<typeof import("@/lib/block-pair")>("@/lib/block-pair").blockPairIn(...args)
+        throw new Error("connection lost")
+      })
+
+      expect((await block(w)).status).toBe(500)
+      expect(await statusOf(w)).toBe("pending")
+      expect(await blocks(w)).toEqual([])
+
+      expect((await block(w)).status).toBe(200)
+      expect(await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).toMatchObject({ status: "blocked", responded_at: expect.any(Date) })
+      expect(await blocks(w)).toEqual([{ blocker_id: w.recipient, blocked_id: w.sender }])
+    })
+
+    /** Two answers at once: `first` waits for rows somebody else holds, `second` comes behind it, and the rows are let go. */
+    async function atOnce(w: Pair, first: Action, second: Action) {
+      let both!: Promise<Response[]>
+      await db.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
+          await tx.$queryRaw`SELECT id FROM message_requests WHERE id = ${w.requestId}::uuid FOR UPDATE`
+          const one = answer(w.requestId, w.token, first)
+          await untilWaiting(1)
+          let answered = false
+          const two = answer(w.requestId, w.token, second).finally(() => {
+            answered = true
+          })
+          both = Promise.all([one, two])
+          await untilWaiting(2, () => answered)
+        },
+        { timeout: 20_000 }
+      )
+      return Promise.all((await both).map(read))
+    }
+
+    it.each([
+      ["block", "accept", 400, "blocked"],
+      ["block", "block", 400, "blocked"],
+      ["accept", "block", 400, "accepted"],
+      ["accept", "decline", 400, "accepted"],
+      ["decline", "accept", 404, "declined"],
+      ["decline", "block", 404, "declined"],
+    ] as const)("%s, and %s at the same moment: the first stands, and the second hears %i as a later try does", async (first, second, code, status) => {
+      const w = await pending()
+
+      const [one, two] = await atOnce(w, first, second)
+
+      expect([one.status, two.status]).toEqual([200, code])
+      expect(two).toEqual(await read(await answer(w.requestId, w.token, second)))
+      expect(await statusOf(w)).toBe(status)
+      expect(await blocks(w)).toHaveLength(status === "blocked" ? 1 : 0)
+      expect((await conversations(w)).map((c) => c.closed_at)).toEqual(status === "accepted" ? [null] : [])
+      await settle()
+      expect(sendPushNotification).toHaveBeenCalledTimes(status === "accepted" ? 1 : 0)
+    })
+
+    it("a block while the sender's account is being deleted: neither waits for the other in a circle, and both stand", async () => {
+      const w = await pending()
+      let blocking!: Promise<Response>
+      await db.$transaction(
+        async (tx) => {
+          // In `eraseAccount`'s order: the person, and then the requests they sent.
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${w.sender} FOR UPDATE`
+          blocking = block(w)
+          await untilWaiting(1)
+          await tx.message_requests.updateMany({ where: { sender_id: w.sender }, data: { message: null } })
+        },
+        { timeout: 20_000 }
+      )
+      expect((await blocking).status).toBe(200)
+      expect(await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).toMatchObject({ status: "blocked", message: null })
+      expect(await blocks(w)).toHaveLength(1)
+    })
+
+    it("a socket room that fails to close, after the commit, leaves the block standing", async () => {
+      const w = await pending()
+      const [user1_id, user2_id] = conversationPair(w.sender, w.recipient)
+      const { id } = await db.private_conversations.create({ data: { user1_id, user2_id } })
+      jest.mocked(closeConversationRoom).mockImplementationOnce(() => {
+        throw new Error("no socket server")
+      })
+
+      await block(w)
+
+      expect(closeConversationRoom).toHaveBeenCalledWith(id)
+      expect(await statusOf(w)).toBe("blocked")
+      expect(await blocks(w)).toHaveLength(1)
+      expect((await conversations(w)).map((c) => c.closed_reason)).toEqual(["block"])
+    })
   })
 })
