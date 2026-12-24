@@ -78,7 +78,8 @@ const PEOPLE_SURFACES = [
   "lib/crews/plans.ts",
   "lib/crews/presence.ts",
   "lib/crews/views.ts",
-  // The Lobby.
+  // The Lobby, and who its rooms are with.
+  "lib/chat-list.ts",
   "lib/board-access.ts",
   "lib/lobby.ts",
   "lib/lobby-news.ts",
@@ -95,6 +96,7 @@ const PEOPLE_SURFACES = [
   "app/api/mobile/profiles/[userId]/route.ts",
   "app/api/mobile/profiles/[userId]/interests/route.ts",
   "app/api/mobile/users/[userId]/route.ts",
+  "lib/identity.ts",
   "lib/shared-events.ts",
   "app/api/mobile/friends/route.ts",
   "app/api/mobile/friends/requests/route.ts",

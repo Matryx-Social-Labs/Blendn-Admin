@@ -257,7 +257,7 @@ export const ChatRoomListItemSchema = z
       .describe("A Lobby room only (Flow 5 C5): the post it belongs to. Absent on a crew's or a Mix's row."),
     others: z
       .object({
-        names: z.array(z.string()).max(3).describe("Room pseudonyms, the post's author first; never yours, never somebody in a block with you."),
+        names: z.array(z.string()).max(3).describe("Room pseudonyms, the post's author first; never yours, never somebody in a block with you, never an account nobody can reach."),
         count: z.number().int().describe("Everyone else seated, named or not: \"With Lunar Fox and 2 others\"."),
       })
       .optional()

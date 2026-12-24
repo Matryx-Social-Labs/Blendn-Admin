@@ -2493,8 +2493,9 @@ not listed. The row carries `name` (the post's words, clipped), `boardPost:
 ride" to its author) and `others: { names, count }`: up to three room
 pseudonyms of the others seated, the author first, and how many there are in
 all ("With Lunar Fox and 2 others"). Never the caller, never somebody in a
-block with them, never an asker whose ask no longer stands; no account id, real
-name or photo. `lastMessage.user.name` is the sender's pseudonym in that room.
+block with them, never an asker whose ask no longer stands, never an account
+nobody can reach (`REACHABLE`); no account id, real name or photo.
+`lastMessage.user.name` is the sender's pseudonym in that room.
 The others are read in one statement for every room on the list. The ride's
 place and time are not separate fields: the post's words carry them, as `name`.
 
@@ -4494,10 +4495,10 @@ Five consequences worth knowing about:
   post's room too), friends here and people from the night, the waves waiting in a room,
   the add-friend offer on a match and the people to rate after one. The counts
   follow the lists: `hereCount`, a crew link's `size`, the app icon's badge (unread
-  threads, message requests, Lobby asks), the Lobby summary's `asks`, and the cap on
-  asks you have out. `GET
-  /users/:id`, `GET /profiles/:id`, `GET /friends/:id` and a friend's invite preview
-  answer it with their own 404; `GET /profiles/:id/interests` and `GET
+  threads, message requests, Lobby asks), the Lobby summary's `asks` and `others`, a
+  post's `requestCount`, who a Lobby post's room is with, and the cap on asks you have
+  out. `GET /users/:id`, `GET /profiles/:id`, `GET /friends/:id` and a friend's invite
+  preview answer it with their own 404; `GET /profiles/:id/interests` and `GET
   /users/:id/shared-events` with an empty list, as they answer an id nobody has. A conversation that already exists with it is
   `404` "Conversation not found", as a closed one is, to a read of the thread,
   a read of its messages and a send. Nothing is written or closed, so the thread
@@ -4819,7 +4820,8 @@ Authors are pseudonyms, the same handle the room uses, so somebody who posts and
 then talks in the room is recognisably the same person *at that event* and
 nowhere else. `requestCount` is a number and never a list: how many have asked
 is useful, naming them would disclose who is looking for company to everyone
-browsing.
+browsing. It counts the askers who can be reached (`REACHABLE`), the ones
+`GET /board/requests` lists, and `filter=replies` goes by them too.
 
 #### One lifecycle (SCRUM-1026)
 
@@ -4888,7 +4890,8 @@ RSVP'd gets `canRead: false`, the counts and `latest: []`.
 (the posts you are in through an accepted ask either way — `postId`, `kind`,
 `subKind`, `body`, `mine`, `author`, `others`, `chatGroupId` when it has a room
 you are in, `requestId` for your accepted ask and `conversationId` for the 1:1 it
-opened), `asks: { yours, waitingOnYou }`,
+opened; an accepted ask from an account nobody can reach, `REACHABLE`, counts for
+neither), `asks: { yours, waitingOnYou }`,
 `pinned`, `readUntil` and `hasContent: true`. With nothing to show — no post you
 are in, no host note, no ask waiting — it is only
 `{ state, phase, readUntil, hasContent: false }`, never an empty card: the room

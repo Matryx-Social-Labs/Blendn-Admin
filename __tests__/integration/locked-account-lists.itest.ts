@@ -25,6 +25,7 @@ import { NextRequest } from "next/server"
 import { eraseAccount } from "@/lib/account-erasure"
 import { conversationPair } from "@/lib/conversations"
 import { hereNowFor } from "@/lib/attendee-counts"
+import { CREW } from "@/lib/constants"
 import { myCrewPlansAt } from "@/lib/crews/plans"
 import { membersOf, presentMembersAt } from "@/lib/crews/presence"
 import { acceptableInviteCrewIds } from "@/lib/crews/views"
@@ -40,6 +41,7 @@ import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { idForViewer, roomHandle } from "@/lib/room-handle"
 import { admittingBlendRooms } from "@/lib/room-kind"
 import { roomPreview } from "@/lib/room-preview"
+import { chatJoinDenial } from "@/lib/socket-auth"
 import { liftSuspension } from "@/lib/suspension"
 import { ratablePeers } from "@/lib/trust"
 import { receivedWaves } from "@/lib/waves"
@@ -66,6 +68,7 @@ const sharedEventsRoute = require("@/app/api/mobile/users/[userId]/shared-events
 const matchesRoute = require("@/app/api/mobile/events/[eventId]/matches/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/route")
 const peopleRoute = require("@/app/api/mobile/events/[eventId]/people/route") as typeof import("@/app/api/mobile/events/[eventId]/people/route")
 const summaryRoute = require("@/app/api/mobile/events/[eventId]/board/summary/route") as typeof import("@/app/api/mobile/events/[eventId]/board/summary/route")
+const boardRoute = require("@/app/api/mobile/events/[eventId]/board/route") as typeof import("@/app/api/mobile/events/[eventId]/board/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const categories: string[] = []
@@ -406,6 +409,35 @@ describe("the counts agree with the lists", () => {
     expect(await counts()).toEqual({ threads: 2, messageRequests: 2, lobbyAsks: 2, asks: { yours: 5, waitingOnYou: 2 }, cap: "too_many_outstanding" })
     await stamp(c.minor)
     expect(await counts()).toEqual({ threads: 1, messageRequests: 1, lobbyAsks: 1, asks: { yours: 4, waitingOnYou: 1 }, cap: null })
+  })
+
+  it("the Lobby counts the asks on a post, the replies to you and who joined through it by the people who can be reached", async () => {
+    const c = await cast("ll-joined")
+    const { eventId } = await liveRoom("ll-joined", c.viewer)
+    await db.event_rsvps.create({ data: { event_id: eventId, user_id: c.viewer.id, status: "going" } })
+    const post = async (author: Person, ...joined: Person[]) => {
+      const { id } = await db.board_posts.create({ data: { event_id: eventId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
+      for (const from of joined) {
+        await db.board_requests.create({
+          data: { post_id: id, event_id: eventId, from_user_id: from.id, to_user_id: author.id, status: "accepted", decided_at: new Date() },
+        })
+      }
+      return id
+    }
+    const [both, onlyMinor, theirs] = [await post(c.viewer, c.adult, c.minor), await post(c.viewer, c.minor), await post(c.adult, c.viewer, c.minor)]
+
+    const shown = async () => {
+      const board = (await call(boardRoute.GET, `/api/mobile/events/${eventId}/board`, c.viewer, { params: { eventId } })).body.data
+      const summary = (await call(summaryRoute.GET, `/api/mobile/events/${eventId}/board/summary`, c.viewer, { params: { eventId } })).body.data
+      return {
+        asks: Object.fromEntries(board.posts.map((p: { id: string; requestCount: number }) => [p.id, p.requestCount])),
+        replies: board.counts.replies,
+        others: Object.fromEntries(summary.joined.map((j: { postId: string; others: number }) => [j.postId, j.others])),
+      }
+    }
+    expect(await shown()).toEqual({ asks: { [both]: 2, [onlyMinor]: 1, [theirs]: 2 }, replies: 3, others: { [both]: 2, [onlyMinor]: 1, [theirs]: 2 } })
+    await stamp(c.minor)
+    expect(await shown()).toEqual({ asks: { [both]: 1, [onlyMinor]: 0, [theirs]: 1 }, replies: 2, others: { [both]: 1, [theirs]: 1 } })
   })
 })
 
@@ -811,6 +843,20 @@ describe("a crew's door asks about everybody in it, whoever can be reached", () 
     const inside = await db.crew_members.findMany({ where: { crew_id: crewId }, select: { user_id: true } })
     expect(inside.map((m) => m.user_id).sort()).toEqual([owner.id, member.id, fine.id, guest.id].sort())
   })
+
+  it("a suspended member keeps their seat: a full crew takes nobody by a link", async () => {
+    const [owner, member, joiner] = [await person("ll-seat-o"), await person("ll-seat-m"), await person("ll-seat-j")]
+    const { crewId } = await crewOf(owner, [member])
+    const token = (await api.makeLink(owner, crewId)).body.data.token as string
+    const fillers = await Promise.all(Array.from({ length: CREW.MAX_MEMBERS - 2 }, (_, i) => makeUser(testId(`ll-seat-fill${i}`))))
+    world.users.push(...fillers)
+    await db.crew_members.createMany({ data: fillers.map((id) => ({ crew_id: crewId, user_id: id, consented_reveal_at: new Date() })) })
+    await makeUnreachable.suspended(member)
+    expect((await api.joinLink(joiner, token)).status).toBe(409)
+    // A seat somebody gave up is free (the control).
+    await db.crew_members.deleteMany({ where: { crew_id: crewId, user_id: fillers[0] } })
+    expect((await api.joinLink(joiner, token)).status).toBe(200)
+  })
 })
 
 describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked", () => {
@@ -824,35 +870,63 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
   /** The Blend rooms whose door opens for this person, of the one given. */
   const doors = async (p: Person, blendId: string) => (await admittingBlendRooms([blendId], p.id, new Set())).map((r) => r.id)
 
+  /** Whether the room's own door, the one a socket's join asks, lets this person in. */
+  const mayJoin = async (p: Person, groupId: string) => (await chatJoinDenial(p.id, groupId)) === null
+
   it("a crew's room", async () => {
     const c = await cast("ll-croom")
     const { roomId } = await crewOf(c.viewer, [c.adult, c.minor])
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "crew", roomId, c.viewer, c.adult, c.minor))
+    expect(await mayJoin(c.minor, roomId)).toBe(true)
     await stamp(c.minor)
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "crew", roomId, c.viewer, c.adult))
+    expect(await mayJoin(c.minor, roomId)).toBe(false)
+    expect(await mayJoin(c.adult, roomId)).toBe(true)
   })
+
+  const craneOf = (p: Person) => `Crane ${p.id}`
+  /** A Lobby post's room: its author and the askers they said yes to, each by a name of their own there. */
+  async function postRoom(eventId: string, author: Person, ...askers: Person[]) {
+    const post = await db.board_posts.create({ data: { event_id: eventId, author_id: author.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
+    for (const asker of askers) {
+      await db.board_requests.create({
+        data: { post_id: post.id, event_id: eventId, from_user_id: asker.id, to_user_id: author.id, status: "accepted", decided_at: new Date() },
+      })
+    }
+    const members = { create: [author, ...askers].map((p) => ({ user_id: p.id, anonymous_name: craneOf(p) })) }
+    return (await db.chat_groups.create({ data: { kind: "board_post", board_post_id: post.id, name: "Car to the venue", members }, select: { id: true } })).id
+  }
 
   it("a Lobby post's room, its author included", async () => {
     const c = await cast("ll-broom")
     const { eventId } = await liveRoom("ll-broom")
-    const post = await db.board_posts.create({ data: { event_id: eventId, author_id: c.minor.id, kind: "offer", body: testId("ride"), spaces_left: 3 } })
-    for (const asker of [c.viewer, c.adult]) {
-      await db.board_requests.create({
-        data: { post_id: post.id, event_id: eventId, from_user_id: asker.id, to_user_id: c.minor.id, status: "accepted", decided_at: new Date() },
-      })
-    }
-    const { id: roomId } = await db.chat_groups.create({
-      data: {
-        kind: "board_post",
-        board_post_id: post.id,
-        name: "Car to the venue",
-        members: { create: [c.minor, c.viewer, c.adult].map((p) => ({ user_id: p.id, anonymous_name: testId("Crane") })) },
-      },
-      select: { id: true },
-    })
+    const roomId = await postRoom(eventId, c.minor, c.viewer, c.adult)
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "board_post", roomId, c.viewer, c.adult, c.minor))
     await stamp(c.minor)
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "board_post", roomId, c.viewer, c.adult))
+  })
+
+  it("a Lobby post's room, to its author: who it is with, and the card a handle from it opens", async () => {
+    const c = await cast("ll-with")
+    const { eventId } = await liveRoom("ll-with")
+    const roomId = await postRoom(eventId, c.viewer, c.adult, c.minor)
+    const others = async () => {
+      const room = (await api.chatGroups(c.viewer)).body.data.rooms.find((r: { id: string }) => r.id === roomId)
+      return { names: [...room.others.names].sort(), count: room.others.count }
+    }
+    const card = async (id: string) => {
+      const ref = idForViewer(c.viewer.id, { kind: "board_post", groupId: roomId }, id)
+      return call(userCardRoute.GET, `/api/mobile/users/${ref}`, c.viewer, { params: { userId: ref } })
+    }
+    expect(await others()).toEqual({ names: [craneOf(c.adult), craneOf(c.minor)].sort(), count: 2 })
+    expect((await card(c.minor.id)).body.data.name).toBe(craneOf(c.minor))
+    await stamp(c.minor)
+
+    expect(await others()).toEqual({ names: [craneOf(c.adult)], count: 1 })
+    const nobody = await card(testId("ll-with-nobody"))
+    expect(nobody.status).toBe(404)
+    expect(await card(c.minor.id)).toEqual(nobody)
+    expect((await card(c.adult.id)).body.data.name).toBe(craneOf(c.adult))
   })
 
   /** Two crews here, one with a member about to be locked, and the wave each way that makes their Blend. */
@@ -873,11 +947,13 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     const { blendId, chatGroupId } = await w.blend()
     expect(await listed(w.viewer, chatGroupId)).toEqual(handles(w.viewer, "blend", chatGroupId, w.viewer, w.mate, w.other, w.second, w.minor))
     expect(await doors(w.minor, blendId)).toEqual([chatGroupId])
+    expect(await mayJoin(w.minor, chatGroupId)).toBe(true)
     await stamp(w.minor)
 
     expect(await listed(w.viewer, chatGroupId)).toEqual(handles(w.viewer, "blend", chatGroupId, w.viewer, w.mate, w.other, w.second))
     expect(await doors(w.minor, blendId)).toEqual([])
     expect(await doors(w.second, blendId)).toEqual([chatGroupId])
+    expect([await mayJoin(w.minor, chatGroupId), await mayJoin(w.second, chatGroupId)]).toEqual([false, true])
     expect((await api.reveal(w.other, blendId)).status).toBe(200)
     const revealed = await db.blend_reveals.findMany({ where: { blend_id: blendId }, select: { user_id: true } })
     expect(revealed.map((r) => r.user_id).sort()).toEqual([w.other.id, w.second.id].sort())
@@ -905,9 +981,11 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     })
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "blend", roomId, c.viewer, c.adult, c.minor))
     expect(await doors(c.minor, blendId)).toEqual([roomId])
+    expect(await mayJoin(c.minor, roomId)).toBe(true)
     await stamp(c.minor)
     expect(await listed(c.viewer, roomId)).toEqual(handles(c.viewer, "blend", roomId, c.viewer, c.adult))
     expect(await doors(c.minor, blendId)).toEqual([])
     expect(await doors(c.viewer, blendId)).toEqual([roomId])
+    expect([await mayJoin(c.minor, roomId), await mayJoin(c.viewer, roomId)]).toEqual([false, true])
   })
 })

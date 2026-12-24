@@ -154,13 +154,14 @@ export const VISIBLE_TO_AUTHOR = { silenced_at: null } as const
 
 /**
  * The asks a viewer may be told about when only a COUNT is shown (a post's
- * `requestCount`, shown to everybody browsing): the unsilenced ones, plus the
+ * `requestCount`, shown to everybody browsing): from an account that can be
+ * reached, as `GET /board/requests` lists them, the unsilenced ones plus the
  * viewer's OWN asks, silenced or not. Without the first a silenced ask moves the
  * author's (and everyone's) count with nothing to show for it, naming a linked
  * pair; without the second the asker's own count would stay put after they asked,
  * which is the same oracle read from the other side.
  */
-export const visibleBoardRequests = (viewerId: string) => ({ OR: [VISIBLE_TO_AUTHOR, { from_user_id: viewerId }] })
+export const visibleBoardRequests = (viewerId: string) => ({ from: REACHABLE, OR: [VISIBLE_TO_AUTHOR, { from_user_id: viewerId }] })
 
 /** The row as its asker may see it. Only ever applied to the asker's own rows. */
 export function asTheAskerSees<
