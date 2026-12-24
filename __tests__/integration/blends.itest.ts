@@ -99,7 +99,7 @@ describe("the database holds the shape", () => {
 })
 
 describe("crew ↔ crew: any present member waves for the crew; mutual is one Blend (CR-I06, CR-I07)", () => {
-  it("one wave rings nobody's bell; the wave back makes one Blend whose room is the people here", async () => {
+  it("one wave rings no Blend bell; the wave back makes one Blend whose room is the people here", async () => {
     const w = await twoCrews("cc")
     const [a1, a2, a3] = w.a
     const [b1, b2, b3] = w.b

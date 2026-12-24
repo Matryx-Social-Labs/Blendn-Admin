@@ -449,6 +449,7 @@ describe("an ended friendship keeps the pair apart for 24 hours (B4, D17)", () =
     for (const [a, hOther] of [[viewer, hEx], [ex, roomHandle(eventId, viewer.id)]] as const) {
       expect(await deck(eventId, a)).not.toContain(hOther)
       const listed = ((await participants(eventId, a)).participants as { userId: string }[]).map((r) => r.userId)
+      expect(listed).toContain(hStranger)
       expect(listed).not.toContain(hOther)
     }
     expect(await deck(eventId, viewer)).toContain(hStranger)

@@ -84,6 +84,8 @@ it.each(Object.keys(OPENED_BY))("opened by %s: listed and read by both, then lef
     expect(await listed(p)).toEqual([expect.objectContaining({ lastMessage: expect.objectContaining({ text: "see you by the door" }) })])
     const opened = await call(thread.GET, at, p, { params })
     expect([opened.status, opened.body.data.id]).toEqual([200, id])
+    const read = await call(messages.GET, `${at}/messages`, p, { params })
+    expect(read.body.data.messages.map((m: { text: string }) => m.text)).toContain("see you by the door")
   }
 
   expect((await call(leave.POST, `${at}/leave`, ana, { method: "POST", body: {}, params })).status).toBe(200)

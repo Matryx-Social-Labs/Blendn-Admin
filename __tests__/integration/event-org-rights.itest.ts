@@ -2,8 +2,8 @@
  * Who may edit, announce to and delete an event is the organisation's to say,
  * never the row's creator's (SCRUM-166, SCRUM-663): a colleague at the
  * organising org who did not create the event gets in, a member who left does
- * not, a stranger does not, and the owner of the venue it is held at operates
- * the night without editing it or speaking into its room. The dashboard's real
+ * not, a stranger does not, and its staff and the owner of the venue it is held
+ * at operate the night without editing it or speaking into its room. The dashboard's real
  * routes, real rows; the session and the pushes are faked.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
@@ -16,6 +16,8 @@ jest.mock("@/lib/push-notifications", () => ({
   notifyEventUpdate: jest.fn().mockResolvedValue({ sent: 0, failed: 0 }),
 }))
 
+import { actorFor } from "@/lib/org-membership"
+import { eventPermissions, eventPermissionSelect } from "@/lib/rbac"
 import { cleanup, closeDb, db, makeEvent, makeUser, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -50,9 +52,10 @@ async function orgOf(...members: string[]) {
   return org.id
 }
 
-it("a colleague may edit, announce and delete; an ex-member, a stranger and the venue's owner may not", async () => {
-  const [creator, colleague, left, stranger, venueOwner] = [await host("eor-creator"), await host("eor-colleague"), await host("eor-left"), await host("eor-stranger"), await host("eor-venue")]
+it("a colleague may edit, announce and delete; an ex-member, a stranger, staff and the venue's owner may not", async () => {
+  const [creator, colleague, left, stranger, staff, venueOwner] = [await host("eor-creator"), await host("eor-colleague"), await host("eor-left"), await host("eor-stranger"), await host("eor-staff"), await host("eor-venue")]
   const org = await orgOf(creator, colleague)
+  await db.organisation_members.create({ data: { org_id: org, user_id: staff, role: "staff" } })
   await orgOf(stranger)
   const venue = await db.venues.create({ data: { name: testId("eor-venue"), city: "Bengaluru", owner_org_id: await orgOf(venueOwner), claimed_at: new Date(0) } })
   venues.push(venue.id)
@@ -82,7 +85,12 @@ it("a colleague may edit, announce and delete; an ex-member, a stranger and the 
   expect(await patch(left)).toBe(200)
   await db.organisation_members.deleteMany({ where: { org_id: org, user_id: left } })
 
-  for (const refused of [left, stranger, venueOwner]) {
+  // These two do work the night, so what refuses them below is not "nobody we know".
+  const event = await db.events.findUniqueOrThrow({ where: { id: eventId }, select: eventPermissionSelect })
+  for (const id of [staff, venueOwner]) {
+    expect(eventPermissions(await actorFor({ id, role: "organizer" }), event)).toMatchObject({ canOperate: true, canEdit: false })
+  }
+  for (const refused of [left, stranger, staff, venueOwner]) {
     expect([await patch(refused), await announce(refused), await remove(refused)]).toEqual([403, 403, 403])
   }
   expect(await description()).toBe(`edited by ${left}`)

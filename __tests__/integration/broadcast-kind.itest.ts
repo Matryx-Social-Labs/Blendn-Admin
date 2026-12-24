@@ -127,9 +127,9 @@ async function liveRoom() {
   return { eventId: event.id, groupId: group.id, organiser }
 }
 
-const announce = (eventId: string, organiser: string, content: string) => {
+const announce = async (eventId: string, organiser: string, content: string) => {
   mockGetAuth.mockResolvedValue({ user: { id: organiser, role: "organizer" } })
-  return announceRoute.POST(
+  const res = await announceRoute.POST(
     new NextRequest(`http://localhost/api/events/${eventId}/announcements`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -137,14 +137,14 @@ const announce = (eventId: string, organiser: string, content: string) => {
     }),
     { params: Promise.resolve({ id: eventId }) }
   )
+  expect(res.status).toBe(201)
 }
 
 describe("an announcement carries its kind", () => {
   it("is stored as `announcement`, not as text", async () => {
     const room = await liveRoom()
 
-    const res = await announce(room.eventId, room.organiser, "Doors close at eleven")
-    expect(res.status).toBe(201)
+    await announce(room.eventId, room.organiser, "Doors close at eleven")
 
     const rows = await db.chat_messages.findMany({
       where: { chat_group_id: room.groupId },

@@ -705,6 +705,9 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
     expect((await api.atEvent(a, eventId)).body.data).toEqual({ crewsEnabled: false, crews: [], myCrews: [], total: 0, hasMore: false })
     expect(await api.here(a, crewId, eventId)).toBe(false)
     expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(0)
+    // Control: the switch is all that held it back.
+    await db.events.update({ where: { id: eventId }, data: { crews_enabled: true } })
+    expect(await api.here(a, crewId, eventId)).toBe(true)
   })
 })
 
@@ -760,6 +763,7 @@ describe("\"We’re here\" once per person per crew per occurrence, kept in the 
     expect(await api.here(a, crewId, eventId)).toBe(true)
     expect([await bells(owner), await bells(a), await bells(quiet)]).toEqual([1, 1, 1])
     expect(await api.here(a, crewId, eventId)).toBe(true)
+    expect([await bells(owner), await bells(a), await bells(quiet)]).toEqual([1, 1, 1])
     expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system", user_id: a.id } })).toBe(1)
     // The same tapper in another crew of theirs: that crew's own line.
     expect(await api.here(owner, second.crewId, eventId)).toBe(true)
