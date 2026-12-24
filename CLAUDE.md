@@ -117,7 +117,7 @@ The API:
 
 Build the actor with `actorFor(user)` from `lib/org-membership.ts` — it loads memberships, and `PermissionActor.orgIds` and `editOrgIds` (the owner/admin subset) are required precisely so a bare session user cannot typecheck into the resolver and silently deny everyone.
 
-`User.role` grants no event, venue or billing right and revokes none (SCRUM-1246): to take someone's rights away, remove the membership, suspend the organisation, or suspend the user. Per-guest views (the Attendees export, the organisation's audience) read `reportScope(...).hosted` — events the person's org runs — never a venue's arms.
+`User.role` grants no event, venue or billing right and revokes none (SCRUM-1246): to take someone's rights away, remove the membership, suspend the organisation, or suspend the user. A membership is deleted by `endMembership` (`lib/membership-end.ts`) and nothing else: with the person's last one, a suspended organisation's counted, the role goes back to `attendee` in the same transaction (never an `app_admin`'s; SCRUM-1576). Per-guest views (the Attendees export, the organisation's audience) read `reportScope(...).hosted` — events the person's org runs — never a venue's arms.
 
 Mobile routes must read the role from the database, not the JWT: the token carries no role, and a 30-day refresh cycle would outlive any role change baked into it.
 

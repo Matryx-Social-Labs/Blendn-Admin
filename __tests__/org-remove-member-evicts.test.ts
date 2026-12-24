@@ -1,14 +1,15 @@
 const mockDb = {
-  audit_logs: { create: jest.fn(), findFirst: async () => null },
-  organisation_members: { findFirst: jest.fn(), count: jest.fn(), delete: jest.fn() },
-  organisations: { findFirst: jest.fn() },
+  $transaction: jest.fn(),
+  organisation_members: { findFirst: jest.fn(), count: jest.fn() },
 }
 const mockAuth = jest.fn()
 const mockEvict = jest.fn()
+const mockEnd = jest.fn()
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
 jest.mock("@/lib/auth", () => ({ getAuth: () => mockAuth() }))
 jest.mock("@/lib/audit-log", () => ({ auditLog: jest.fn() }))
+jest.mock("@/lib/membership-end", () => ({ endMembership: (...args: unknown[]) => mockEnd(...args) }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
 jest.mock("@/lib/socket-server", () => ({ evictUserSockets: (...args: unknown[]) => mockEvict(...args) }))
 
@@ -20,37 +21,52 @@ import { removeMember } from "@/lib/org-actions"
  * receiving its events' sentiment, flag counts and check-in rate until they
  * closed the tab (SCRUM-939). Their dashboard sockets must go with the row;
  * the reconnect re-runs the handshake and the rejoin re-authorises.
+ *
+ * After the commit, never inside the transaction (SCRUM-1576): a reconnect
+ * before it would be let in again on the membership still there.
  */
 const ORG = "11111111-1111-4111-8111-111111111111"
 const MEMBER_ROW = "22222222-2222-4222-8222-222222222222"
+const MEMBER = { id: MEMBER_ROW, org_id: ORG, role: "staff", user_id: "u2" }
+let committed = false
 
 beforeEach(() => {
-  jest.clearAllMocks()
+  jest.resetAllMocks()
+  committed = false
   mockAuth.mockResolvedValue({ user: { id: "u1", role: "organizer" } })
-  mockDb.organisation_members.findFirst.mockResolvedValue({ id: MEMBER_ROW, role: "staff", user_id: "u2" })
+  mockDb.organisation_members.findFirst.mockResolvedValueOnce({ id: "caller", role: "owner", user_id: "u1" })
   mockDb.organisation_members.count.mockResolvedValue(2)
-  mockDb.organisation_members.delete.mockResolvedValue({})
+  mockEnd.mockResolvedValue(undefined)
+  mockDb.$transaction.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) => {
+    await work("tx")
+    committed = true
+  })
 })
 
 describe("removeMember", () => {
-  it("disconnects the removed person's dashboard sockets after the row is gone", async () => {
-    mockDb.organisation_members.findFirst
-      .mockResolvedValueOnce({ id: "caller", role: "owner", user_id: "u1" })
-      .mockResolvedValueOnce({ id: MEMBER_ROW, role: "staff", user_id: "u2" })
+  it("disconnects the removed person's dashboard sockets once the removal is committed", async () => {
+    mockDb.organisation_members.findFirst.mockResolvedValueOnce(MEMBER)
+    mockEvict.mockImplementation(() => expect(committed).toBe(true))
 
     await removeMember(ORG, MEMBER_ROW)
 
-    expect(mockDb.organisation_members.delete).toHaveBeenCalledWith({ where: { id: MEMBER_ROW } })
+    expect(mockEnd).toHaveBeenCalledWith("tx", MEMBER, "u1")
     expect(mockEvict).toHaveBeenCalledWith("u2", "dashboard")
-    expect(mockDb.organisation_members.delete.mock.invocationCallOrder[0]).toBeLessThan(mockEvict.mock.invocationCallOrder[0])
+  })
+
+  it("evicts nobody when the removal is rolled back", async () => {
+    mockDb.organisation_members.findFirst.mockResolvedValueOnce(MEMBER)
+    mockEnd.mockRejectedValue(new Error("rolled back"))
+
+    await expect(removeMember(ORG, MEMBER_ROW)).rejects.toThrow("rolled back")
+    expect(mockEvict).not.toHaveBeenCalled()
   })
 
   it("evicts nobody when the member is not in this organisation", async () => {
-    mockDb.organisation_members.findFirst
-      .mockResolvedValueOnce({ id: "caller", role: "owner", user_id: "u1" })
-      .mockResolvedValueOnce(null)
+    mockDb.organisation_members.findFirst.mockResolvedValueOnce(null)
 
     await expect(removeMember(ORG, MEMBER_ROW)).rejects.toThrow("Not a member")
+    expect(mockEnd).not.toHaveBeenCalled()
     expect(mockEvict).not.toHaveBeenCalled()
   })
 })

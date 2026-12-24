@@ -1,6 +1,7 @@
 const mockDb = {
+  $transaction: jest.fn(),
   audit_logs: { create: jest.fn(), findFirst: async () => null },
-  organisation_members: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
+  organisation_members: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn(), update: jest.fn() },
   organisation_invites: { updateMany: jest.fn(), findMany: jest.fn() },
   organisation_domains: { findFirst: jest.fn(), deleteMany: jest.fn() },
   organisation_join_requests: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -65,7 +66,7 @@ describe("an organisation id that is not an id is refused before any query", () 
     await expect(setMemberRole(ANY_OTHER_ORG, MEMBER, "staff")).rejects.toThrow("Forbidden")
     await expect(removeMember(ANY_OTHER_ORG, MEMBER)).rejects.toThrow("Forbidden")
     expect(mockDb.organisation_members.update).not.toHaveBeenCalled()
-    expect(mockDb.organisation_members.delete).not.toHaveBeenCalled()
+    expect(mockDb.$transaction).not.toHaveBeenCalled()
   })
 
   it("getOrgMembers: no roster of every organisation", async () => {
@@ -93,6 +94,12 @@ describe("inside the caller's own organisation, the row id must be one row", () 
   it("revokeInvite: an object invite id revokes nothing", async () => {
     await expect(revokeInvite(ORG, ANY_OTHER_ORG)).rejects.toThrow("Invite not found")
     expect(mockDb.organisation_invites.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("removeMember: a member id that is an object, or no uuid, removes nobody", async () => {
+    await expect(removeMember(ORG, ANY_OTHER_ORG)).rejects.toThrow("Not a member of this organisation")
+    await expect(removeMember(ORG, "abc")).rejects.toThrow("Not a member of this organisation")
+    expect(mockDb.$transaction).not.toHaveBeenCalled()
   })
 
   it("removeDomain: an object domain id deletes nothing", async () => {

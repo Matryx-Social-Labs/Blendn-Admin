@@ -39,6 +39,9 @@ const ALLOWED = new Set([
   // organisation's included, because it only ever DENIES (a host sees pseudonyms, never a
   // reveal). Spreading `activeMembership` would hand a suspended org's staff the reveals.
   "lib/identity.ts",
+  // "Has this person any membership left" (SCRUM-1576): a suspended organisation's is still one. It grants nothing: the
+  // answer only keeps a role that `endMembership` would otherwise end.
+  "lib/membership-end.ts",
 ])
 
 function walk(dir: string, out: string[] = []): string[] {

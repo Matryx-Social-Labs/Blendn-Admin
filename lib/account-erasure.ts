@@ -157,7 +157,8 @@ export async function eraseAccount(
         deletedAt,
       },
     }),
-    db.profiles.update({
+    // `updateMany`: an account that never used the app has no profile, and there is nothing of it to scrub (SCRUM-1576).
+    db.profiles.updateMany({
       where: { id: userId },
       data: {
         name: null,
