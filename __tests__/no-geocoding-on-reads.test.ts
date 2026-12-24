@@ -162,4 +162,12 @@ describe("no read reaches a geocoder", () => {
     expect(bodyOf(src, read, /export async function /)).not.toMatch(GEOCODERS)
     expect(bodyOf(src, write, /export async function /)).toMatch(writeCall)
   })
+
+  // Files with no read left. An import alone passes "only the writers name one".
+  it.each([
+    ["app/api/events/route.ts", /export async function POST\(/],
+    ["app/api/events/[id]/route.ts", /export async function PATCH\(/],
+  ])("%s: the write resolves the city", (file, write) => {
+    expect(bodyOf(code(file), write, /export async function /)).toMatch(/await resolveEventCity\(city, latitude, longitude\)/)
+  })
 })

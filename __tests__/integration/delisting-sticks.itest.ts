@@ -209,6 +209,10 @@ it("no answer to the organizer says which moderator delisted it", async () => {
   const saved = await (await patch(eventId, { id: host, role: "organizer" }, { title: "Who did it, edited" })).json()
   const page = (await EventsPage()) as { props: { rows: { id: string }[] } }
 
+  // The control: the row names a moderator, or an answer without one says nothing.
+  const stored = await row(eventId)
+  expect(stored.delisted_at).not.toBeNull()
+  expect(stored.delisted_by).toBe(admin)
   for (const answer of [saved, page.props.rows.find((e) => e.id === eventId)]) {
     expect(answer).toBeDefined()
     expect(JSON.stringify(answer)).not.toContain(admin)
