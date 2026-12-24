@@ -65,7 +65,7 @@ async function room(label: string) {
   const meera = await person(`${label}-meera`, "Meera Iyer")
   await arrive(eventId, occurrenceId, meera)
   await api.prefs(meera, eventId, { openToCrews: true })
-  return { eventId, nebula, orbit, comet, meera, handle: roomHandle(eventId, meera.id) }
+  return { eventId, occurrenceId, nebula, orbit, comet, meera, handle: roomHandle(eventId, meera.id) }
 }
 type Room = Awaited<ReturnType<typeof room>>
 
