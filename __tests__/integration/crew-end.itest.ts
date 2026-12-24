@@ -34,8 +34,8 @@ describe("End the crew (S6)", () => {
     const o2 = await person("end-o2")
     const other = await crewOf(o1, [o2], "Orbit")
     for (const p of [priya, arjun, o1, o2]) await arrive(eventId, occurrenceId, p)
-    await api.likeCrew(priya, eventId, other.crewId, crewId)
-    const mixed = await api.likeCrew(o1, eventId, crewId, other.crewId)
+    await api.waveCrew(priya, eventId, other.crewId, crewId)
+    const mixed = await api.waveCrew(o1, eventId, crewId, other.crewId)
     const blendId = mixed.body.data.blend.blendId as string
     const notesBefore = await db.notifications.count({ where: { user_id: { in: [arjun.id, meera.id, invited.id] } } })
 

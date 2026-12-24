@@ -27,8 +27,8 @@ async function world() {
     const A = await crewOf(viewer, [a2, a3], `Home ${k}`)
     const B = await crewOf(b1, [b2, b3], `Away ${k}`)
     for (const [i, p] of [viewer, a2, b1, b2].entries()) await arrive(eventId, occurrenceId, p, `Pseudo ${k} ${i === 2 ? "speaker" : i}`)
-    expect((await api.likeCrew(a2, eventId, B.crewId, A.crewId)).status).toBe(200)
-    const back = await api.likeCrew(b2, eventId, A.crewId, B.crewId)
+    expect((await api.waveCrew(a2, eventId, B.crewId, A.crewId)).status).toBe(200)
+    const back = await api.waveCrew(b2, eventId, A.crewId, B.crewId)
     const room = back.body.data.blend.chatGroupId as string
     // The other side speaks last: its sender's pseudonym is the line's name.
     expect((await api.send(b1, room, `hello from ${k}`)).status).toBe(201)

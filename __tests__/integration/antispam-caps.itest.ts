@@ -23,8 +23,8 @@ import { cleanup, closeDb, db, makeEvent, makeUser, onboard, occurrenceOf, putIn
 const requestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
 const userReport = require("@/app/api/mobile/users/[userId]/report/route") as typeof import("@/app/api/mobile/users/[userId]/report/route")
 const eventReport = require("@/app/api/mobile/events/[eventId]/report/route") as typeof import("@/app/api/mobile/events/[eventId]/report/route")
-const personLike = require("@/app/api/mobile/events/[eventId]/matches/likes/route") as typeof import("@/app/api/mobile/events/[eventId]/matches/likes/route")
-const crewLike = require("@/app/api/mobile/events/[eventId]/crews/[crewId]/like/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/[crewId]/like/route")
+const personWave = require("@/app/api/mobile/events/[eventId]/waves/route") as typeof import("@/app/api/mobile/events/[eventId]/waves/route")
+const crewWave = require("@/app/api/mobile/events/[eventId]/crews/[crewId]/wave/route") as typeof import("@/app/api/mobile/events/[eventId]/crews/[crewId]/wave/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const DAY = 24 * 60 * 60 * 1000
@@ -193,9 +193,9 @@ describe("reports: 30 a day in total, across the doors", () => {
   })
 })
 
-describe("crew likes: 30 a day", () => {
-  const like = async (as: { token: string }) => {
-    const res = await crewLike.POST(req(`http://localhost/api/mobile/events/${ID}/crews/${ID}/like`, as.token, {}), {
+describe("crew waves: 30 a day", () => {
+  const wave = async (as: { token: string }) => {
+    const res = await crewWave.POST(req(`http://localhost/api/mobile/events/${ID}/crews/${ID}/wave`, as.token, {}), {
       params: Promise.resolve({ eventId: ID, crewId: ID }),
     })
     return { status: res.status, body: (await res.json()) as Record<string, unknown> }
@@ -204,26 +204,26 @@ describe("crew likes: 30 a day", () => {
   it("refuses the 31st of the day, before the crew is looked at", async () => {
     const me = await person("ac_like")
     for (let i = 0; i < 30; i++) await overUserLimit("crewLikeDay", "crew-like-day", me.id)
-    expectRateLimited(await like(me))
+    expectRateLimited(await wave(me))
   })
 
-  it("counts a like of a person on a crew's behalf in the same 30, and not a like as yourself", async () => {
+  it("counts a wave at a person on a crew's behalf in the same 30, and not a wave as yourself", async () => {
     const me = await person("ac_like_p")
     for (let i = 0; i < 30; i++) await overUserLimit("crewLikeDay", "crew-like-day", me.id)
-    const likePerson = async (body: object) => {
-      const res = await personLike.POST(req(`http://localhost/api/mobile/events/${ID}/matches/likes`, me.token, body), {
+    const wavePerson = async (body: object) => {
+      const res = await personWave.POST(req(`http://localhost/api/mobile/events/${ID}/waves`, me.token, body), {
         params: Promise.resolve({ eventId: ID }),
       })
       return { status: res.status, body: (await res.json()) as Record<string, unknown> }
     }
-    expectRateLimited(await likePerson({ userId: NOBODY, asCrewId: ID }))
-    // Control: the same person liking as themselves is not a crew like.
-    expect((await likePerson({ userId: NOBODY })).status).not.toBe(429)
+    expectRateLimited(await wavePerson({ toUserId: NOBODY, asCrewId: ID }))
+    // Control: the same person waving as themselves is not a crew wave.
+    expect((await wavePerson({ toUserId: NOBODY })).status).not.toBe(429)
   })
 
   it("control: the 30th goes through to the crew", async () => {
     const me = await person("ac_like29")
     for (let i = 0; i < 29; i++) await overUserLimit("crewLikeDay", "crew-like-day", me.id)
-    expect((await like(me)).status).not.toBe(429)
+    expect((await wave(me)).status).not.toBe(429)
   })
 })

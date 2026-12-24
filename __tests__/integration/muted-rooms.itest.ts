@@ -164,8 +164,8 @@ describe("GET /me/muted-rooms: a crew's or Blend's room follows its owner's door
     const A = await crewOf(a1, [a2, a3], "Mute Crew A")
     const B = await crewOf(b1, [b2, b3], "Mute Crew B")
     for (const p of [a1, a2, b1, b2]) await arrive(eventId, occurrenceId, p)
-    await api.likeCrew(a1, eventId, B.crewId, A.crewId)
-    const blend = (await api.likeCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend as { chatGroupId: string; blendId: string }
+    await api.waveCrew(a1, eventId, B.crewId, A.crewId)
+    const blend = (await api.waveCrew(b1, eventId, A.crewId, B.crewId)).body.data.blend as { chatGroupId: string; blendId: string }
     for (const p of [a1, a2, b1]) {
       await db.chat_group_members.updateMany({ where: { chat_group_id: blend.chatGroupId, user_id: p.id }, data: { notification_preferences: MUTED } })
     }

@@ -18,8 +18,6 @@ async function labelsFor(role: "organizer" | "venue_owner", userId: string, even
 }
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const eventsRoute = require("@/app/api/events/route") as typeof import("@/app/api/events/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const reportRoute = require("@/app/api/reports/[key]/route") as typeof import("@/app/api/reports/[key]/route")
 
 /*
@@ -31,8 +29,8 @@ const reportRoute = require("@/app/api/reports/[key]/route") as typeof import("@
  * the list and the CSVs did not, so a new owner downloaded one check-in row per
  * guest, by label and to the second, for nights before they owned the place.
  *
- * Driven through the routes a person calls — the events list, the CSV download,
- * the dashboard's Events screen and overview — against a real Postgres.
+ * Driven through what a person opens — the dashboard's Events screen, the CSV
+ * download and the overview — against a real Postgres.
  */
 const w = new VenueClaimWorld()
 let n: Record<string, Night>
@@ -96,9 +94,8 @@ const as = (id: string, role: string) => {
 }
 
 async function listed(): Promise<string[]> {
-  const res = await eventsRoute.GET(new NextRequest("http://localhost/api/events?limit=100"))
-  expect(res.status).toBe(200)
-  return ((await res.json()) as Array<{ id: string }>).map((e) => e.id)
+  const page = (await EventsPage()) as { props: { rows: Array<{ id: string }> } }
+  return page.props.rows.map((e) => e.id)
 }
 
 async function csv(key: string, range = CSV_DAYS): Promise<string> {

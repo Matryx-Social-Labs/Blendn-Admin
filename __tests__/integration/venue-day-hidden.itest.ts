@@ -14,8 +14,10 @@ const as = (role: Role, id: string) => {
 }
 
 import { getDashboardOverview } from "@/app/dashboard/actions"
+import EventsPage from "@/app/dashboard/events/page"
 import { getUsers } from "@/app/dashboard/users/actions"
 import { attendeeRoster, eventAttendees } from "@/lib/attendee-roster"
+import { visibleEventsScope } from "@/lib/event-visibility"
 import { reportScope } from "@/lib/reports"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { actorFor } from "@/lib/org-membership"
@@ -34,7 +36,6 @@ const venuesRoute = require("@/app/api/mobile/venues/route") as typeof import("@
 const attendance = require("@/app/api/mobile/me/attendance/route") as typeof import("@/app/api/mobile/me/attendance/route")
 const rsvps = require("@/app/api/mobile/me/rsvps/route") as typeof import("@/app/api/mobile/me/rsvps/route")
 const claimPage = require("@/app/claim/[eventId]/page") as typeof import("@/app/claim/[eventId]/page")
-const dashboardEvents = require("@/app/api/events/route") as typeof import("@/app/api/events/route")
 const moderation = require("@/app/api/events/[id]/chat/moderation/route") as typeof import("@/app/api/events/[id]/chat/moderation/route")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -286,12 +287,16 @@ describe("a venue day never reaches a host's or the platform's numbers (PL-I16)"
   })
 
   it("is absent from the dashboard events list and every overview", async () => {
-    as("app_admin", admin)
-    const listed = (await (await dashboardEvents.GET(new NextRequest("http://localhost/api/events?limit=100"))).json()) as Array<{ id: string }>
-    expect(listed.map((e) => e.id)).not.toContain(day.id)
+    // An admin's page stops at 200 events of everybody's, so the admin's scope is asked for these two by id.
+    const { where } = await visibleEventsScope({ id: admin, role: "app_admin" })
+    expect(await db.events.findMany({ where: { AND: [where, { id: { in: [day.id, control] } }] }, select: { id: true } })).toEqual([{ id: control }])
 
     for (const [role, id] of [["app_admin", admin], ["organizer", orgOrganiser], ["venue_owner", venueOwner]] as const) {
       as(role, id)
+      const page = (await EventsPage()) as { props: { rows: Array<{ id: string }> } }
+      const listed = page.props.rows.map((e) => e.id)
+      if (role !== "app_admin") expect(listed).toContain(control)
+      expect(listed).not.toContain(day.id)
       const overview = await getDashboardOverview()
       /*
        * One exception, by design (step 17; lib/building-occupancy.ts): the

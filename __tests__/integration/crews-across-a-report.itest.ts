@@ -20,7 +20,7 @@ process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { roomHandle } from "@/lib/room-handle"
 
-import { api, arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, person, routes, socketHarness, until, type Person } from "./crew-world"
+import { api, arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, oldLike, person, routes, socketHarness, until, type Person } from "./crew-world"
 import { db } from "./helpers"
 import { sqlCounter } from "./sql-count"
 
@@ -65,7 +65,7 @@ async function room(label: string) {
   const meera = await person(`${label}-meera`, "Meera Iyer")
   await arrive(eventId, occurrenceId, meera)
   await api.prefs(meera, eventId, { openToCrews: true })
-  return { eventId, nebula, orbit, comet, meera, handle: roomHandle(eventId, meera.id) }
+  return { eventId, occurrenceId, nebula, orbit, comet, meera, handle: roomHandle(eventId, meera.id) }
 }
 type Room = Awaited<ReturnType<typeof room>>
 
@@ -140,7 +140,7 @@ describe("a crew's wave at a crew", () => {
     expect(await card(w.orbit.people[0], w, w.nebula)).toMatchObject({ wavedAtYou: false })
   })
 
-  it.each(EITHER_WAY)("met by one back makes no Mix when %s; two likes make none either", async (_, file) => {
+  it.each(EITHER_WAY)("met by one back makes no Mix when %s; a like from before met by a wave makes none either", async (_, file) => {
     const w = await room("rx-back")
     await file(w.nebula.people[1], w.orbit.people[1])
     await wave(w, w.nebula, w.orbit)
@@ -152,16 +152,15 @@ describe("a crew's wave at a crew", () => {
     expect((await wave(w, w.comet, w.nebula)).body.data.blend).toEqual({ blendId: expect.any(String), chatGroupId: expect.any(String) })
 
     await file(w.comet.people[1], w.orbit.people[0])
-    for (const [from, to] of [[w.comet, w.orbit], [w.orbit, w.comet]]) {
-      expect(await api.likeCrew(from.people[0], w.eventId, to.crewId, from.crewId)).toMatchObject({ status: 200, body: { data: { liked: true, blend: null } } })
-    }
+    await oldLike(w.occurrenceId, w.comet.people[0], w.comet.crewId, { to_crew_id: w.orbit.crewId })
+    expect(await wave(w, w.orbit, w.comet)).toMatchObject({ status: 200, body: { data: { liked: true, waved: true, blend: null } } })
     expect(await mixesOf(w.orbit)).toBe(0)
     expect(await db.notifications.count({ where: { user_id: { in: w.orbit.people.map((p) => p.id) }, kind: "blend" } })).toBe(0)
   })
 
   it.each(EITHER_WAY)("a like from before is not told either when it becomes a wave after %s", async (_, file) => {
     const w = await room("rx-up")
-    await api.likeCrew(w.nebula.people[0], w.eventId, w.orbit.crewId, w.nebula.crewId)
+    await oldLike(w.occurrenceId, w.nebula.people[0], w.nebula.crewId, { to_crew_id: w.orbit.crewId })
     await file(w.nebula.people[1], w.orbit.people[1])
 
     expect(await wave(w, w.nebula, w.orbit)).toMatchObject({ status: 200, body: { data: { liked: true, waved: true, blend: null } } })

@@ -159,6 +159,7 @@ describe("a friend leaves every stranger surface, whatever their switch (B1)", (
     expect(names).toContain(hStranger)
     expect(names).not.toContain(hFriend)
     expect(names).not.toContain(friend.id)
+    expect(members.totalCount).toBe(3)
   })
 
   it("the room preview's taste count leaves friends out (source of the exclusion)", async () => {
@@ -175,34 +176,27 @@ describe("a friend leaves every stranger surface, whatever their switch (B1)", (
     await db.categories.delete({ where: { id: category.id } })
   })
 
-  it("the participants list gives the viewer the same identity as the roster for the same person (SCRUM-629)", async () => {
+  it("the participants list names who the viewer may recognise here, and themselves; everyone else is a pseudonym with no photo (SCRUM-629)", async () => {
     const eventId = await liveEvent()
     const [viewer, shown, covered] = [await person("fir-i-v"), await person("fir-i-s"), await person("fir-i-c")]
     for (const p of [viewer, shown, covered]) await checkIn(eventId, p)
-    // "Show who I am" at this event: the roster names this person to someone who was in the room.
+    // "Show who I am" at this event: the list names this person to someone who was in the room.
     await db.event_match_preferences.upsert({
       where: { event_id_user_id: { event_id: eventId, user_id: shown.id } },
       create: { event_id: eventId, user_id: shown.id, revealed: true },
       update: { revealed: true },
     })
+    const chat = await db.chat_groups.findUniqueOrThrow({ where: { event_id: eventId }, select: { id: true } })
+    const { anonymous_name: pseudonym } = await db.chat_group_members.findUniqueOrThrow({
+      where: { chat_group_id_user_id: { chat_group_id: chat.id, user_id: covered.id } },
+    })
 
-    const rows = (await roster(eventId, viewer)).body.data.attendees as { userId: string; name: string; image?: string | null }[]
     const listed = (await participants(eventId, viewer)).participants as { userId: string; name: string; avatar: string | null }[]
-
-    const rosterShown = rows.find((r) => r.userId === roomHandle(eventId, shown.id))!
-    const rosterCovered = rows.find((r) => r.userId === roomHandle(eventId, covered.id))!
-    expect(rosterShown.name).toBe("Test") // the roster names the revealed person, by first name (SCRUM-493): the premise
-    const listedShown = listed.find((r) => r.userId === rosterShown.userId)!
-    const listedCovered = listed.find((r) => r.userId === rosterCovered.userId)!
-    expect({ name: listedShown.name, avatar: listedShown.avatar }).toEqual({ name: rosterShown.name, avatar: rosterShown.image ?? null })
-    expect(listedShown.avatar).not.toBeNull()
-    // The viewer's own row is theirs on both reads (the roster names you to yourself).
-    const rosterMine = rows.find((r) => r.userId === viewer.id)!
-    const listedMine = listed.find((r) => r.userId === viewer.id)!
-    expect({ name: listedMine.name, avatar: listedMine.avatar }).toEqual({ name: rosterMine.name, avatar: rosterMine.image ?? null })
-    expect(listedMine.name).toBe("Test") // as the room sees you: first name only
-    // Someone the viewer may not recognise stays a pseudonym with no photo, as on the roster.
-    expect({ name: listedCovered.name, avatar: listedCovered.avatar }).toEqual({ name: rosterCovered.name, avatar: null })
+    const row = (ref: string) => listed.find((r) => r.userId === ref)
+    // First name only, in a room (SCRUM-493), and yourself as the room sees you.
+    expect(row(roomHandle(eventId, shown.id))).toMatchObject({ name: "Test", avatar: "https://img.invalid/fir-i-s.jpg" })
+    expect(row(viewer.id)).toMatchObject({ name: "Test", avatar: "https://img.invalid/fir-i-v.jpg" })
+    expect(row(roomHandle(eventId, covered.id))).toMatchObject({ name: pseudonym, avatar: null })
   })
 
   it("the room preview's taste count is null when hidden people are what lift the room to three (SCRUM-671)", async () => {
@@ -269,16 +263,19 @@ describe("what a friend's handle answers, byte for byte as an unlisted stranger 
     const eventId = await liveEvent()
     const [a, b] = [await person("fir-bf-a"), await person("fir-bf-b")]
     for (const p of [a, b]) await checkIn(eventId, p)
-    expect((await like(eventId, a, roomHandle(eventId, b.id))).body.data).toEqual({ mutual: false })
-    expect(await db.event_likes.count({ where: { liker_id: a.id, liked_id: b.id } })).toBe(1)
+    // A like from an installed build, as its row: the app waves now.
+    await db.event_likes.create({ data: { event_id: eventId, liker_id: a.id, liked_id: b.id } })
 
     expect(await requestFriend(a.id, b.id, "link")).toBe("requested")
     expect(await requestFriend(b.id, a.id, "link")).toBe("friends")
     expect(await db.event_likes.count({ where: { OR: [{ liker_id: a.id }, { liker_id: b.id }] } })).toBe(0)
 
     await unfriend(a.id, b.id)
-    const after = await like(eventId, b, roomHandle(eventId, a.id))
-    expect(after.body.data).toEqual({ mutual: false })
+    // Past the day an unfriend keeps them apart, a wave back answers nothing.
+    const [user1_id, user2_id] = conversationPair(a.id, b.id)
+    await db.ended_friendships.update({ where: { user1_id_user2_id: { user1_id, user2_id } }, data: { ended_at: new Date(Date.now() - 25 * 3600_000) } })
+    const after = await wave(eventId, b, roomHandle(eventId, a.id))
+    expect(after.body.data).toEqual({ sent: true, mutual: false })
     expect(await db.private_conversations.count({ where: { origin_event_id: eventId } })).toBe(0)
   })
 
@@ -439,7 +436,7 @@ describe("arrivals and departures: a friend hears the count, never the arriver (
 })
 
 describe("an ended friendship keeps the pair apart for 24 hours (B4, D17)", () => {
-  it("after an unfriend the ex-friend is absent from the deck and the roster; with ended_at 25 h ago they are present; re-friending clears the row", async () => {
+  it("after an unfriend the ex-friend is absent from the deck and the participants list; with ended_at 25 h ago they are present; re-friending clears the row", async () => {
     const eventId = await liveEvent()
     const [viewer, ex, stranger] = [await person("fir-b4-v"), await person("fir-b4-x"), await person("fir-b4-s")]
     for (const p of [viewer, ex, stranger]) await checkIn(eventId, p)
@@ -451,15 +448,16 @@ describe("an ended friendship keeps the pair apart for 24 hours (B4, D17)", () =
     // Silent, and no stranger card at that moment: for either of them.
     for (const [a, hOther] of [[viewer, hEx], [ex, roomHandle(eventId, viewer.id)]] as const) {
       expect(await deck(eventId, a)).not.toContain(hOther)
-      const listed = ((await roster(eventId, a)).body.data.attendees as { userId: string }[]).map((r) => r.userId)
+      const listed = ((await participants(eventId, a)).participants as { userId: string }[]).map((r) => r.userId)
+      expect(listed).toContain(hStranger)
       expect(listed).not.toContain(hOther)
     }
     expect(await deck(eventId, viewer)).toContain(hStranger)
 
-    // The write routes agree: a like is the inert 200, a wave the not-here 403.
-    const like = await call(likesRoute.POST, `/api/mobile/events/${eventId}/matches/likes`, viewer, { method: "POST", body: { userId: hEx }, params: { eventId } })
-    expect(like.body.data).toEqual({ mutual: false })
-    expect(await db.event_likes.count({ where: { liker_id: viewer.id, liked_id: ex.id } })).toBe(0)
+    // The write route agrees: a wave is the not-here 403, and nothing is stored.
+    const wave = await call(wavesRoute.POST, `/api/mobile/events/${eventId}/waves`, viewer, { method: "POST", body: { toUserId: hEx }, params: { eventId } })
+    expect(wave).toMatchObject({ status: 403, body: { errorCode: "RECIPIENT_NOT_HERE" } })
+    expect(await db.event_waves.count({ where: { from_id: viewer.id, to_id: ex.id } })).toBe(0)
 
     // Past the window they are strangers again.
     const [user1_id, user2_id] = conversationPair(viewer.id, ex.id)
