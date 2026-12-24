@@ -39,9 +39,8 @@ The frame shows two faces and "+121".
 
 **We removed exactly this, deliberately, as a security fix.** `GET /events` used
 to return `interestedPreview` — real photographs of everyone who had favourited
-an event, to any authenticated caller, with no identity gate. Both that and
-`GET /events/:id/interested-users` now return a **count** and an empty array
-(blendn-admin #229, SCRUM-25).
+an event, to any authenticated caller, with no identity gate. It returns a
+**count** and an empty array now (blendn-admin #229, SCRUM-25).
 
 The reasoning has not changed: **a face is identity**, and it was harvestable by
 topic — favourite an event, ask, collect the faces of everyone else interested in

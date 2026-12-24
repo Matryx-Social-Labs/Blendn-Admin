@@ -21,12 +21,10 @@ jest.mock("@/app/dashboard/venues/[id]/venue-manage", () => ({ VenueManage: () =
 
 import { createServer } from "http"
 import type { AddressInfo } from "net"
-import { NextRequest } from "next/server"
 import { isValidElement, type ReactElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 
-import { GET as listEvents } from "@/app/api/events/route"
 import ChatroomsPage from "@/app/dashboard/chatrooms/page"
 import EventsPage from "@/app/dashboard/events/page"
 import { EventsTable } from "@/app/dashboard/events/events-table"
@@ -492,22 +490,6 @@ describe("the venue’s lists", () => {
     const adminHtml = renderToStaticMarkup(await ChatroomsPage())
     expect(adminHtml).toMatch(inside("12"))
     expect(adminHtml).toMatch(inside("3"))
-  })
-
-  it("ranges the live count in GET /api/events for the venue, not for the organiser", async () => {
-    const occupancyOf = async () => {
-      const rows = (await (await listEvents(new NextRequest("http://localhost/api/events"))).json()) as Array<{
-        id: string
-        occupancy: unknown
-      }>
-      return Object.fromEntries(rows.filter((r) => r.id === three || r.id === twelve).map((r) => [r.id, r.occupancy]))
-    }
-    as(venueOwner, "venue_owner")
-    expect(await occupancyOf()).toEqual({ [three]: "quiet", [twelve]: "10-19" })
-    as(host, "organizer")
-    expect(await occupancyOf()).toEqual({ [three]: 3, [twelve]: 12 })
-    as(admin, "app_admin")
-    expect(await occupancyOf()).toEqual({ [three]: 3, [twelve]: 12 })
   })
 
   it("holds back who came at a night still running, on the Events list, the venue page and both exports", async () => {

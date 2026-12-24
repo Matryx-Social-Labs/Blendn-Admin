@@ -328,7 +328,7 @@ export async function buildChatRows({ userId, memberships, others, notUnread, bl
               lastMessage.type === "image" || lastMessage.type === "video"
                 ? `[${lastMessage.type}]`
                 : lastMessage.content.substring(0, 100),
-            // As on `groups`: a crew's "liked … for the crew" line is `system` (S-7).
+            // As on `groups`: a crew's "waved at … for the crew" line is `system` (S-7).
             type: lastMessage.type,
             createdAt: lastMessage.created_at,
             // A Lobby room names people by their pseudonym in it, which the last-message read already joins.

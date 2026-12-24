@@ -1453,7 +1453,7 @@ async function emitAsSeenBy<E extends keyof ServerToClientEvents>(
  *
  * The handle is per room: an event's room by its event (one room per event),
  * a room of another kind by its own id and kind (`roomScope`). A caller that
- * already holds the scope passes it — room delivery, the announce routes,
+ * already holds the scope passes it — room delivery, the announcements route,
  * polls and the organiser moderation routes all do — and the rest are looked
  * up here rather than asked for, since a handle minted from the wrong id
  * would be a different person. Never rejects, like the rest of this file's
@@ -1590,8 +1590,7 @@ export function emitEventCheckIn(
      * own check-in.
      *
      * The name goes only to `event:room:{id}`, which requires a check-in — the
-     * same gate `GET /events/:id/checkins` applies when it answers "Check in to
-     * see who else is here".
+     * same gate as the room's list of people.
      *
      * `hereCount` goes to both: a bare headcount of the room names nobody, and
      * `room-preview` serves the same number to anyone who can open the event.
@@ -1711,9 +1710,9 @@ export function emitEventCancelled(eventId: string): void {
 }
 
 /**
- * A mutual like, told to both people while they are still in the room.
+ * A match, told to both people while they are still in the room.
  *
- * `POST /matches/likes` answers the person who tapped; the earlier liker gets a
+ * `POST /events/:id/waves` answers the person who tapped; the one who waved first gets a
  * push, which says nothing (a lock screen is not an authenticated surface —
  * see `notifyMatch`). This is the in-app half: whoever has the Room open sees
  * the match land without polling.

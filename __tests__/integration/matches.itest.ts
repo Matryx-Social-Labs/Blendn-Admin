@@ -1,5 +1,4 @@
 import { matchesForEvent, openIfMutual } from "@/lib/matches"
-import { mayConverse } from "@/lib/conversations"
 import { resolveUserRef, roomHandle } from "@/lib/room-handle"
 import { recordWave } from "@/lib/waves"
 
@@ -332,20 +331,6 @@ describe("waves", () => {
       where: { OR: [{ user1_id: me }, { user2_id: me }] },
     })
     expect(count).toBe(1)
-  })
-
-  it("makes the pair able to converse, through the same gate as a request", async () => {
-    // Two waves are two people agreeing to talk, which is what a message
-    // request establishes. `mayConverse` accepts it for that reason rather than
-    // through a special case.
-    const eventId = await room()
-    const [me, them] = await Promise.all([makeUser("mx-r"), makeUser("mx-s")])
-    users.push(me, them)
-
-    expect(await mayConverse(me, them)).toBe(false)
-    await wave(eventId, me, them)
-    await wave(eventId, them, me)
-    expect(await mayConverse(me, them)).toBe(true)
   })
 
   it("is scoped to the event", async () => {

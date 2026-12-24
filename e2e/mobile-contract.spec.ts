@@ -40,9 +40,7 @@ const UPDATE = process.env.UPDATE_CONTRACTS === "1"
  */
 const ROUTES = [
   "/api/mobile/events/cities",
-  "/api/mobile/events/search?q=sessions",
   "/api/mobile/categories",
-  "/api/mobile/amenities",
   "/api/mobile/work-fields",
   // Matching v2's vocabulary and your this-or-that answers (step 10).
   "/api/mobile/profile-options",
@@ -171,7 +169,6 @@ test.describe("mobile API contract", () => {
       // The feed, one card down: `featured` is `{ kind, rank, by }` or null (home panes C1).
       "/api/mobile/events": { url: "/api/mobile/events", pin: ["events[]", "pagination"] },
       "/api/mobile/events/:eventId": { url: `/api/mobile/events/${eventId}`, pin: ["chatGroup"] },
-      "/api/mobile/events/:eventId/interested-users": { url: `/api/mobile/events/${eventId}/interested-users` },
       "/api/mobile/events/:eventId/chat": {
         url: `/api/mobile/events/${eventId}/chat`,
         pin: ["write", "mute", "messages[]"],

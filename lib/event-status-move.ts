@@ -4,9 +4,9 @@ import { db } from "./db"
 import { UNCANCEL_REFUSAL } from "./event-cancellation"
 
 /**
- * Which status moves a client may make on an event, for every door that takes
- * a status from a request: the dashboard `POST /api/events` and
- * `PATCH /api/events/:id`, and the mobile `PATCH /events/:eventId`.
+ * Which status moves a client may make on an event, for both doors that take
+ * a status from a request: the dashboard's `POST /api/events` and
+ * `PATCH /api/events/:id`.
  *
  * The publish checks (a pin or a fence, and for Razorpay's review
  * organisation, never) live on the way into `published`. Anything else that

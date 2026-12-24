@@ -240,7 +240,7 @@ export async function cancelEventRefundAll(
 
 /**
  * A cancellation's refunds, from every door that cancels an event (the
- * dashboard and mobile PATCH routes, an admin's status move; SCRUM-1014).
+ * dashboard PATCH route, an admin's status move; SCRUM-1014).
  * After the cancel has committed, and never thrown: a refund Razorpay could
  * not make now is claimed and the reconcile job retries it, and a cancelled
  * event must not read as a failed edit. A free event claims nothing.

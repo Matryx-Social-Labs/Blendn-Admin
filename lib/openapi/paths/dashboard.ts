@@ -3,20 +3,6 @@ import { registry } from "@/lib/openapi/registry"
 import { standardErrors, wrap, sessionAuth } from "@/lib/openapi/schemas/common"
 import { PresignedUrlRequestSchema, PresignedUrlResponseSchema } from "@/lib/openapi/schemas/profile"
 
-// GET /api/events
-registry.registerPath({
-  method: "get",
-  path: "/api/events",
-  tags: ["Dashboard Events"],
-  summary: "List all events (dashboard)",
-  description: "Returns events for the authenticated dashboard user. Admin sees all, organizers see their own.",
-  security: sessionAuth,
-  responses: {
-    200: { description: "Events", content: { "application/json": { schema: wrap(z.array(z.unknown())) } } },
-    ...standardErrors,
-  },
-})
-
 // POST /api/events
 registry.registerPath({
   method: "post",
@@ -175,20 +161,6 @@ registry.registerPath({
 
 // === Event Detail (Dashboard) ===
 
-// GET /api/events/{id}
-registry.registerPath({
-  method: "get",
-  path: "/api/events/{id}",
-  tags: ["Dashboard Events"],
-  summary: "Get event by ID (dashboard)",
-  security: sessionAuth,
-  request: { params: z.object({ id: z.string().uuid() }) },
-  responses: {
-    200: { description: "Event object", content: { "application/json": { schema: z.unknown() } } },
-    ...standardErrors,
-  },
-})
-
 // PATCH /api/events/{id}
 registry.registerPath({
   method: "patch",
@@ -342,20 +314,6 @@ const LobbyPinSchema = z
 const LOBBY_PIN =
   "One per event, for anybody the event's organisation lets edit it (`eventPermissions(...).canEdit`). Shown in the Lobby and the room's " +
   "\"From the Lobby\" card under the host's public label, never the person who wrote it. Every change is audited (`lobby.pin.set`, `lobby.pin.edit`, `lobby.pin.clear`)."
-
-registry.registerPath({
-  method: "get",
-  path: "/api/events/{id}/lobby-pin",
-  tags: ["Dashboard Announcements"],
-  summary: "The Lobby's pinned host post",
-  description: LOBBY_PIN,
-  security: sessionAuth,
-  request: { params: z.object({ id: z.string().uuid() }) },
-  responses: {
-    200: { description: "The pinned post, or null", content: { "application/json": { schema: z.object({ pinned: LobbyPinSchema, state: z.enum(["open", "read_only", "closed"]) }) } } },
-    ...standardErrors,
-  },
-})
 
 registry.registerPath({
   method: "put",

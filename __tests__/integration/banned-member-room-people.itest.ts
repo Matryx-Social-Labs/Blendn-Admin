@@ -15,16 +15,15 @@ import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, testI
  * every route that reads or writes them — not only its chat (security review,
  * SV6). Each answers as the chat does: 403 `USER_BANNED`, "The organiser has
  * removed you from this room." A banned member is not in the room to anybody
- * waving or liking either, and that answer never says why.
+ * waving either, and that answer never says why.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 type Handler = (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>
 const route = (path: string) => require(`@/app/api/mobile/${path}/route`) as Record<string, Handler>
 const R = {
-  roster: route("events/[eventId]/checkins"),
+  participants: route("chat/groups/[chatGroupId]/participants"),
   waves: route("events/[eventId]/waves"),
-  likes: route("events/[eventId]/matches/likes"),
   preferences: route("events/[eventId]/matches/preferences"),
   crews: route("events/[eventId]/crews"),
   peerRatings: route("events/[eventId]/peer-ratings"),
@@ -41,7 +40,6 @@ const users: string[] = []
 const events: string[] = []
 
 afterAll(async () => {
-  await db.event_likes.deleteMany({ where: { event_id: { in: events } } })
   await db.event_occurrences.deleteMany({ where: { event_id: { in: events } } })
   await cleanup(users, events)
   await closeDb()
@@ -98,14 +96,12 @@ describe("a member the room banned is refused the room's people, as the chat ref
   const handleOf = (p: { id: string }) => roomHandle(w.eventId, p.id)
 
   it.each([
-    ["the roster", () => call(R.roster.GET, `events/${w.eventId}/checkins`, w.banned.token, ev())],
     ["the deck", () => call(R.matches.GET, `events/${w.eventId}/matches`, w.banned.token, ev())],
     ["the night's people", () => call(R.people.GET, `events/${w.eventId}/people`, w.banned.token, ev())],
     ["the crews here", () => call(R.crews.GET, `events/${w.eventId}/crews`, w.banned.token, ev())],
     ["who they may rate", () => call(R.peerRatings.GET, `events/${w.eventId}/peer-ratings`, w.banned.token, ev())],
     ["a rating", () => call(R.peerRatings.POST, `events/${w.eventId}/peer-ratings`, w.banned.token, ev(), "POST", { userId: w.here.id, rating: 1 })],
     ["a wave", () => call(R.waves.POST, `events/${w.eventId}/waves`, w.banned.token, ev(), "POST", { toUserId: handleOf(w.here) })],
-    ["a like", () => call(R.likes.POST, `events/${w.eventId}/matches/likes`, w.banned.token, ev(), "POST", { userId: handleOf(w.here) })],
     ["a reveal", () => call(R.preferences.PUT, `events/${w.eventId}/matches/preferences`, w.banned.token, ev(), "PUT", { revealed: true })],
     ["the profile behind a handle", () => call(R.user.GET, `users/${handleOf(w.here)}`, w.banned.token, { userId: handleOf(w.here) })],
     ["the card behind a handle", () => call(R.profile.GET, `profiles/${handleOf(w.here)}`, w.banned.token, { userId: handleOf(w.here) })],
@@ -117,18 +113,17 @@ describe("a member the room banned is refused the room's people, as the chat ref
     expect(res.json).toMatchObject(REFUSED)
   })
 
-  it("is not in the room to anybody waving or liking: the not-here answers, never the ban", async () => {
+  it("is not in the room to anybody waving: the not-here answer, never the ban", async () => {
     const wave = await call(R.waves.POST, `events/${w.eventId}/waves`, w.here.token, ev(), "POST", { toUserId: handleOf(w.banned) })
     expect(wave).toMatchObject({ status: 403, json: { errorCode: "RECIPIENT_NOT_HERE" } })
-    const like = await call(R.likes.POST, `events/${w.eventId}/matches/likes`, w.here.token, ev(), "POST", { userId: handleOf(w.banned) })
-    expect(like).toMatchObject({ status: 404, json: { error: "User not found" } })
-    expect(await db.event_likes.count({ where: { event_id: w.eventId, liked_id: w.banned.id } })).toBe(0)
   })
 
-  it("is not listed to anybody: not on the roster, not in the deck (\"listed but not here\" would give it away)", async () => {
-    const roster = await call(R.roster.GET, `events/${w.eventId}/checkins`, w.here.token, ev())
-    expect(roster.status).toBe(200)
-    expect(JSON.stringify(roster.json)).not.toContain(handleOf(w.banned))
+  it("is not listed to anybody: not in the participants list, not in the deck (\"listed but not here\" would give it away)", async () => {
+    const listed = await call(R.participants.GET, `chat/groups/${w.groupId}/participants`, w.here.token, { chatGroupId: w.groupId })
+    expect(listed.status).toBe(200)
+    // Control: the reader is on it, so the list is not an empty one.
+    expect(JSON.stringify(listed.json)).toContain(w.here.id)
+    expect(JSON.stringify(listed.json)).not.toContain(handleOf(w.banned))
     const deck = await call(R.matches.GET, `events/${w.eventId}/matches`, w.here.token, ev())
     expect(deck.status).toBe(200)
     expect(JSON.stringify(deck.json)).not.toContain(handleOf(w.banned))

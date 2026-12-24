@@ -177,13 +177,11 @@ describe("the middleware", () => {
       process.env.MOBILE_MIN_APP_VERSION = "1.4.0"
     })
 
-    it("answers an old build 426 UPDATE_REQUIRED, on a versioned path too, with the CORS headers", async () => {
-      for (const path of ["/api/mobile/events", "/api/mobile/v1/events"]) {
-        const res = await call(path, { "x-app-version": "1.3.0" })
-        expect(res.status).toBe(426)
-        expect(await res.json()).toMatchObject({ success: false, errorCode: "UPDATE_REQUIRED" })
-        expect(res.headers.get("Access-Control-Allow-Headers")).toContain("X-App-Version")
-      }
+    it("answers an old build 426 UPDATE_REQUIRED, with the CORS headers", async () => {
+      const res = await call("/api/mobile/events", { "x-app-version": "1.3.0" })
+      expect(res.status).toBe(426)
+      expect(await res.json()).toMatchObject({ success: false, errorCode: "UPDATE_REQUIRED" })
+      expect(res.headers.get("Access-Control-Allow-Headers")).toContain("X-App-Version")
     })
 
     it("passes a build that is current", async () => {
@@ -198,10 +196,7 @@ describe("the middleware", () => {
     )
 
     it("does not judge a preflight, even one that names an old version", async () => {
-      for (const path of ["/api/mobile/events", "/api/mobile/v1/events"]) {
-        const res = await call(path, { "x-app-version": "0.0.1" }, "OPTIONS")
-        expect(res.status).toBe(200)
-      }
+      expect((await call("/api/mobile/events", { "x-app-version": "0.0.1" }, "OPTIONS")).status).toBe(200)
     })
 
     it("never asks the healthcheck or the dashboard", async () => {
@@ -218,8 +213,8 @@ describe("the middleware", () => {
       process.env.MAINTENANCE_RETRY_AFTER_SECONDS = "90"
     })
 
-    it("answers every mobile request 503 MAINTENANCE with Retry-After, whatever the version, on a versioned path too", async () => {
-      for (const path of ["/api/mobile/events", "/api/mobile/v1/auth/session", "/api/mobile/auth/signin"]) {
+    it("answers every mobile request 503 MAINTENANCE with Retry-After, whatever the version", async () => {
+      for (const path of ["/api/mobile/events", "/api/mobile/auth/session", "/api/mobile/auth/signin"]) {
         for (const headers of [{}, { "x-app-version": "9.9.9" }] as Record<string, string>[]) {
           const res = await call(path, headers, path.endsWith("signin") ? "POST" : "GET")
           expect(res.status).toBe(503)
@@ -250,9 +245,7 @@ describe("the middleware", () => {
     })
 
     it("answers a preflight normally, so a browser can read the 503", async () => {
-      for (const path of ["/api/mobile/events", "/api/mobile/v1/x"]) {
-        expect((await call(path, {}, "OPTIONS")).status).toBe(200)
-      }
+      expect((await call("/api/mobile/events", {}, "OPTIONS")).status).toBe(200)
     })
   })
 
@@ -262,10 +255,6 @@ describe("the middleware", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined)
     try {
       expect(passedThrough(await call("/api/mobile/events", { "x-app-version": "0.0.1" }))).toBe(true)
-      // A versioned path is rewritten, not passed on.
-      const versioned = await call("/api/mobile/v1/events", { "x-app-version": "0.0.1" })
-      expect(versioned.status).toBe(200)
-      expect(versioned.headers.get("x-middleware-rewrite")).toContain("/api/mobile/events")
     } finally {
       warn.mockRestore()
     }
@@ -274,7 +263,7 @@ describe("the middleware", () => {
   describe("which paths run the middleware at all (config.matcher)", () => {
     const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url: `http://localhost${url}` })
 
-    it.each(["/api/mobile/events", "/api/mobile/v1/auth/session", "/dashboard", "/dashboard/events", "/", "/login", "/api-docs", "/api/docs"])(
+    it.each(["/api/mobile/events", "/api/mobile/auth/session", "/dashboard", "/dashboard/events", "/", "/login", "/api-docs", "/api/docs"])(
       "runs for %s",
       (path) => expect(matches(path)).toBe(true)
     )
@@ -283,6 +272,12 @@ describe("the middleware", () => {
       "does not run for %s, so no gate can touch the healthcheck, NextAuth or the socket",
       (path) => expect(matches(path)).toBe(false)
     )
+  })
+
+  it("rewrites no path: the old /api/mobile/v1 prefix goes through as it came, to a 404", async () => {
+    const res = await call("/api/mobile/v1/events")
+    expect(passedThrough(res)).toBe(true)
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull()
   })
 
   it("is off with nothing set", async () => {

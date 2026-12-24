@@ -7,7 +7,7 @@ import { join } from "path"
  *
  * The rules being pinned, and why each would fail quietly:
  *
- * - Seeding. If `likeAtEvent` stops passing pseudonyms, every new conversation
+ * - Seeding. If `openIfMutual` stops passing pseudonyms, every new conversation
  *   gets nulls, which `displayNameInConversation` reads as "never was
  *   pseudonymous" — so the DM shows real names and nothing errors.
  * - Nobody starts swapped but the two sides of an accepted Lobby ask.
@@ -58,10 +58,9 @@ describe("a Lobby accept opens already swapped, and only a Lobby accept", () => 
     expect(ask).toMatch(/\.\.\.\(namesOnAccept && \{ names_on_accept: true \}\)/)
   })
 
-  it("the message-request, friend and direct openers seed no reveal", () => {
+  it("the message-request and friend openers seed no reveal", () => {
     for (const rel of [
       "app/api/mobile/message-requests/[requestId]/respond/route.ts",
-      "app/api/mobile/conversations/route.ts",
       "app/api/mobile/friends/[userId]/conversation/route.ts",
     ]) {
       const src = read(rel)

@@ -17,7 +17,6 @@ import { arrive, befriend, call, cleanupCrewWorld, crewOf, liveEvent, person, ro
 import { db, makeUser, testId } from "./helpers"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const conversationsRoute = require("@/app/api/mobile/conversations/route") as typeof import("@/app/api/mobile/conversations/route")
 const requestsRoute = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
 const respondRoute = require("@/app/api/mobile/message-requests/[requestId]/respond/route") as typeof import("@/app/api/mobile/message-requests/[requestId]/respond/route")
 const friendRequestsRoute = require("@/app/api/mobile/friends/requests/route") as typeof import("@/app/api/mobile/friends/requests/route")
@@ -36,7 +35,6 @@ afterAll(async () => {
   await db.board_posts.deleteMany({ where: { event_id: { in: world.events } } })
   await db.event_rsvps.deleteMany({ where: { event_id: { in: world.events } } })
   await db.event_waves.deleteMany({ where: { OR: [{ from_id: { in: users } }, { to_id: { in: users } }] } })
-  await db.event_likes.deleteMany({ where: { OR: [{ liker_id: { in: users } }, { liked_id: { in: users } }] } })
   await db.message_requests.deleteMany({ where: { OR: [{ sender_id: { in: users } }, { recipient_id: { in: users } }] } })
   await db.friend_requests.deleteMany({ where: { OR: [{ sender_id: { in: users } }, { recipient_id: { in: users } }] } })
   await db.friend_invites.deleteMany({ where: { user_id: { in: users } } })
@@ -54,23 +52,6 @@ async function trio(label: string) {
 }
 
 describe("a stamped account answers as an unknown id, and nothing is written", () => {
-  it("POST /conversations", async () => {
-    const { viewer, adult, minor } = await trio("cu-conv")
-    for (const other of [adult, minor]) {
-      await db.message_requests.create({ data: { sender_id: viewer.id, recipient_id: other.id, status: "accepted", message: "hi" } })
-    }
-    await stamp(minor)
-    const open = (otherUserId: string) =>
-      call(conversationsRoute.POST, "/api/mobile/conversations", viewer, { method: "POST", body: { otherUserId } })
-
-    expect((await open(adult.id)).status).toBe(200)
-    const [toMinor, toNobody] = [await open(minor.id), await open(randomUUID())]
-    expect(toMinor.status).toBe(404)
-    expect(toMinor).toEqual(toNobody)
-    const [user1_id, user2_id] = conversationPair(viewer.id, minor.id)
-    expect(await db.private_conversations.count({ where: { user1_id, user2_id } })).toBe(0)
-  })
-
   it("POST /message-requests", async () => {
     const { viewer, adult, minor } = await trio("cu-mr")
     const host = await makeUser(testId("cu-mr-host"), "organizer")
@@ -160,27 +141,12 @@ describe("a stamped account answers as an unknown id, and nothing is written", (
     expect(await db.event_waves.count({ where: { from_id: viewer.id, to_id: minor.id } })).toBe(0)
   })
 
-  it("a like in the room", async () => {
-    const { viewer, adult, minor, eventId, nobody } = await roomOfThree("cu-l")
-    const like = (ref: string) =>
-      call(routes.personLike.POST, `/api/mobile/events/${eventId}/matches/likes`, viewer, { method: "POST", body: { userId: ref }, params: { eventId } })
-    expect((await like(roomHandle(eventId, adult.id))).status).toBe(200)
-    const [likeMinor, likeNobody] = [await like(roomHandle(eventId, minor.id)), await like(nobody)]
-    expect(likeMinor.status).toBe(404)
-    expect(likeMinor).toEqual(likeNobody)
-    expect(await db.event_likes.count({ where: { liker_id: viewer.id, liked_id: minor.id } })).toBe(0)
-  })
-
-  it("a suspended account answers the same way (POST /conversations, a friend's invite link, the batched rule)", async () => {
+  it("a suspended account answers the same way (a friend's invite link, the batched rule)", async () => {
     const { viewer, adult, minor: suspended } = await trio("cu-susp")
-    await db.message_requests.create({ data: { sender_id: viewer.id, recipient_id: suspended.id, status: "accepted", message: "hi" } })
     const token = await inviteTokenFor(suspended.id)
     await db.user.update({ where: { id: suspended.id }, data: { suspended_at: new Date() } })
-    const open = (otherUserId: string) =>
-      call(conversationsRoute.POST, "/api/mobile/conversations", viewer, { method: "POST", body: { otherUserId } })
     const ask = (t: string) => call(friendRequestsRoute.POST, "/api/mobile/friends/requests", viewer, { method: "POST", body: { token: t } })
 
-    expect(await open(suspended.id)).toEqual(await open(randomUUID()))
     expect(await ask(token)).toEqual(await ask(`${token.slice(0, -4)}zzzz`))
     expect((await ask(token)).status).toBe(404)
     expect([...(await connectablePairs(db, [[viewer.id, adult.id], [viewer.id, suspended.id]]))]).toEqual([

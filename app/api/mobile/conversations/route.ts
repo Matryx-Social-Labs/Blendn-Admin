@@ -2,34 +2,20 @@ import { markInboxDelivered } from "@/lib/dm-thread"
 import { logger } from "@/lib/logger"
 import { isReadForViewer } from "@/lib/read-receipts"
 import { NextRequest } from "next/server"
-import { ConversationClosedError, blockedEitherWay, mayConverse, openConversation } from "@/lib/conversations"
 import { cameFromMatch, displayNameInConversation, mayShowRealName, isPseudonymous, theyAskedToSwap } from "@/lib/conversation-identity"
 import { VISIBLE_DM } from "@/lib/dm-moderation"
 import { latestVisibleMessages } from "@/lib/inbox-preview"
 import { db } from "@/lib/db"
 import { idInConversation } from "@/lib/conversation-ref"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { userIdFromRefIfIdentified } from "@/lib/identity"
 import { REACHABLE } from "@/lib/room-people"
-import { userIdFromDmRef } from "@/lib/conversation-ref"
-import { messagingRefusalResponse, participationRefusal } from "@/lib/event-access"
-import { rateLimit, userLimit } from "@/lib/rate-limit"
 import {
   successResponse,
   errorResponse,
-  validationErrorResponse,
   unauthorizedResponse,
-  notFoundResponse,
   serverErrorResponse,
-  conflictResponse,
 } from "@/lib/api-response"
-import { z } from "zod"
-import { readJson } from "@/lib/api-input"
 import { keysetPage, LEGACY_PAGE, LIST_PAGE, parseListQuery, type Keyset, type ListPagination } from "@/lib/pagination"
-
-const createConversationSchema = z.object({
-  otherUserId: z.string().min(1, "Other user ID is required"),
-})
 
 /**
  * The rows after a cursor in the inbox's order (`last_message_at` newest first,
@@ -222,128 +208,5 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logger.error("List conversations error", { error: error instanceof Error ? error.message : String(error) })
     return serverErrorResponse("Failed to list conversations")
-  }
-}
-
-// POST /api/mobile/conversations - Create or get existing conversation
-export async function POST(request: NextRequest) {
-  try {
-    const authUser = await getAuthenticatedUser(request)
-    if (!authUser) {
-      return unauthorizedResponse("Invalid or expired token")
-    }
-
-    const limited = await rateLimit(request, userLimit("heavy", "conversation-create", authUser.userId))
-    if (limited) return limited
-
-    // Known to be under 18, or not onboarded with no adult age on file: may not take part (SCRUM-331, SCRUM-1169).
-    const unfinished = await participationRefusal(authUser.userId)
-    if (unfinished) return messagingRefusalResponse(unfinished)
-
-    const body = await readJson(request)
-    const parsed = createConversationSchema.safeParse(body)
-
-    if (!parsed.success) {
-      return validationErrorResponse(parsed.error)
-    }
-
-    /*
-     * A room handle only for someone the room lets you see (SCRUM-371). Every
-     * conversation that makes this route succeed — a match, an accepted
-     * request — already makes them identified, except a friend DM; answering
-     * a handle with that DM's other side by name is how a roster would give
-     * away which pseudonym is your friend.
-     */
-    const otherUserId =
-      (await userIdFromDmRef(authUser.userId, parsed.data.otherUserId)) ??
-      (await userIdFromRefIfIdentified(authUser.userId, parsed.data.otherUserId))
-
-    // Can't create conversation with yourself
-    if (otherUserId === authUser.userId) {
-      return errorResponse("Cannot create conversation with yourself")
-    }
-
-    // Check if other user exists
-    const otherUser = await db.user.findFirst({
-      where: { id: otherUserId, ...REACHABLE },
-      select: { id: true, name: true, image: true },
-    })
-
-    if (!otherUser) {
-      return notFoundResponse("User not found")
-    }
-
-    /*
-     * The gate. This endpoint used to create a conversation from nothing but
-     * two user ids — no accepted request, no block check — so the message
-     * request flow was enforced only on the screen that happened to use it, and
-     * anyone who could call the API could DM anyone.
-     *
-     * Blocks first, and reported as "not found" rather than "blocked": telling
-     * someone they have been blocked is itself information they should not have.
-     */
-    if (await blockedEitherWay(authUser.userId, otherUserId)) {
-      return notFoundResponse("User not found")
-    }
-
-    if (!(await mayConverse(authUser.userId, otherUserId))) {
-      return errorResponse("Send a message request first")
-    }
-
-    const created = await openConversation(authUser.userId, otherUserId)
-    const conversation = await db.private_conversations.findUniqueOrThrow({
-      where: { id: created.id },
-      include: {
-        user1: { select: { id: true, name: true, image: true } },
-        user2: { select: { id: true, name: true, image: true } },
-      },
-    })
-
-    const conversationOtherUser =
-      conversation.user1_id === authUser.userId
-        ? conversation.user2
-        : conversation.user1
-
-    /*
-     * The same gate the GET six lines up applies, and this handler did not.
-     *
-     * It spread the row straight out -- `{ id, name, image }` -- so opening a
-     * conversation from a match returned the other person's real name and face
-     * at the moment of opening, before either side had revealed. Every other
-     * surface that names a participant resolves through
-     * `lib/conversation-identity.ts`; this one imported it at the top of the
-     * file for the GET and then answered the question itself.
-     *
-     * That is the whole shape of this audit in one file: the module is right,
-     * it is in scope, and using it is optional.
-     */
-    const otherRevealed = mayShowRealName(conversation, conversationOtherUser.id)
-
-    return successResponse({
-      id: conversation.id,
-      otherUser: {
-        id: idInConversation(conversation, authUser.userId, conversationOtherUser.id),
-        name: displayNameInConversation(
-          conversation,
-          conversationOtherUser.id,
-          conversationOtherUser.name
-        ),
-        // A face identifies as surely as a name.
-        image: otherRevealed ? conversationOtherUser.image : null,
-      },
-      fromMatch: cameFromMatch(conversation),
-      theyRevealed: otherRevealed,
-      createdAt: conversation.created_at,
-      isNew: !conversation.last_message_at,
-    })
-  } catch (error) {
-    // One of them left before, and leaving is permanent. The respond route
-    // answers the same pair 409 with this sentence; this one said 500 and
-    // logged an ERROR for an expected refusal (SCRUM-300).
-    if (error instanceof ConversationClosedError) {
-      return conflictResponse("This conversation was closed and cannot be reopened")
-    }
-    logger.error("Create conversation error", { error: error instanceof Error ? error.message : String(error) })
-    return serverErrorResponse("Failed to create conversation")
   }
 }

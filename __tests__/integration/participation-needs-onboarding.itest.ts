@@ -25,7 +25,6 @@ const rsvp = require("@/app/api/mobile/events/[eventId]/rsvp/route") as typeof i
 const favorite = require("@/app/api/mobile/events/[eventId]/favorite/route") as typeof import("@/app/api/mobile/events/[eventId]/favorite/route")
 const board = require("@/app/api/mobile/events/[eventId]/board/route") as typeof import("@/app/api/mobile/events/[eventId]/board/route")
 const checkin = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
-const conversations = require("@/app/api/mobile/conversations/route") as typeof import("@/app/api/mobile/conversations/route")
 const dm = require("@/app/api/mobile/conversations/[conversationId]/messages/route") as typeof import("@/app/api/mobile/conversations/[conversationId]/messages/route")
 const requests = require("@/app/api/mobile/message-requests/route") as typeof import("@/app/api/mobile/message-requests/route")
 const eventDetail = require("@/app/api/mobile/events/[eventId]/route") as typeof import("@/app/api/mobile/events/[eventId]/route")
@@ -82,9 +81,9 @@ const SENTENCE = "Finish setting up your profile first. Blend’n is for people 
  * them. Flow 15's `reasonCode: PROFILE_INCOMPLETE` rides on the event doors and on
  * every FRIENDS route, including `POST /friends/:id/conversation` (the friend to DM
  * route is a friends route; pinned in `profile-friends-push-gaps.itest.ts`).
- * `messaging: true` is the three routes that are not: `POST /conversations`,
- * `POST /message-requests` and `POST /conversations/:id/messages`, which carry none
- * and are left that way on purpose.
+ * `messaging: true` is the two routes that are not: `POST /message-requests` and
+ * `POST /conversations/:id/messages`, which carry none and are left that way on
+ * purpose.
  */
 async function refused(res: Response, { messaging = false } = {}) {
   expect(res.status).toBe(403)
@@ -156,10 +155,9 @@ describe("an account that skipped onboarding with no age on file", () => {
     expect(await db.friend_requests.count({ where: { sender_id: who.id } })).toBe(0)
   })
 
-  it("cannot start a conversation, send a request, or send a DM", async () => {
+  it("cannot send a request or a DM", async () => {
     const other = await person("pno-other", { onboarded: true, age: 30 })
 
-    await refused(await conversations.POST(req("/api/mobile/conversations", who.token, "POST", { otherUserId: other.id })), { messaging: true })
     await refused(
       await requests.POST(req("/api/mobile/message-requests", who.token, "POST", { recipientId: other.id, message: "hello there" })),
       { messaging: true }
@@ -229,7 +227,6 @@ async function refusedEverywhereAsMinor(who: { id: string; token: string }) {
     await checkin.POST(req(`/api/mobile/events/${eventId}/checkin`, who.token, "POST", { latitude: 12.97, longitude: 77.59 }), eventParams(eventId))
   )
   const other = await person(`pno-other-${who.id.slice(0, 6)}`, { onboarded: true, age: 30 })
-  await refusedAsMinor(await conversations.POST(req("/api/mobile/conversations", who.token, "POST", { otherUserId: other.id })))
   await refusedAsMinor(
     await requests.POST(req("/api/mobile/message-requests", who.token, "POST", { recipientId: other.id, message: "hello there" }))
   )

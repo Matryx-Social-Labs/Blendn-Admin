@@ -19,13 +19,6 @@ import { db, closeDb, makeUser, testId } from "./helpers"
  * the event simply shows up, looking exactly like every other event, and
  * nothing errors.
  *
- * There are **two** discovery surfaces and they are written in different
- * languages. `GET /events` builds a Prisma `where`; `GET /events/search` builds
- * raw SQL with `$queryRawUnsafe` because it needs `ts_rank`. So the same four
- * rules are expressed twice, in two syntaxes, with no shared code and nothing
- * making them agree — which is the "two surfaces, one question" shape the whole
- * audit is about. Both are asserted here, per state, for that reason.
- *
  * ## Age is deliberately asymmetric, and that is the subtle part
  *
  * An age-restricted event **is shown** to a viewer whose age is unknown, and
@@ -40,9 +33,6 @@ import { db, closeDb, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const listRoute = require("@/app/api/mobile/events/route") as
   typeof import("@/app/api/mobile/events/route")
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const searchRoute = require("@/app/api/mobile/events/search/route") as
-  typeof import("@/app/api/mobile/events/search/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as
   typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
@@ -157,31 +147,18 @@ async function listedIds(auth: string, token: string): Promise<string[]> {
   return rows.map((e: { id: string }) => e.id)
 }
 
-async function searchedIds(auth: string, token: string): Promise<string[]> {
-  const res = await searchRoute.GET(
-    new NextRequest(`http://localhost/api/mobile/events/search?q=${token}&limit=100`, {
-      headers: { authorization: `Bearer ${auth}` },
-    })
-  )
-  expect(res.status).toBe(200)
-  const body = await res.json()
-  const rows = Array.isArray(body.data) ? body.data : (body.data.events ?? body.data.results ?? [])
-  return rows.map((e: { id: string }) => e.id)
-}
-
 describe("what reaches a phone", () => {
-  it("shows a published public event on both surfaces — the control", async () => {
+  it("shows a published public event — the control", async () => {
     /*
      * Every assertion below is an absence, and an absence is what a broken
      * fixture, a failed query or a typo'd search token also produce. This is
-     * the one that says the surfaces work at all.
+     * the one that says the list works at all.
      */
     const t = nextToken()
     const v = await viewer("dv_control")
     const id = await event(t)
 
     expect(await listedIds(v.token, t)).toContain(id)
-    expect(await searchedIds(v.token, t)).toContain(id)
   })
 
   it.each([
@@ -190,7 +167,7 @@ describe("what reaches a phone", () => {
     ["a private event", { visibility: "private" as const }],
     ["an unlisted event", { visibility: "unlisted" as const }],
     ["a deleted event", { deleted: true }],
-  ])("never shows %s, on either surface", async (_label, opts) => {
+  ])("never shows %s", async (_label, opts) => {
     const t = nextToken()
     const v = await viewer("dv_hidden")
     const id = await event(t, opts)
@@ -200,19 +177,9 @@ describe("what reaches a phone", () => {
     // by a typo'd term or a broken query.
     const sibling = await event(t)
 
-    const [listed, searched] = await Promise.all([
-      listedIds(v.token, t),
-      searchedIds(v.token, t),
-    ])
-    expect({ list: listed.includes(sibling), search: searched.includes(sibling) }).toEqual({
-      list: true,
-      search: true,
-    })
-
-    expect({
-      inList: listed.includes(id),
-      inSearch: searched.includes(id),
-    }).toEqual({ inList: false, inSearch: false })
+    const listed = await listedIds(v.token, t)
+    expect(listed).toContain(sibling)
+    expect(listed).not.toContain(id)
   })
 
   it("keeps an ended event out of the default list", async () => {
@@ -238,23 +205,6 @@ describe("what reaches a phone", () => {
     expect(rows.map((e: { id: string }) => e.id)).toContain(id)
   })
 
-  it("search has no past-event filter, unlike the list", async () => {
-    /*
-     * Recorded rather than fixed, because it is a product decision and not
-     * obviously wrong: the list's own comment calls "search history" a real
-     * screen, so search returning a finished event is defensible.
-     *
-     * What is not defensible is that the two surfaces answer differently with
-     * no way to ask — the list takes `includePast`, search takes nothing and
-     * always includes them. This test pins today's behaviour so the difference
-     * is a decision somebody made rather than one nobody noticed.
-     */
-    const t = nextToken()
-    const v = await viewer("dv_pastsearch")
-    const id = await event(t, { endedHoursAgo: 5 })
-
-    expect(await searchedIds(v.token, t)).toContain(id)
-  })
 })
 
 describe("age is checked at the door, not in the feed", () => {
@@ -272,7 +222,6 @@ describe("age is checked at the door, not in the feed", () => {
     const id = await event(t, { minAge: 18 })
 
     expect(await listedIds(v.token, t)).toContain(id)
-    expect(await searchedIds(v.token, t)).toContain(id)
   })
 
   it("hides an 18+ event from somebody known to be under it", async () => {
@@ -281,20 +230,11 @@ describe("age is checked at the door, not in the feed", () => {
     const id = await event(t, { minAge: 18 })
     const open = await event(t)
 
-    const [listed, searched] = await Promise.all([
-      listedIds(v.token, t),
-      searchedIds(v.token, t),
-    ])
+    const listed = await listedIds(v.token, t)
     // The control: an unrestricted event under the same term is still shown, so
     // the absence below is the age rule and not an empty query.
-    expect({ list: listed.includes(open), search: searched.includes(open) }).toEqual({
-      list: true,
-      search: true,
-    })
-    expect({ inList: listed.includes(id), inSearch: searched.includes(id) }).toEqual({
-      inList: false,
-      inSearch: false,
-    })
+    expect(listed).toContain(open)
+    expect(listed).not.toContain(id)
   })
 
   it("shows it to somebody old enough — or the test above proves nothing", async () => {
@@ -303,7 +243,6 @@ describe("age is checked at the door, not in the feed", () => {
     const id = await event(t, { minAge: 18 })
 
     expect(await listedIds(v.token, t)).toContain(id)
-    expect(await searchedIds(v.token, t)).toContain(id)
   })
 
   it("refuses the unknown-age viewer at the door, and says what to fix", async () => {
