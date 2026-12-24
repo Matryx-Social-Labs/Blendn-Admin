@@ -1,13 +1,9 @@
 import { NextRequest } from "next/server"
 
 /*
- * A block reaches a person's interests (SCRUM-299).
- *
- * Driven on staging: ananya blocked rohan, and rohan got 404 on her profile
- * and on her card but 200 on `GET /profiles/{ananya}/interests`, with every
- * interest's name and the date she added it. Two of the three reads of a
- * profile consulted `blockedEitherWay`; this one never did. Real route, real
- * rows.
+ * A block reaches a person's interests (SCRUM-299): whoever made it, the read
+ * answers as it does for an id nobody has. Real route, real rows, and each
+ * pair reads the list before the block (the control).
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signAccessToken } from "@/lib/mobile-auth"
@@ -50,25 +46,28 @@ async function readInterests(ownerId: string, asUserId: string) {
   return { status: res.status, body: await res.json() }
 }
 
-it("answers the person you blocked with 404, and nothing about your interests", async () => {
+const names = (r: { body: { data: { interests: { name: string }[] } } }) => r.body.data.interests.map((i) => i.name)
+
+it("answers the person you blocked as an id nobody has: an empty list, and nothing about your interests", async () => {
   // The caller is the blocked party, so this is the case that needs the
   // reverse arm of blockedEitherWay (blocker_id: them, blocked_id: you).
   const owner = await personWithInterest("ihb-owner")
   const blocked = await personWithInterest("ihb-blocked")
+  expect(names(await readInterests(owner, blocked))).toEqual([INTEREST])
   await db.blocked_users.create({ data: { blocker_id: owner, blocked_id: blocked } })
 
-  const r = await readInterests(owner, blocked)
-  expect(r.status).toBe(404)
-  expect(r.body.data).toBeUndefined()
-  expect(JSON.stringify(r.body)).not.toContain(INTEREST)
+  const nobody = await readInterests(testId("nobody"), blocked)
+  expect(nobody).toMatchObject({ status: 200, body: { data: { interests: [] } } })
+  expect(await readInterests(owner, blocked)).toEqual(nobody)
 })
 
-it("answers the blocker with 404 too, reading the person they blocked", async () => {
+it("answers the blocker the same way, reading the person they blocked", async () => {
   const blocker = await personWithInterest("ihb-blocker")
   const target = await personWithInterest("ihb-target")
+  expect(names(await readInterests(target, blocker))).toEqual([INTEREST])
   await db.blocked_users.create({ data: { blocker_id: blocker, blocked_id: target } })
 
-  expect((await readInterests(target, blocker)).status).toBe(404)
+  expect(await readInterests(target, blocker)).toEqual(await readInterests(testId("nobody"), blocker))
 })
 
 it("still serves a stranger with no block, and the owner their own list", async () => {
@@ -77,10 +76,10 @@ it("still serves a stranger with no block, and the owner their own list", async 
 
   const asStranger = await readInterests(owner, stranger)
   expect(asStranger.status).toBe(200)
-  expect(asStranger.body.data.interests.map((i: { name: string }) => i.name)).toEqual([INTEREST])
+  expect(names(asStranger)).toEqual([INTEREST])
 
   // A block elsewhere does not stop you reading yourself.
   const other = await personWithInterest("ihb-other")
   await db.blocked_users.create({ data: { blocker_id: owner, blocked_id: other } })
-  expect((await readInterests(owner, owner)).status).toBe(200)
+  expect(names(await readInterests(owner, owner))).toEqual([INTEREST])
 })

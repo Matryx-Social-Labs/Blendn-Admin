@@ -77,12 +77,12 @@ not a count here.
 | Built | Six steps, which a new account goes through before the tabs: `basics`, `preferences`, `details`, `media`, `location`, `ready`. Five are questions, and the progress bar counts five; `ready` is the payoff. `preferences`, `details` and `media` can be skipped and `location` answered "Maybe later"; `basics` cannot. Back and the edge swipe move between steps; nothing swipes out of the flow |
 | Served | `PUT /profiles/:userId` with only the fields a step answered (a skip sends nothing); `ready` sends the whole draft with `onboarded: true`. Interests also through `/profiles/:userId/interests` |
 
-What each step asks: `basics` the name, gender and date of birth;
-`preferences` orientations and whether to show them, why you go out
-(`intent_default`) and how you enter rooms (`reveal_by_default`); `details`
-interests and a bio; `media` photos; `location` the location permission
-(`share_location`). Push is not a step: the app asks for it in context, the
-first time it pays off. Gender and orientations are accepted and not stored
+What each step asks: `basics` the name and date of birth; `preferences` why
+you go out (`intent_default`) and how you enter rooms (`reveal_by_default`);
+`details` interests and a bio; `media` photos; `location` the location
+permission (`share_location`). Push is not a step: the app asks for it in
+context, the first time it pays off. No step asks for gender or orientations;
+what an older build still sends of them is accepted and not stored
 (`docs/API.md`, "Dating answers are accepted and not stored").
 
 **History.** The eight screens that once stood here, two of which discarded what

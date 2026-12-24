@@ -201,11 +201,15 @@ describe("never to a host", () => {
 })
 
 describe("blocks and leaving hide everything", () => {
-  it.each(["viewer", "target"] as const)("a block by the %s: 404, as the profile answers", async (who) => {
+  it.each(["viewer", "target"] as const)("a block by the %s: nothing, as for an id nobody has", async (who) => {
     const [blocker_id, blocked_id] = who === "viewer" ? [v.id, t.id] : [t.id, v.id]
+    const shown = roomHandle(roomShown, t.id)
+    const nobody = await list(testId("nobody"), v)
+    expect([nobody.status, ids(nobody)]).toEqual([200, []])
+    expect(ids(await list(shown, v))).toEqual([recent, named])
     await db.blocked_users.create({ data: { blocker_id, blocked_id } })
     try {
-      expect((await list(roomHandle(roomShown, t.id), v)).status).toBe(404)
+      expect(await list(shown, v)).toEqual(nobody)
       expect((await sharedEvents(v.id, t.id, { limit: 20, after: null })).events).toEqual([])
     } finally {
       await db.blocked_users.deleteMany({ where: { blocker_id, blocked_id } })
