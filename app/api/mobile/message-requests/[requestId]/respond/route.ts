@@ -179,8 +179,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
        * the row, the friendship and every friend request, crew invites, the
        * conversation, and the request itself if it still waits. One commit, and
        * idempotent, so a retry is safe. Nothing here writes the request again:
-       * a second write would lock both people after it, and an account deletion
-       * locks the person before their requests.
+       * a second write in one transaction checks its foreign keys again, which
+       * locks both people while the request's row is held, and an account
+       * deletion locks the person before their requests.
        */
       const seen = await requestSeen(messageRequest)
       const closedId = await db.$transaction((tx) => blockPairIn(tx, authUser.userId, messageRequest.sender_id, seen))

@@ -276,7 +276,8 @@ describe("an accept is decided under the pair's lock (SCRUM-1630)", () => {
       expect(await blocks(w)).toEqual([])
 
       expect((await block(w)).status).toBe(200)
-      expect(await statusOf(w)).toBe("blocked")
+      // As at every other block door: when it was blocked is on the block's own row.
+      expect(await db.message_requests.findUniqueOrThrow({ where: { id: w.requestId } })).toMatchObject({ status: "blocked", responded_at: null })
       expect(await blocks(w)).toEqual([{ blocker_id: w.recipient, blocked_id: w.sender }])
     })
 
