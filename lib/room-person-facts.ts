@@ -32,7 +32,7 @@ export async function roomPersonFacts(
   eventId: string | null,
   userIds: string[]
 ): Promise<Map<string, RoomPersonFacts>> {
-  // All three at once: a roster page waits on the database in one wave more, not two (roster-scope.itest.ts).
+  // All three at once: a page of people waits on the database in one wave more, not two.
   const [operates, bands, regulars] = await Promise.all([
     viewerId && eventId ? operatesEvent(viewerId, eventId) : false,
     eventId ? bandsAt(eventId, userIds) : new Map<string, AgeBand>(),

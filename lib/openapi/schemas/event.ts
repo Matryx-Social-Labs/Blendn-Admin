@@ -91,8 +91,10 @@ export const CheckinRequestSchema = z
       .uuid()
       .optional()
       .describe(
-        "\"With {crew}\" (crews S1): one of your crews to tell at this check-in — the same line, push and once-per-night lock as " +
-          "`POST /crews/{crewId}/here`, so no second tap. Never checks anyone else in. A crew that is not yours, crews off, or a room " +
+        "\"With {crew}\" (crews S1): one of your crews to tell at this check-in: a line in its chat (type `system`, metadata " +
+          "`{ kind: \"crew_here\", eventId, occurrenceId }`) and a push to every other member who has not muted that chat or blocked you, " +
+          "once per person per crew per occurrence. The push (`data`: `crewId`, `chatGroupId`, `occurrenceId`, `count`) names who is in with " +
+          "the crew by first name, never who is not, never a place, and never anybody kept apart from that recipient. Never checks anyone else in. A crew that is not yours, crews off, or a room " +
           "ban: ignored silently, the check-in unchanged, `crewTold: false`."
       ),
   })

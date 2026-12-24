@@ -34,7 +34,7 @@ const ChatUserSchema = z.object({
 
 /** The other person of a direct conversation: their id until they reveal to you is a conversation handle (`rh_…`), yours is always your real id. */
 const DmUserSchema = ChatUserSchema.extend({
-  id: z.string().describe("A conversation-scoped handle until they reveal to you, then their account id. Accepted by block, report and `POST /conversations`."),
+  id: z.string().describe("A conversation-scoped handle until they reveal to you, then their account id. Accepted by block and report."),
 })
 
 /** A message author in a room: yours real, anybody else's a room handle. */

@@ -444,14 +444,22 @@ registry.registerPath({
   tags,
   summary: "Wave for {crew}: wave at a crew here now",
   description:
-    "The like above, shown to the crew it is for (crews 5-A): the same body, guardrails, refusals, Mix and limits — likes and waves share " +
-    "the 30 a day. Their crew chat gets a system line, \"Nebula waved at your crew\" (`metadata: { kind: \"crew_waved\", eventId, occurrenceId, fromCrewId }`), " +
+    "You must be checked in here now (403). With `asCrewId` (one of your crews here — two of you checked in, 403 otherwise) it is crew → crew, " +
+    "on your crew's behalf, no vote. Without it, it is you → crew: you must have opted in to crews tonight (403), and the crew must have room " +
+    "for one more and be 6 or fewer active members. 403 when the host turned crews off. A crew not here (or hidden), anybody on one side kept " +
+    "apart from anybody on the other (a block or a closed conversation — asked again inside the transaction that would write the wave, so " +
+    "nothing is stored), two crews sharing a member, or a guardrail about the other side is the same 404. 30 crew waves a day per person, " +
+    "this door and a wave at a person with `asCrewId` together: 429 `RATE_LIMITED` with `retryAfter`, before anything is looked at.\n\n" +
+    "Their crew chat gets a system line, \"Nebula waved at your crew\" (`metadata: { kind: \"crew_waved\", eventId, occurrenceId, fromCrewId }`), " +
     "or for a person's wave \"<their pseudonym here> waved at the crew\" (`fromUserId`: their handle in this room, which Wave back sends " +
-    "to `POST /events/:id/matches/likes` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
-    "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave or a like back opens the one Mix, and a wave that makes " +
-    "it pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line. Waving twice is waving once; a wave over your side's " +
-    "own earlier like tells them once. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
-    "`answered` (this crew has waved or liked back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
+    "to `POST /events/:id/waves` with `asCrewId`). Their card has `wavedAtYou`, pinned first. Your own crew chat says \"waved at " +
+    "<crew> for the crew\" (`kind: crew_wave`). No push for a single wave. A wave back opens the one Mix (`blend`), and " +
+    "pushes \"<A> and <B> both waved. Say hi in the Mix.\" instead of the line; two waves at the same instant still make one, and a Mix " +
+    "between you that has closed answers `blend: null`. Its room is the people checked in on either side at that moment (and the person): " +
+    "somebody who arrives later is not in it. A like from an installed build counts as a wave nobody was told of: a wave back at it opens " +
+    "the Mix, and a wave over your side's own tells them once. Waving twice is waving once. A wave may stay without a Mix for good, one " +
+    "waved back included, answered like any other. A wave might not be shown to the crew it is for: to yours it is a wave like any other. A crew you hid is the same 404 as one not here. In the crew chat's history the line carries " +
+    "`answered` (this crew has waved back at a crew, or has a Mix with the one person who waved), and a line from a crew the reader hid is left out of their history, chat list and socket.",
   security: bearerAuth,
   request: {
     params: z.object({ eventId: z.string().uuid(), crewId: z.string().uuid() }),
