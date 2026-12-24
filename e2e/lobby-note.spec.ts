@@ -49,6 +49,8 @@ test("an organizer creates an event, edits it and pins a Lobby note", async ({ p
   await page.goto(`/dashboard/events/${id}?tab=announcements`)
   await main(page).getByLabel("What should everyone going know?").fill(NOTE)
   await main(page).getByRole("button", { name: "Pin to the Lobby" }).click()
+  // The button comes with the saved note; the words alone could still be the field's.
+  await expect(main(page).getByRole("button", { name: "Edit note" })).toBeVisible()
   await expect(main(page).getByText("Entry is from the side lane.")).toBeVisible()
   const pinned = await note()
   expect(pinned).toEqual({ body: NOTE })
@@ -59,8 +61,8 @@ test("an organizer creates an event, edits it and pins a Lobby note", async ({ p
   await main(page).getByRole("button", { name: "Edit note" }).click()
   await main(page).getByLabel("Note", { exact: true }).fill("Doors at 6:30 now.")
   await main(page).getByRole("button", { name: "Save", exact: true }).click()
-  await expect(main(page).getByText("Doors at 6:30 now.")).toBeVisible()
   await expect(main(page).getByRole("button", { name: "Edit note" })).toBeVisible()
+  await expect(main(page).getByText("Doors at 6:30 now.")).toBeVisible()
   const changed = await note()
   expect(changed).toEqual({ body: "Doors at 6:30 now." })
   console.log(`[readback] board_host_posts after the edit -> ${JSON.stringify(changed)}`)

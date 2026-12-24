@@ -49,7 +49,7 @@ async function liveRoom() {
       start_time: { lte: new Date(now.getTime() + 2 * 3_600_000) },
       end_time: { gte: now },
     },
-    select: { id: true, title: true, chat_group: { select: { id: true } } },
+    select: { id: true, title: true },
   })
   if (!event) return null
 
@@ -111,12 +111,12 @@ test.describe("a room never carries another attendee's real name", () => {
     /*
      * The three surfaces a checked-in attendee reads about the people around
      * them. Each has leaked in the past: `/chat` through the message author,
-     * the people list through the `{ userId, pseudonym }` pair the socket also
+     * `/checkins` through the `{ userId, pseudonym }` pair the socket also
      * emitted, and `/matches` through the card.
      */
     const surfaces = [
       `/api/mobile/events/${room!.event.id}/chat`,
-      `/api/mobile/chat/groups/${room!.event.chat_group!.id}/participants`,
+      `/api/mobile/events/${room!.event.id}/checkins`,
       `/api/mobile/events/${room!.event.id}/matches`,
     ]
 
