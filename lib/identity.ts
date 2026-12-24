@@ -6,7 +6,6 @@ import { db } from "./db"
 import { inRoomWhere } from "./event-kind"
 import { isRoomHandle, openRoomHandle, resolveUserRef } from "./room-handle"
 import { ownerAdmits } from "./room-kind"
-import { REACHABLE } from "./room-people"
 
 /**
  * Who may see whose real name and face.
@@ -596,11 +595,10 @@ export async function nonEventRoomCard(
    * And a standing seat in the room itself, for both: the owner's door says who
    * the crew, the Blend or the post still admits, not who has been banned from
    * or has left this room, and a handle outlives either. Muted is still a
-   * seat (it reads); `banned`, `left` and an account nobody can reach
-   * (`REACHABLE`) are the stranger's 404.
+   * seat (it reads); `banned` and `left` are the stranger's 404.
    */
   const seated = await db.chat_group_members.count({
-    where: { chat_group_id: groupId, user_id: { in: [viewerId, opened.userId] }, user: REACHABLE, status: { notIn: ["banned", "left"] } },
+    where: { chat_group_id: groupId, user_id: { in: [viewerId, opened.userId] }, status: { notIn: ["banned", "left"] } },
   })
   if (seated < 2) return null
   const name = (await namesInRoom({ id: groupId, kind }, [opened.userId])).get(opened.userId)

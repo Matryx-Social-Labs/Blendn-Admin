@@ -942,13 +942,13 @@ const NotificationSchema = z.object({
     })
     .optional()
     .describe(
-      "What the row can say for the reader beyond the push's nameless words, only where they may already see it: a friend request's asker and a message request's sender (full name; photo, else `initial`) while it waits; a match's room pseudonym (also as `context`); a crew's emblem seed, with `context` naming the Mix's room or the inviting crew while the reader may see them; an event's cover. Absent when it cannot be resolved: draw the kind's own tile. `stack` is not sent."
+      "What the row can say for the reader beyond the push's nameless words, only where they may already see it: a friend request's asker and a message request's sender (full name; photo, else `initial`) while it waits; a match's room pseudonym (also as `context`), of an account that can be reached; a crew's emblem seed, with `context` naming the Mix's room or the inviting crew while the reader may see them; an event's cover. Absent when it cannot be resolved: draw the kind's own tile. `stack` is not sent."
     ),
   open: z
     .boolean()
     .optional()
     .describe(
-      "Sent for `friend_request`, `crew_invite`, `message_request` and `board_request`: whether it is still the reader's to answer. false once accepted, declined, dismissed, withdrawn, or gone."
+      "Sent for `friend_request`, `crew_invite`, `message_request`, `board_request` and `reveal_request`: whether it is still the reader's to answer. false once accepted, declined, dismissed, withdrawn, or gone, or once its sender cannot be reached."
     ),
 })
 

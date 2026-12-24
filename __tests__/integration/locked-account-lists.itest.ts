@@ -223,6 +223,27 @@ describe("lists show a stamped account as they show an erased one", () => {
     expect(await opened(ofMinor)).toEqual([false, false, false])
   })
 
+  it("the bell's match rows, and a request there to swap names", async () => {
+    const c = await cast("ll-bell")
+    const rowsWith = async (other: Person) => {
+      const theirs = conversationPair(c.viewer.id, other.id)[0] === other.id ? "user1" : "user2"
+      // They tapped Swap names and the viewer has not: the request waits on the viewer.
+      const conversationId = await conversationOf(c.viewer, other, { [`${theirs}_pseudonym`]: "Heron", [`${theirs}_revealed`]: true })
+      return ["match", "reveal_request"].map((kind) => ({ id: randomUUID(), kind, payload: { conversationId } }))
+    }
+    const [ofAdult, ofMinor] = [await rowsWith(c.adult), await rowsWith(c.minor)]
+    const shown = async (rows: { id: string }[]) => {
+      const decorated = await decorateNotifications(c.viewer.id, rows as never)
+      return rows.map((r) => decorated.get(r.id))
+    }
+    const waiting = [{ display: { context: "Heron", visual: { type: "creature", pseudonym: "Heron" } } }, { open: true }]
+    expect(await shown(ofMinor)).toEqual(waiting)
+    await stamp(c.minor)
+
+    expect(await shown(ofMinor)).toEqual([undefined, { open: false }])
+    expect(await shown(ofAdult)).toEqual(waiting)
+  })
+
   it("GET /conversations", async () => {
     const c = await cast("ll-inbox")
     const [withAdult, withMinor, withGone] = [await conversationOf(c.viewer, c.adult), await conversationOf(c.viewer, c.minor), await conversationOf(c.viewer, c.gone)]
@@ -916,7 +937,7 @@ describe("a crew's, a Lobby post's and a Blend's room list nobody who is locked"
     }
     const card = async (id: string) => {
       const ref = idForViewer(c.viewer.id, { kind: "board_post", groupId: roomId }, id)
-      return call(userCardRoute.GET, `/api/mobile/users/${ref}`, c.viewer, { params: { userId: ref } })
+      return call(profileRoute.GET, `/api/mobile/profiles/${ref}`, c.viewer, { params: { userId: ref } })
     }
     expect(await others()).toEqual({ names: [craneOf(c.adult), craneOf(c.minor)].sort(), count: 2 })
     expect((await card(c.minor.id)).body.data.name).toBe(craneOf(c.minor))

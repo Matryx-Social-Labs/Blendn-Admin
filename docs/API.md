@@ -854,7 +854,8 @@ event's change and a report's outcome have no switch here. Stored as
     the same kind with `data.kind: "crew_plan"` and is not an arrival: no `title`, its
     stored words stand (SCRUM-1098).
   - `match`: `visual` `{ type: "creature", pseudonym }`, the other side's room
-    pseudonym, and `context` the same pseudonym. Never a name or a photo.
+    pseudonym, and `context` the same pseudonym. Never a name or a photo. No
+    `display` for an account nobody can reach (`REACHABLE`).
   - `crew_invite`, `crew_here`: `visual` `{ type: "emblem", seed }`, the crew's
     `emblem_seed`; `blend`: the Mix's id as the seed.
   - `context` (S-2, 2026-10-24) names the counterpart by the name the reader
@@ -879,10 +880,11 @@ event's change and a report's outcome have no switch here. Stored as
   - **Not sent:** `stack` (nothing aggregates rows yet), and `context` on event
     rows (the app already writes "{event} · {when}"). A row the server cannot resolve (the request
     is gone, the event deleted) carries no `display`: draw the kind's own tile.
-- **`open`**, for `friend_request`, `crew_invite`, `message_request` and
-  `board_request`: whether it is still the reader's to answer (a `crew_invite`:
+- **`open`**, for `friend_request`, `crew_invite`, `message_request`,
+  `board_request` and `reveal_request`: whether it is still the reader's to answer (a `crew_invite`:
   whether the Crews screen would list it, the same rule as its `context`). `false` once it is
-  accepted, declined, dismissed, withdrawn or gone; absent on every other kind.
+  accepted, declined, dismissed, withdrawn or gone, or its sender cannot be reached
+  (`REACHABLE`); absent on every other kind.
 - **`data.reason`** on `event_update` and `event_changed`: `cancelled`, `time` or
   `venue`, the most important when several moved (`data.changed` has them all,
   comma-joined). A reminder ("Starting in about an hour") carries none.
@@ -4820,8 +4822,8 @@ Authors are pseudonyms, the same handle the room uses, so somebody who posts and
 then talks in the room is recognisably the same person *at that event* and
 nowhere else. `requestCount` is a number and never a list: how many have asked
 is useful, naming them would disclose who is looking for company to everyone
-browsing. It counts the askers who can be reached (`REACHABLE`), the ones
-`GET /board/requests` lists, and `filter=replies` goes by them too.
+browsing. It counts only askers who can be reached (`REACHABLE`), and
+`filter=replies` goes by them too.
 
 #### One lifecycle (SCRUM-1026)
 
