@@ -233,14 +233,21 @@ export function hostOf(url: string | undefined): string {
   }
 }
 
+/** Why this is not a database URL to ask about, or null when it is. */
+export function urlRefusal(url: string | undefined): string | null {
+  return /^postgres(ql)?:\/\//.test(url ?? "") ? null : "DATABASE_URL must be a postgres:// or postgresql:// URL."
+}
+
 /** Why this database must not get the accounts, or null when it may. */
 export function environmentRefusal(env: Env): string | null {
+  const badUrl = urlRefusal(env.DATABASE_URL)
+  if (badUrl) return badUrl
   const name = env.RAILWAY_ENVIRONMENT_NAME
   if (name === "staging") return null
   if (!name && LOCAL_HOSTS.has(hostOf(env.DATABASE_URL))) return null
   return (
     `${name ? `Railway environment "${name}"` : hostOf(env.DATABASE_URL)} is neither staging nor a local database. ` +
-    "For staging, set RAILWAY_ENVIRONMENT_NAME=staging. For a local database, set a DATABASE_URL that names this machine and no other host."
+    "For staging, set RAILWAY_ENVIRONMENT_NAME=staging. For a local database, leave RAILWAY_ENVIRONMENT_NAME unset and set a DATABASE_URL that names this machine and no other host."
   )
 }
 

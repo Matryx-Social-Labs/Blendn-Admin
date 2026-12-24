@@ -359,8 +359,9 @@ moves from `no_signal` to `ok` with a `rankableShare` around 0.8.
 
 **Two guards.** The script refuses any database that is not staging or on this
 machine, `--clean` included, and it requires `SEED_ROOM=yes`. It needs
-`RAILWAY_ENVIRONMENT_NAME=staging`, or a `DATABASE_URL` that names this machine
-and no other host. `seed-volume.ts` asks the same question.
+`RAILWAY_ENVIRONMENT_NAME=staging`, or that name unset and a `DATABASE_URL` that
+names this machine and no other host. Either way the URL starts with
+`postgres://` or `postgresql://`. `seed-volume.ts` asks the same question.
 
 Never on production. The accounts use `@blendn.invalid` addresses and a shared
 password, and they would appear in real rooms.
