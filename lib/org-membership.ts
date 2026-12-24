@@ -195,9 +195,8 @@ export async function actorFor(user: {
  *
  * ## The bug this exists to make unrepresentable
  *
- * The deleted `maySponsorFor` answered "does **any** org you belong to hold the flag".
- * A `placesAtEvent` written the same way answers "does **any** org you belong to
- * have a placement". Pass both to `canBroadcast` as separate booleans and a
+ * One check asked "does **any** org you belong to hold the flag", another "does
+ * **any** org you belong to have a placement". Pass both to `canBroadcast` as separate booleans and a
  * person who is staff at Org A (flag, no placement) and Org B (placement, no
  * flag) satisfies the check while neither organisation is entitled to send.
  *
@@ -253,32 +252,6 @@ export async function resolveSponsorGrant(
 
   if (!org) return null
   return { orgId: org.id, maySponsor: true, placesAtEvent: true }
-}
-
-/**
- * Which of these events this actor's orgs place at, in one query.
- *
- * `resolveSponsorGrant` is correct for one event and wrong in a loop — a
- * sponsor dashboard listing forty placements would issue forty queries. This is
- * the list-context answer; it deliberately does NOT return a grant, because a
- * grant is an authorization decision about one event and this is a filter.
- */
-export async function placesAtEventBulk(
-  actor: { role: user_role; orgIds: string[] },
-  eventIds: string[]
-): Promise<Set<string>> {
-  if (actor.orgIds.length === 0 || eventIds.length === 0) return new Set()
-
-  const rows = await db.event_sponsors.findMany({
-    where: {
-      event_id: { in: eventIds },
-      status: "approved",
-      sponsor: { org_id: { in: actor.orgIds }, deleted_at: null, merged_into: null },
-    },
-    select: { event_id: true },
-    distinct: ["event_id"],
-  })
-  return new Set(rows.map((r) => r.event_id))
 }
 
 /**

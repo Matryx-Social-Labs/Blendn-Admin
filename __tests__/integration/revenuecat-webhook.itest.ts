@@ -646,33 +646,18 @@ describe("held to this environment and to what Blendn+ is (MN-U05)", () => {
     }
   })
 
-  it("App Review: in production a listed review account's sandbox purchase is credited and audited; nobody else's, and none with the list empty", async () => {
+  it("App Review: a listed review account's sandbox purchase in production is refused like anybody's (STORE-14)", async () => {
     const reviewer = await fresh("rc-reviewer")
-    const other = await fresh("rc-other")
     process.env.RAILWAY_ENVIRONMENT_NAME = "production"
+    process.env.REVIEW_ACCOUNT_IDS = reviewer
     try {
-      delete process.env.REVIEW_ACCOUNT_IDS
-      const unlisted = newTxn()
-      expect((await post(rc("INITIAL_PURCHASE", { user: reviewer, txn: unlisted, at: T0 }))).json).toMatchObject({ refused: "wrong_environment" })
-      expect(await rowsFor(unlisted)).toHaveLength(0)
-
-      // Spaces as an operator would paste them.
-      process.env.REVIEW_ACCOUNT_IDS = ` ${reviewer} , someone-else`
-      const credited = newTxn()
-      expect((await post(rc("INITIAL_PURCHASE", { user: reviewer, txn: credited, at: T0 }))).json.applied).toBe(true)
-      expect(await rowsFor(credited)).toHaveLength(1)
-      const audit = await db.audit_logs.findFirst({ where: { resource_id: reviewer, action: "review.bypass" } })
-      expect(audit?.details).toMatchObject({ bypass: "sandbox_purchase", type: "INITIAL_PURCHASE" })
-
-      const notListed = newTxn()
-      expect((await post(rc("INITIAL_PURCHASE", { user: other, txn: notListed, at: T0 }))).json).toMatchObject({ refused: "wrong_environment" })
-      expect(await rowsFor(notListed)).toHaveLength(0)
-      // A transfer is not a purchase: still held to the environment.
-      expect((await post(transfer([other], [reviewer], T0, { app_user_id: reviewer }))).json).toMatchObject({ refused: "wrong_environment" })
+      const txn = newTxn()
+      expect((await post(rc("INITIAL_PURCHASE", { user: reviewer, txn, at: T0 }))).json).toMatchObject({ refused: "wrong_environment" })
+      expect(await rowsFor(txn)).toHaveLength(0)
+      expect(await db.audit_logs.count({ where: { resource_id: reviewer, action: "review.bypass" } })).toBe(0)
     } finally {
       delete process.env.RAILWAY_ENVIRONMENT_NAME
       delete process.env.REVIEW_ACCOUNT_IDS
-      await db.audit_logs.deleteMany({ where: { resource_id: { in: [reviewer, other] } } })
     }
   })
 

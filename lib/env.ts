@@ -209,9 +209,9 @@ const envSchema = z.object({
   /**
    * App Review aid, OFF unless set (DEPLOYMENT.md § 7). Comma-separated USER IDS
    * (never emails: anybody can sign up with an address) of accounts that skip
-   * the check-in geofence at events marked `review_demo`, see Blendn+ as gated,
-   * and have sandbox store purchases credited in production. `seed:review`
-   * prints the id. Every bypass is logged and audited. Empty: nothing changes.
+   * the check-in geofence at events marked `review_demo`, and nothing else.
+   * `seed:review` prints the id. Every bypass is logged and audited. Empty:
+   * nothing changes.
    */
   REVIEW_ACCOUNT_IDS: z.string().optional(),
 

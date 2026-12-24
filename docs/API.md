@@ -145,6 +145,11 @@ not `attendee`, checked after the password so the route is not an oracle:
 A staff session that existed before this rule ends at its next refresh — at
 most one access-token lifetime (15 minutes) after deploy.
 
+A removal that takes somebody's last organisation membership makes them an
+`attendee` again (an admin stays an admin), and these routes then answer them as
+one. A membership of any other organisation, a suspended one too, keeps the role
+and the 403.
+
 ### A suspended account
 
 Every route that issues a token — `signin`, `google`, `apple`, `refresh` and
@@ -4714,7 +4719,6 @@ Messages go through a **pre-emit** pipeline — moderation runs before the messa
 1. **Spam check** (sync, blocks before save) — burst rate (5 msgs/10s), duplicate detection, link density (max 2)
 2. **Keyword filter** (sync, before save, <1ms) — Exact-match wordlists for English + 8 Indian languages. If matched, message saved as hidden and never broadcast.
 3. **OpenAI Moderation API** (pre-emit, 1s timeout) — Multilingual AI detection for hate, harassment, sexual, violence, self-harm. If caught within 1s, message hidden before broadcast. If timeout, emitted and falls back to async, except in an event room with more than 200 checked in, which waits for the verdict (up to 8s) and refuses the send (`503 MODERATION_UNAVAILABLE`) without one.
-4. **Image moderation** (async, if applicable) — OpenAI omni-moderation for images
 
 Thresholds: `>=0.70` confidence → auto-hide, `>=0.40` → flag for review. Auto-mute after 3 hidden abusive messages in 1 hour (a message hidden only for a contact detail or a swear word does not count; a slur, or the model judging the line abusive, does). Auto-unmute after 1 hour with no new violations (checked on next send attempt).
 

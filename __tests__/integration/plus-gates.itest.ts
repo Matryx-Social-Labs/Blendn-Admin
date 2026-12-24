@@ -138,6 +138,20 @@ describe("Go Live 'stay' (the stay-live gate)", () => {
     expect((await goLive(other.token, v, { minutes: 20 })).status).toBe(200)
   })
 
+  it("is open to a listed App Review account in launch season, which is sold nothing that is free for everybody (STORE-14)", async () => {
+    const v = await venue()
+    const reviewer = await person()
+    process.env.REVIEW_ACCOUNT_IDS = reviewer.id
+    try {
+      const res = await plusRoute.GET(req("/api/mobile/me/plus", reviewer.token))
+      expect((await res.json()).data).toMatchObject({ active: false, gated: false })
+      const stay = await goLive(reviewer.token, v, { stay: true })
+      expect([stay.status, stay.json.errorCode]).toEqual([200, undefined])
+    } finally {
+      delete process.env.REVIEW_ACCOUNT_IDS
+    }
+  })
+
   it("opens to Plus and to a live Night Pass, and not to one that ended", async () => {
     process.env.PLUS_GATING = "Bengaluru"
     const v = await venue()

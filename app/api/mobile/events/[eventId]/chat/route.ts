@@ -904,12 +904,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
        */
       if (!examinedInline) {
         // The check already in flight is the pipeline's text check: one call per message.
-        void moderateMessage(message.id, content, type, authUser.userId, chatGroup.id, undefined, pendingText)
+        void moderateMessage(message.id, content, authUser.userId, chatGroup.id, pendingText)
       }
     } catch {
       timing.raced()
       timing.log()
-      void moderateMessage(message.id, content, type, authUser.userId, chatGroup.id, undefined, pendingText)
+      void moderateMessage(message.id, content, authUser.userId, chatGroup.id, pendingText)
     }
 
     // Mark clean if passed all checks

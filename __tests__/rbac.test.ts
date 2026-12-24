@@ -1,7 +1,5 @@
 import {
   canAccessDashboard,
-  canSendSystemMessages,
-  canSendPushNotifications,
   mayManageBilling,
   mayManageVenueBilling,
   maySendVenueOffers,
@@ -26,20 +24,6 @@ describe("canAccessDashboard", () => {
 
   it("keeps attendees out — they are mobile-only", () => {
     expect(canAccessDashboard("attendee")).toBe(false)
-  })
-})
-
-describe("admin-only capabilities", () => {
-  it("restricts system messages and push notifications to app_admin", () => {
-    // These are platform-voice actions: a system message appears as Blend'n
-    // itself, and a push lands on every attendee's phone. Neither scopes to
-    // ownership, so neither belongs in eventPermissions.
-    for (const role of ["organizer", "venue_owner", "attendee"] as const) {
-      expect(canSendSystemMessages(role)).toBe(false)
-      expect(canSendPushNotifications(role)).toBe(false)
-    }
-    expect(canSendSystemMessages("app_admin")).toBe(true)
-    expect(canSendPushNotifications("app_admin")).toBe(true)
   })
 })
 
