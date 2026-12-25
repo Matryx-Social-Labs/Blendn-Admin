@@ -35,14 +35,24 @@ export const SWEEP_INTERVAL_MS = 5 * 60 * 1000
  * on that would empty the room on the organiser's screen and read as an
  * evacuation.
  *
- * So past this share, the pass acts on **nobody** and raises an alert instead.
- * The organiser is told the count is unreliable rather than handed a wrong one,
- * which is the whole difference between a useful number and a dangerous one.
+ * So past this share, the pass checks out **none of them** and holds them for
+ * `DEPARTURE_HOLD_MS`. The trip is logged.
  *
  * 25% is a starting point, not a finding. Every trip is logged so the first
  * real event tells us the right number.
  */
 export const MASS_CHECKOUT_THRESHOLD = 0.25
+
+/**
+ * How long a tripped guard holds the people it held: three passes.
+ *
+ * The hold is a time on each row (`departure_prompted_at`), so it survives a
+ * restart, and it ends. Without an end the same people were counted again every
+ * pass, the guard tripped again, and nobody left the count until the day was
+ * over (SCRUM-1331). A phone that answers from inside in that time clears its
+ * own mark and stays; whoever is still out when it runs out is checked out.
+ */
+export const DEPARTURE_HOLD_MS = 3 * SWEEP_INTERVAL_MS
 
 /**
  * How many departures it takes before "a lot at once" means anything.
@@ -91,7 +101,7 @@ export const MAX_EVENTS_PER_SWEEP = 200
 export interface SweepResult {
   examined: number
   checkedOut: number
-  /** Events where the guard tripped and nothing was done. */
+  /** Events where the guard tripped this pass, and the departures it counted were held. */
   guarded: string[]
   /**
    * Sessions closed because their occurrence ended and no check-in row was left
@@ -179,6 +189,7 @@ async function sweepRooms(
       kind: true,
       last_seen_at: true,
       left_area_at: true,
+      departure_prompted_at: true,
       occurrence: { select: { end_time: true } },
       event: { select: { ...fenceSelect } },
     },
@@ -235,12 +246,15 @@ async function sweepRooms(
      * The guard. Deliberately does not apply to `occurrence_ended` — a finished
      * event emptying its room is expected, not a signal, and refusing to close
      * it would leave every attendee checked in for ever.
+     *
+     * Somebody already held is not counted again: a trip is about the people
+     * who went since, and the held ones only wait for their hold to run out.
      */
-    const departures = toCheckOut.filter((d) => d.decision.reason !== "occurrence_ended")
-    if (
+    const departures = toCheckOut.filter((d) => d.decision.reason !== "occurrence_ended" && !d.row.departure_prompted_at)
+    const tripped =
       departures.length >= MASS_CHECKOUT_FLOOR &&
       departures.length / (roomSize.get(eventId) ?? rows.length) > MASS_CHECKOUT_THRESHOLD
-    ) {
+    if (tripped) {
       result.guarded.push(eventId)
       logger.warn("Presence sweep guarded: too many departures at once", {
         eventId,
@@ -250,17 +264,25 @@ async function sweepRooms(
         floor: MASS_CHECKOUT_FLOOR,
         hint: "venue signal loss looks identical to everyone leaving; count is unreliable",
       })
-      // Still close out anyone whose day simply ended.
-      for (const d of toCheckOut.filter((x) => x.decision.reason === "occurrence_ended")) {
-        pending.occurrence_ended.push({ id: d.row.id, at: now })
-      }
-      continue
+      // Not a row whose phone answered from inside since the read above: that ping cleared `left_area_at`.
+      await db.$executeRaw`
+        UPDATE event_check_ins SET departure_prompted_at = ${now}
+         WHERE id = ANY(${departures.map((d) => d.row.id)}::uuid[]) AND status = 'checked_in' AND left_area_at IS NOT NULL`
+        // One room's failed write must not stop the other rooms' pass: these are held now all the same, and the next pass trips again.
+        .catch((error: unknown) =>
+          logger.error("Presence guard's hold not written", { eventId, error: error instanceof Error ? error.message : String(error) })
+        )
     }
 
-    for (const { row, decision } of decisions) {
-      if (decision.action === "auto_checkout") {
-        pending[decision.reason === "occurrence_ended" ? "occurrence_ended" : "left_area"].push({ id: row.id, at: now })
+    for (const { row, decision } of toCheckOut) {
+      if (decision.reason === "occurrence_ended") {
+        pending.occurrence_ended.push({ id: row.id, at: now })
+        continue
       }
+      // At the hold exactly they go; a pass that lands a millisecond short of it leaves them to the next one.
+      const heldSince = row.departure_prompted_at ?? (tripped ? now : null)
+      if (heldSince && now.getTime() - heldSince.getTime() < DEPARTURE_HOLD_MS) continue
+      pending.left_area.push({ id: row.id, at: now })
     }
   }
 
