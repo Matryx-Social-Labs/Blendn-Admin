@@ -91,6 +91,42 @@ describe("the stored row does not keep what somebody wrote", () => {
   })
 })
 
+describe("a crew's line in the bell says how many, the push says who (SCRUM-1816)", () => {
+  const HOLD = " Hold to Blend’n when you get there."
+  const PLAN = "Someone in your crew wants to go together. Open the crew to see the night."
+  const line = (body: string, data: Record<string, string | undefined> = {}) => storedBodyFor("crew_here", body, { type: "crew_here", ...data })
+
+  it.each([
+    ["a plan", "Priya wants to go together. Open the crew to see the night.", { kind: "crew_plan" }, PLAN],
+    ["one in", `Priya is in.${HOLD}`, { count: "1" }, `1 of your crew is in.${HOLD}`],
+    ["two in", `Priya and Arjun are in.${HOLD}`, { count: "2" }, `2 of your crew are in.${HOLD}`],
+    ["two in, for a reader who is in already", "Priya and Arjun are in.", { count: "2" }, "2 of your crew are in."],
+    ["a whole crew in", `Priya, Arjun and 22 others are in.${HOLD}`, { count: "24" }, `24 of your crew are in.${HOLD}`],
+  ])("%s", (_, body, data, stored) => {
+    expect(line(body, data)).toBe(stored)
+  })
+
+  it.each(["", "0", "-1", "1.5", "2e3", "0x2", "many", "10000"])("says one is in when the count is %j", (count) => {
+    expect(line(`Priya and Arjun are in.${HOLD}`, { count })).toBe(`1 of your crew is in.${HOLD}`)
+  })
+
+  it("says one is in when there is no count, and with no data at all", () => {
+    expect(line("Priya is in.")).toBe("1 of your crew is in.")
+    expect(storedBodyFor("crew_here", "Priya is in.")).toBe("1 of your crew is in.")
+  })
+
+  it("is one of the lines the migration of the stored ones knows, whatever the count", () => {
+    const sql = readFileSync(join(__dirname, "..", "prisma", "migrations", "20261225120000_crew_bell_lines_say_how_many", "migration.sql"), "utf8")
+    const known = new RegExp(/!~ '([^']+)'/.exec(sql)![1])
+    // Control: the push's own words are not.
+    expect("Priya is in.").not.toMatch(known)
+    for (const data of [{ kind: "crew_plan" }, {}, { count: "many" }, { count: "1" }, { count: "2" }, { count: "9999" }]) {
+      expect(line("Priya is in.", data)).toMatch(known)
+      expect(line(`Priya is in.${HOLD}`, data)).toMatch(known)
+    }
+  })
+})
+
 describe("redaction is actually wired into both write paths", () => {
   /*
    * The unit tests above pass whether or not anybody calls `storedBodyFor` —
