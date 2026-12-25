@@ -1,4 +1,5 @@
 import { resetSeededSocial } from "../../scripts/seed-reset"
+import { STAFF_ACCOUNTS } from "../../scripts/test-accounts"
 
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
@@ -7,6 +8,8 @@ import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
  * but deleted the night's whole room, and with it a real person's membership and messages. It now resets the rows
  * of the seed's accounts and the QA set only, keeps a room a real person is in, and says how many rows it left
  * (SCRUM-1599). Real is `realPersonWhere` (scripts/test-accounts.ts), as for the delete guard (SCRUM-1596).
+ * The staff accounts older seeds put on these nights are on no list the seed passes, so the reset names them itself
+ * (SCRUM-1650).
  */
 
 const users: string[] = []
@@ -96,4 +99,54 @@ it.each([
 
   expect(result.roomId).toBe(n.roomId)
   expect(result.left[kind]).toBe(1)
+})
+
+/** One row of each kind the reset clears by event: RSVP, favourite, rating, match preference, presence, check-in. */
+async function everyKind(n: { id: string; occurrenceId: string }, userId: string) {
+  const row = { event_id: n.id, user_id: userId }
+  await db.event_rsvps.create({ data: { ...row, status: "going" } })
+  await db.event_favorites.create({ data: row })
+  await db.event_ratings.create({ data: { ...row, rating: 4 } })
+  await db.event_match_preferences.create({ data: { ...row, intent: ["friendship"] } })
+  await db.presence_sessions.create({ data: { ...row, occurrence_id: n.occurrenceId, arrived_at: new Date() } })
+  await db.event_check_ins.create({ data: { ...row, occurrence_id: n.occurrenceId, status: "checked_in", check_in_time: new Date() } })
+}
+
+const everyKindOf = (eventId: string, userIds: string[]) => {
+  const where = { event_id: eventId, user_id: { in: userIds } }
+  return Promise.all([
+    db.event_rsvps.findMany({ where }),
+    db.event_favorites.findMany({ where }),
+    db.event_ratings.findMany({ where }),
+    db.event_match_preferences.findMany({ where }),
+    db.presence_sessions.findMany({ where }),
+    db.event_check_ins.findMany({ where }),
+  ])
+}
+
+it("clears every row older seeds wrote as a staff account on this night, by exact address, and nobody else's", async () => {
+  const n = await night()
+  const otherNight = await night()
+  const staff: string[] = []
+  for (const email of STAFF_ACCOUNTS) {
+    const id = testId("reset_staff")
+    await db.user.create({ data: { id, email, name: "Staff" } })
+    users.push(id)
+    staff.push(id)
+    await everyKind(n, id)
+  }
+  await db.event_rsvps.create({ data: { event_id: otherNight.id, user_id: staff[0], status: "going" } })
+  // A real person on the same mail domain: the list is addresses, never a pattern.
+  const guest = testId("reset_guest_same_domain")
+  await db.user.create({ data: { id: guest, email: `${guest}@blendn.app`, name: "Guest" } })
+  users.push(guest)
+  await everyKind(n, guest)
+  const before = await everyKindOf(n.id, [guest])
+
+  const result = await resetSeededSocial(db, n.id, [], n.organiser)
+
+  expect((await everyKindOf(n.id, staff)).map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0])
+  expect(await everyKindOf(n.id, [guest])).toEqual(before)
+  expect(await db.event_rsvps.count({ where: { event_id: otherNight.id, user_id: staff[0] } })).toBe(1)
+  expect(result).toEqual({ roomId: null, left: { rsvps: 1, going: 1, checkIns: 1, members: 0, messages: 0 } })
 })
