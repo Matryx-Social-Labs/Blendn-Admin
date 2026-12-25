@@ -35,6 +35,16 @@ export function decisionFrom<const T extends readonly [string, ...string[]]>(all
 }
 
 /**
+ * A role or status argument as one of its enum's values, or `refusal`. Call it
+ * in a server action before comparing or writing one.
+ */
+export function enumFrom<T extends string>(values: Record<string, T>, value: unknown, refusal: string): T {
+  const found = Object.values(values).find((v) => v === value)
+  if (found === undefined) throw new Refusal(refusal)
+  return found
+}
+
+/**
  * The reason, trimmed: required (at least `MIN_REASON_LENGTH` characters) when
  * `required`, otherwise kept if given. Anything but a string is no reason.
  */

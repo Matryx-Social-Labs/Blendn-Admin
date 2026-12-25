@@ -26,7 +26,7 @@ interface Match {
  * address you signed in with.
  */
 export function JoinRequest() {
-  const [state, setState] = useState<{ domain: string | null; matches: Match[] } | null>(null)
+  const [state, setState] = useState<{ domain: string | null; matches: Match[]; unconfirmed?: boolean } | null>(null)
   const [pending, start] = useTransition()
 
   useEffect(() => {
@@ -76,7 +76,9 @@ export function JoinRequest() {
         icon={<IconBuilding />}
         title="No organisation"
         description={
-          state.domain
+          state.unconfirmed
+            ? "Your account isn't attached to an organisation, and your email address isn't confirmed. Ask a colleague to invite you, or apply to host at /apply."
+            : state.domain
             ? `Your account isn't attached to an organisation, and no organisation has verified ${state.domain}. Ask a colleague to invite you, or apply to host at /apply.`
             : "Your account isn't attached to an organisation. Ask a colleague to invite you, or apply to host at /apply."
         }

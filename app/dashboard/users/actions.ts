@@ -9,7 +9,8 @@ import { requireAdmin } from "@/lib/current-user"
 import { auditInTx } from "@/lib/audit-log"
 import { COMPANY, isStaffEmail } from "@/lib/company"
 import { ageFrom } from "@/lib/age"
-import type { user_role } from "@prisma/client"
+import { user_role } from "@prisma/client"
+import { enumFrom } from "@/lib/decision"
 import { SYSTEM_USER_ID } from "@/lib/event-kind"
 import { activeMembership } from "@/lib/org-membership"
 
@@ -384,8 +385,9 @@ export async function updateUser(
 /** How long a request to make someone an admin waits for a second admin (SCRUM-1240). Exactly 24 h old has lapsed. */
 const ADMIN_REQUEST_MS = 24 * 60 * 60 * 1000
 
-export async function updateUserRole(id: string, role: user_role): Promise<{ success: true; pending?: true }> {
+export async function updateUserRole(id: string, roleArg: user_role): Promise<{ success: true; pending?: true }> {
   const admin = await requireAdmin()
+  const role = enumFrom(user_role, roleArg, "Choose a role from the list.")
   const before =
     id === SYSTEM_USER_ID
       ? null

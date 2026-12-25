@@ -21,7 +21,15 @@ import { isUuid, readJson } from "@/lib/api-input"
  * request is not "let me into any company I can name", it is "I have an address
  * at a domain this company proved it controls". The org's own admin still
  * decides, and approval grants `staff` and nothing more.
+ *
+ * The address has to be confirmed. A colleague whose address is not comes in by
+ * an emailed invite instead.
  */
+
+const UNCONFIRMED = "Your email address isn’t confirmed. Ask a colleague to invite you instead."
+
+const emailConfirmed = async (userId: string): Promise<boolean> =>
+  (await db.user.findUnique({ where: { id: userId }, select: { emailVerified: true } }))?.emailVerified != null
 
 export async function GET() {
   const session = await getAuth()
@@ -29,6 +37,7 @@ export async function GET() {
 
   const domain = emailDomain(session.user.email)
   if (!domain) return NextResponse.json({ matches: [], domain: null })
+  if (!(await emailConfirmed(session.user.id))) return NextResponse.json({ matches: [], domain, unconfirmed: true })
 
   const [claims, existing] = await Promise.all([
     db.organisation_domains.findMany({
@@ -69,6 +78,8 @@ export async function POST(req: NextRequest) {
 
     const domain = emailDomain(session.user.email)
     if (!domain) return NextResponse.json({ error: "Invalid email address." }, { status: 400 })
+
+    if (!(await emailConfirmed(session.user.id))) return NextResponse.json({ error: UNCONFIRMED }, { status: 403 })
 
     // Re-checked server-side. The GET is a convenience; this is the gate.
     const claim = await db.organisation_domains.findFirst({
