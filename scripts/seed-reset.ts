@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client"
-import { qaAccountWhere, realPersonWhere } from "./test-accounts"
+import { qaAccountWhere, realPersonWhere, STAFF_ACCOUNTS } from "./test-accounts"
 
 type ResetDb = Pick<
   PrismaClient,
@@ -24,12 +24,13 @@ export type SeedReset = {
 
 /**
  * `seed-blr-scenarios --apply`: clear one scenario event's social rows before it is seeded again, the seed's own
- * accounts' (`seedUserIds`) and in the room the QA set's, and nobody else's (SCRUM-1599). A room with only the QA
- * set in it is deleted whole, as before; one a real person is in is kept, without the QA set's members and messages.
+ * accounts' (`seedUserIds`), what older seeds wrote as `STAFF_ACCOUNTS` (SCRUM-1650), and in the room the QA set's;
+ * nobody else's (SCRUM-1599). A room with only the QA set in it is deleted whole, as before; one a real person is in
+ * is kept, without the QA set's members and messages.
  * What hangs on a QA message goes with it, a real person's reaction, poll vote or flag included; a reply to one stays.
  */
 export async function resetSeededSocial(db: ResetDb, eventId: string, seedUserIds: string[], organiserId: string): Promise<SeedReset> {
-  const seed = { event_id: eventId, user_id: { in: seedUserIds } }
+  const seed = { event_id: eventId, OR: [{ user_id: { in: seedUserIds } }, { user: { email: { in: [...STAFF_ACCOUNTS] } } }] }
   await db.event_rsvps.deleteMany({ where: seed })
   await db.event_favorites.deleteMany({ where: seed })
   await db.event_ratings.deleteMany({ where: seed })
