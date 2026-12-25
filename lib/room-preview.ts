@@ -1,4 +1,4 @@
-import { hiddenInRooms } from "@/lib/room-people"
+import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import { hereNowFor, type HereNow } from "@/lib/attendee-counts"
 import { db } from "@/lib/db"
 import { hereNowWhere } from "@/lib/event-kind"
@@ -96,7 +96,7 @@ export async function roomPreview(eventId: string, viewerId: string): Promise<Ro
         // `is: null` spelled out, as on the roster: a relation filter alone
         // reads a missing profile row as false and would drop that person.
         user: {
-          suspended_at: null,
+          ...REACHABLE,
           OR: [{ profile: { is: null } }, { profile: { show_online: true } }],
         },
       },

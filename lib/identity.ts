@@ -607,6 +607,16 @@ export async function nonEventRoomCard(
 }
 
 /**
+ * An account a crew's room names and pictures: not deleted, and not locked as
+ * known to be under 18. A suspended one is. `NOT … is`, as in `REACHABLE`
+ * (lib/room-people.ts), so a missing profile row reads as no lock.
+ */
+const NAMED_IN_CREW = {
+  deletedAt: null,
+  NOT: { profile: { is: { under_18_since: { not: null } } } },
+} satisfies Prisma.UserWhereInput
+
+/**
  * The name each of these people goes by in a room, for every surface that
  * prints one there — the history, the live message, typing, the roster, the
  * reply push — so they cannot disagree (plan v2 §6/§7).
@@ -623,8 +633,9 @@ export async function nonEventRoomCard(
  *   who may be recognised there is `visibleInRoom`'s question, asked by the
  *   roster and the deck, not by the chat.
  *
- * Unknown people (no row, an erased account) fall back to "Attendee" in a
- * pseudonymous room and "Someone" in a crew's, never to anything identifying.
+ * People with no name to give (no row; in a crew's room, not `NAMED_IN_CREW`)
+ * fall back to "Attendee" in a pseudonymous room and "Someone" in a crew's,
+ * never to anything identifying.
  */
 export async function namesInRoom(
   room: { id: string; kind: "event" | "crew" | "blend" | "board_post" },
@@ -634,12 +645,10 @@ export async function namesInRoom(
   if (ids.length === 0) return new Map()
   if (room.kind === "crew") {
     const people = await db.user.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, name: true, deletedAt: true, profile: { select: { name: true } } },
+      where: { id: { in: ids }, ...NAMED_IN_CREW },
+      select: { id: true, name: true, profile: { select: { name: true } } },
     })
-    const named = new Map(
-      people.map((p) => [p.id, p.deletedAt ? UNNAMED : firstName(p.profile?.name || p.name || UNNAMED)])
-    )
+    const named = new Map(people.map((p) => [p.id, firstName(p.profile?.name || p.name || UNNAMED)]))
     return new Map(ids.map((id) => [id, named.get(id) ?? UNNAMED]))
   }
   // A Blend's people go by their names in the event's room; anything else by its own rows.
@@ -660,7 +669,8 @@ export async function namesInRoom(
 /**
  * Each of these people's photo in a crew's room (SCRUM-812): the main photo
  * on their account, for a room that already names them by first name. Not for
- * a member who chose "keep me anonymous" in this crew, and never for any other
+ * a member who chose "keep me anonymous" in this crew, nor for an account the
+ * room does not name (`NAMED_IN_CREW`), and never for any other
  * kind of room -- a Blend's or a board post's people go by a pseudonym and a
  * creature, so a face there would undo it. People without a photo are absent.
  */
@@ -676,7 +686,7 @@ export async function crewMemberImages(
       crew: {
         select: {
           members: {
-            where: { user_id: { in: ids }, keep_me_anonymous: false, user: { deletedAt: null, image: { not: null } } },
+            where: { user_id: { in: ids }, keep_me_anonymous: false, user: { ...NAMED_IN_CREW, image: { not: null } } },
             select: { user_id: true, user: { select: { image: true } } },
           },
         },

@@ -7,6 +7,7 @@ import { blockedEitherWay } from "@/lib/conversations"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
 import { identityForRef } from "@/lib/identity"
 import { userIdFromRef } from "@/lib/room-handle"
+import { REACHABLE } from "@/lib/room-people"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import {
   successResponse,
@@ -41,12 +42,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const banned = await refRoomBanRefusal(ref, authUser.userId)
     if (banned) return banned
 
-    // The same answer as the profile and the card: a block, either way, and
-    // this person does not exist to you (SCRUM-299). This read never asked, so
-    // the person you blocked could still see what you are into, and when you
-    // added it.
+    // A block, either way, and this person does not exist to you (SCRUM-299):
+    // the empty list an id nobody has gets.
     if (authUser.userId !== userId && (await blockedEitherWay(authUser.userId, userId))) {
-      return notFoundResponse("User not found")
+      return successResponse({ interests: [] })
     }
 
     /*
@@ -60,9 +59,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { room, identified } = await identityForRef(authUser.userId, ref)
     if (room && !identified) return successResponse({ interests: [] })
 
-    // Fetch user interests
+    // Fetch user interests: none for an account nobody can reach, as for an id nobody has
     const interests = await db.user_interests.findMany({
-      where: { user_id: userId },
+      where: { user_id: userId, user: REACHABLE },
       include: {
         category: true,
       },

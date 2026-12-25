@@ -17,6 +17,7 @@ import {
 } from "./chat-window"
 import { operatesEvent } from "./org-membership"
 import type { RoomScope } from "./room-handle"
+import { REACHABLE } from "./room-people"
 
 /**
  * The door of a room of any kind (plan v2 §7, F8).
@@ -34,7 +35,7 @@ import type { RoomScope } from "./room-handle"
  *               as a withdrawn post); closed with the post, with a hidden
  *               event, and a day after the event ends, with the event's room
  *               (`chatClosesAt`, SCRUM-1026): no writes, and no reads either
- *   crew        a member of the crew now — not suspended, the crew not
+ *   crew        a member of the crew now who can be reached, the crew not
  *               dissolved. Real names inside (`namesInRoom`, lib/identity.ts)
  *   blend       one of the people here when it matched (its member rows, a
  *               snapshot) still on their side — a member of that crew, or the
@@ -109,9 +110,9 @@ function crewSelect(viewerIds: string[]) {
   return {
     select: {
       dissolved_at: true,
-      // The suspended and the erased are on no crew surface (§6 Safety).
+      // An account nobody can reach is on no crew surface (§6 Safety).
       members: {
-        where: { user_id: { in: viewerIds }, user: { suspended_at: null, deletedAt: null } },
+        where: { user_id: { in: viewerIds }, user: REACHABLE },
         select: { user_id: true },
       },
     },
@@ -147,7 +148,8 @@ function blocksWith(viewerIds: string[]) {
 /**
  * One side's crew, as the Blend door reads it for these viewers: their own
  * member rows, and every member in a block with one of them — the two things
- * the door asks of a side. Never the whole crew.
+ * the door asks of a side. Never the whole crew. A block counts whoever can be
+ * reached: whether a viewer can is asked at their check-in (`blendSelect`).
  */
 function blendSideSelect(viewerIds: string[]) {
   return {
@@ -156,7 +158,6 @@ function blendSideSelect(viewerIds: string[]) {
       hidden_at: true,
       members: {
         where: {
-          user: { suspended_at: null, deletedAt: null },
           OR: [
             { user_id: { in: viewerIds } },
             {
@@ -184,17 +185,17 @@ function blendSelect(viewerIds: string[]) {
       closes_at: true,
       closed_at: true,
       b_user_id: true,
-      // At the occurrence: a check-in there, whenever (attendance outlives presence).
+      // At the occurrence: a check-in there, whenever (attendance outlives presence), of a viewer who can be reached.
       occurrence: {
         select: {
           // The event whose room names a Blend's people (`namesInRoom`): carried so the chat list need not ask.
           event_id: true,
-          check_ins: { where: { user_id: { in: viewerIds }, check_in_time: { not: null } }, select: { user_id: true } },
+          check_ins: { where: { user_id: { in: viewerIds }, check_in_time: { not: null }, user: REACHABLE }, select: { user_id: true } },
         },
       },
       a_crew: blendSideSelect(viewerIds),
       b_crew: blendSideSelect(viewerIds),
-      b_user: { select: { suspended_at: true, deletedAt: true, ...blocksWith(viewerIds) } },
+      b_user: { select: blocksWith(viewerIds) },
     },
   }
 }
@@ -227,7 +228,7 @@ interface BlendOwner {
   occurrence: { check_ins: { user_id: string }[] }
   a_crew: BlendSide
   b_crew: BlendSide | null
-  b_user: (Blocks & { suspended_at: Date | null; deletedAt: Date | null }) | null
+  b_user: Blocks | null
 }
 
 /**
@@ -341,19 +342,20 @@ const sideBlocks = (side: BlendSide | null, userId: string) =>
  * The Blend door (plan v2 §6). Gone for everyone once it closes — on its clock,
  * whether or not the sweeper has run, or early when a side's crew dissolved or
  * was hidden. For one person: on a side (a member of that crew now, or the
- * matched person), at the occurrence, and kept apart (a block or a closed
- * conversation, C6) from nobody on the other side. A block across the sides
- * hides THAT PAIR — each is refused here — and the room goes on for everyone
- * else (D-9). Who is in it at all is the room's member rows: a snapshot of who
- * was here when it matched (C3), so the routes' "no row, no room" refuses a
- * late arrival before this is asked.
+ * matched person), at the occurrence and one who can be reached, and kept apart
+ * (a block or a closed conversation, C6) from nobody on the other side, whoever
+ * can be reached there. A block across the sides hides THAT PAIR — each is
+ * refused here — and the room goes on for everyone else (D-9). Who is in it at
+ * all is the room's member rows: a snapshot of who was here when it matched
+ * (C3), so the routes' "no row, no room" refuses a late arrival before this is
+ * asked.
  */
 function blendDenial(blend: BlendOwner | null | undefined, userId: string, now: Date = new Date()): "hidden" | "not_member" | null {
   if (!blend || blend.closed_at || blend.closes_at <= now) return "hidden"
   // A side dissolved or hidden by a moderator ends it for everyone, whether or
   // not its close has landed yet (a like racing the close cannot keep it open).
   if ([blend.a_crew, blend.b_crew].some((side) => side?.dissolved_at || side?.hidden_at)) return "hidden"
-  const solo = blend.b_user_id === userId && !!blend.b_user && !blend.b_user.suspended_at && !blend.b_user.deletedAt
+  const solo = blend.b_user_id === userId
   const onA = onSide(blend.a_crew, userId)
   const onB = onSide(blend.b_crew, userId) || solo
   if (!onA && !onB) return "not_member"
@@ -557,11 +559,11 @@ export async function blendAdmitsMany(roomIds: readonly string[], candidates: re
  * The same rule as the room (`blendDenial`), fed by flat set-based reads
  * rather than `blendSelect`'s nested one, which Prisma sends relation by
  * relation (about 25 statements for one Blend on the bell, review M1). The
- * reads: the Blends with their rooms, their crews, the crews' members still
- * here, the reader's check-ins at the occurrences, the solo people. `apart` is
- * everybody kept apart from the reader (a block either way, or a closed
- * conversation: `blocksBetween`'s rule from the reader's side), which the
- * caller reads once for every door on the page.
+ * reads: the Blends with their rooms, their crews, the crews' members, the
+ * reader's check-ins at the occurrences. `apart` is everybody kept apart from
+ * the reader (a block either way, or a closed conversation: `blocksBetween`'s
+ * rule from the reader's side), which the caller reads once for every door on
+ * the page.
  */
 export async function admittingBlendRooms(
   blendIds: readonly string[],
@@ -585,19 +587,17 @@ export async function admittingBlendRooms(
   const withRooms = blends.filter((b) => b.room)
   if (withRooms.length === 0) return []
   const crewIds = [...new Set(withRooms.flatMap((b) => [b.a_crew_id, ...(b.b_crew_id ? [b.b_crew_id] : [])]))]
-  const soloIds = [...new Set(withRooms.flatMap((b) => (b.b_user_id ? [b.b_user_id] : [])))]
-  const [crews, members, checkIns, solos, keptApart] = await Promise.all([
+  const [crews, members, checkIns, keptApart] = await Promise.all([
     db.crews.findMany({ where: { id: { in: crewIds } }, select: { id: true, dissolved_at: true, hidden_at: true } }),
-    // As `blendSideSelect` reads them: members whose account is still here.
+    // Everybody in them, and below the reader's check-in if they can be reached: as `blendSelect` reads both.
     db.crew_members.findMany({
-      where: { crew_id: { in: crewIds }, user: { suspended_at: null, deletedAt: null } },
+      where: { crew_id: { in: crewIds } },
       select: { crew_id: true, user_id: true },
     }),
     db.event_check_ins.findMany({
-      where: { occurrence_id: { in: [...new Set(withRooms.map((b) => b.occurrence_id))] }, user_id: viewerId, check_in_time: { not: null } },
+      where: { occurrence_id: { in: [...new Set(withRooms.map((b) => b.occurrence_id))] }, user_id: viewerId, check_in_time: { not: null }, user: REACHABLE },
       select: { occurrence_id: true },
     }),
-    soloIds.length ? db.user.findMany({ where: { id: { in: soloIds } }, select: { id: true, suspended_at: true, deletedAt: true } }) : [],
     apart,
   ])
   // A person's blocks with the reader, in the shape `blendDenial` reads: one entry when kept apart, none otherwise.
@@ -615,11 +615,9 @@ export async function admittingBlendRooms(
     return { dissolved_at: crew.dissolved_at, hidden_at: crew.hidden_at, members: people.map((m) => ({ user_id: m.user_id, user: blocksOf(m.user_id) })) }
   }
   const here = new Set(checkIns.map((c) => c.occurrence_id))
-  const soloOf = new Map(solos.map((u) => [u.id, u]))
   return withRooms.flatMap((b) => {
     const a = side(b.a_crew_id)
     if (!a) return []
-    const solo = b.b_user_id ? soloOf.get(b.b_user_id) : undefined
     const owner: BlendOwner = {
       closes_at: b.closes_at,
       closed_at: b.closed_at,
@@ -627,7 +625,7 @@ export async function admittingBlendRooms(
       occurrence: { check_ins: here.has(b.occurrence_id) ? [{ user_id: viewerId }] : [] },
       a_crew: a,
       b_crew: side(b.b_crew_id),
-      b_user: solo ? { suspended_at: solo.suspended_at, deletedAt: solo.deletedAt, ...blocksOf(solo.id) } : null,
+      b_user: b.b_user_id ? blocksOf(b.b_user_id) : null,
     }
     return blendDenial(owner, viewerId) === null ? [{ id: b.room!.id, name: b.room!.name, blendId: b.id }] : []
   })

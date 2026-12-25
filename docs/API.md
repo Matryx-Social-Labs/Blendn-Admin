@@ -511,7 +511,9 @@ an opaque, url-safe string. Field names and shapes did not change.
   outside that chat). Never an event your organisation ran or
   whose venue it owns. The ref is gated as `GET /users/:userId` gates the name:
   one that does not name them to you (or only by their pending request) answers
-  an empty list, so a list never names a pseudonym. A block either way is a 404.
+  an empty list, so a list never names a pseudonym. An account
+  nobody can reach (`REACHABLE`) and a block either way are an empty list too, as
+  an id nobody has is.
 - **Echoes stay handles.** `GET /users/:userId`, `GET /profiles/:userId` (`id`
   and `profile.id`) and `POST /message-requests` (`recipientId`, `recipient.id`)
   return the ref you sent — a handle in, the same handle out — except for your
@@ -848,7 +850,8 @@ event's change and a report's outcome have no switch here. Stored as
     the same kind with `data.kind: "crew_plan"` and is not an arrival: no `title`, its
     stored words stand (SCRUM-1098).
   - `match`: `visual` `{ type: "creature", pseudonym }`, the other side's room
-    pseudonym, and `context` the same pseudonym. Never a name or a photo.
+    pseudonym, and `context` the same pseudonym. Never a name or a photo. No
+    `display` for an account nobody can reach (`REACHABLE`).
   - `crew_invite`, `crew_here`: `visual` `{ type: "emblem", seed }`, the crew's
     `emblem_seed`; `blend`: the Mix's id as the seed.
   - `context` (S-2, 2026-10-24) names the counterpart by the name the reader
@@ -873,10 +876,11 @@ event's change and a report's outcome have no switch here. Stored as
   - **Not sent:** `stack` (nothing aggregates rows yet), and `context` on event
     rows (the app already writes "{event} · {when}"). A row the server cannot resolve (the request
     is gone, the event deleted) carries no `display`: draw the kind's own tile.
-- **`open`**, for `friend_request`, `crew_invite`, `message_request` and
-  `board_request`: whether it is still the reader's to answer (a `crew_invite`:
+- **`open`**, for `friend_request`, `crew_invite`, `message_request`,
+  `board_request` and `reveal_request`: whether it is still the reader's to answer (a `crew_invite`:
   whether the Crews screen would list it, the same rule as its `context`). `false` once it is
-  accepted, declined, dismissed, withdrawn or gone; absent on every other kind.
+  accepted, declined, dismissed, withdrawn or gone, or its sender cannot be reached
+  (`REACHABLE`); absent on every other kind.
 - **`data.reason`** on `event_update` and `event_changed`: `cancelled`, `time` or
   `venue`, the most important when several moved (`data.changed` has them all,
   comma-joined). A reminder ("Starting in about an hour") carries none.
@@ -1522,8 +1526,8 @@ GET /events/:eventId/people?limit=30&cursor=rh_…
 - **Never listed:** you; staff; anyone in a block with you, either way; anyone
   you closed a conversation with; anyone you reported; **your friends**, whatever their "friends can
   see me in rooms" setting — friends never meet as stranger cards (owner,
-  2026-10-22); Show online status off; a member a host banned from the room; a
-  suspended or deleted account. `total` counts who may be listed.
+  2026-10-22); Show online status off; a member a host banned from the room; an
+  account nobody can reach (`REACHABLE`). `total` counts who may be listed.
 - **Until the room's chat closes** (24 hours after the end). After that
   `{ open: false, total, people: [], nextCursor: null }` — the count only. A
   `total` of 0 means nobody to show: leave the row out.
@@ -1611,7 +1615,7 @@ Older clients ignore all three.
 detail's `stats`) carries both. `checkInCount` — and `currentCapacity`, the
 same number — is everybody who checked in, left or not, so a night's headline
 does not fall as people go home. `hereCount` is who is here right now:
-checked in, guests only, not suspended, **and seen within the last 30 minutes**
+checked in, guests only, can be reached (`REACHABLE`), **and seen within the last 30 minutes**
 (D-065, SCRUM-1573): a ping, or the check-in itself, which every door stamps.
 At a venue day the Go Live window still open is the claim instead. The Room's
 and the room preview's number. A live card that says "here now" reads `hereCount`.
@@ -2467,8 +2471,9 @@ not listed. The row carries `name` (the post's words, clipped), `boardPost:
 ride" to its author) and `others: { names, count }`: up to three room
 pseudonyms of the others seated, the author first, and how many there are in
 all ("With Lunar Fox and 2 others"). Never the caller, never somebody in a
-block with them, never an asker whose ask no longer stands; no account id, real
-name or photo. `lastMessage.user.name` is the sender's pseudonym in that room.
+block with them, never an asker whose ask no longer stands, never an account
+nobody can reach (`REACHABLE`); no account id, real name or photo.
+`lastMessage.user.name` is the sender's pseudonym in that room.
 The others are read in one statement for every room on the list. The ride's
 place and time are not separate fields: the post's words carry them, as `name`.
 
@@ -2788,7 +2793,7 @@ is the place, not by `event.title` ("Venue day · ‹place› · ‹date›", bo
 go live and expire, is the differencing the venue's bucket exists to stop (D-19).
 
 An event's room carries `hereCount`: how many are **in the room now**, the
-Room's own number — here now (seen within 30 minutes), attendees, not suspended (`hereNowFor`, the
+Room's own number — here now (seen within 30 minutes), attendees who can be reached (`hereNowFor`, the
 same figure as `room-preview`, the events list, `GET /events/:id`'s
 `stats.hereCount` and the sockets' `hereCount`). Never the room's members: a
 member row outlives the check-in (a checkout or an expiry leaves it `active`),
@@ -2813,7 +2818,7 @@ turned up, or who left an hour ago, has a room whose event is mid-flight.
 | before | uuid | Cursor: message ID to fetch before |
 | limit | int | Messages per page (default 50) |
 
-**The shape is the stored row, snake_case** — `created_at`, `is_edited`, `edited_at`, `parent_id`, `client_id`, `deleted_at`, `deleted_by`, `moderation_status`, plus `moderation_hidden`, `user`, `reactions` (tallies), `parent_message` (`{ id, type, metadata, content, user: { id, name } }` or null) and `_count.replies`. It is not the camelCase message of `GET /events/:eventId/chat`; `pagination` is `{ hasMore, nextCursor }`. The response also carries `status` (the room's state) and `write: { allowed, reason, reasonCode, message }` — whether you may send now, for every kind of room (event, crew, Mix, Lobby post), the answer `POST` gives (`reason` is `locked`, `archived`, `window_closed`, `not_open_yet`, `hidden`, `not_live`, `muted`, `banned`, `left` or `not_member`; `reasonCode` equals it; `message` is a sentence for a closed room and null for a mute, ban or leave). `GET /events/:eventId/chat`'s `write` carries `reasonCode` too. In a **crew's** room `user.image` (and the participants' `avatar`, and `userImage` on the socket's `chat:message`) is the member's photo, except for a member who chose to keep themselves anonymous; no other kind of room sends one.
+**The shape is the stored row, snake_case** — `created_at`, `is_edited`, `edited_at`, `parent_id`, `client_id`, `deleted_at`, `deleted_by`, `moderation_status`, plus `moderation_hidden`, `user`, `reactions` (tallies), `parent_message` (`{ id, type, metadata, content, user: { id, name } }` or null) and `_count.replies`. It is not the camelCase message of `GET /events/:eventId/chat`; `pagination` is `{ hasMore, nextCursor }`. The response also carries `status` (the room's state) and `write: { allowed, reason, reasonCode, message }` — whether you may send now, for every kind of room (event, crew, Mix, Lobby post), the answer `POST` gives (`reason` is `locked`, `archived`, `window_closed`, `not_open_yet`, `hidden`, `not_live`, `muted`, `banned`, `left` or `not_member`; `reasonCode` equals it; `message` is a sentence for a closed room and null for a mute, ban or leave). `GET /events/:eventId/chat`'s `write` carries `reasonCode` too. In a **crew's** room `user.image` (and the participants' `avatar`, and `userImage` on the socket's `chat:message`) is the member's photo, except for a member who chose to keep themselves anonymous; no other kind of room sends one. There, an author whose account was deleted, or is locked as known to be under 18, reads "Someone", without a photo, on their messages, on a quote of one and as `lastMessage.user.name` in `GET /chat/groups`; a suspended one keeps both. Every other kind of room keeps each author's pseudonym.
 
 **A sponsored message names its brand (SCRUM-1072).** In this history and in `GET /events/:eventId/chat`, a sponsored send's `metadata` is returned as stored (the event route nulls it on a message moderation hid; this one does not): `sponsored_message_id`, `creative_id`, `sponsor_id`, `media_url` / `media_type` on a photo or a clip, and `sponsor_name`, the brand's name (one line, no control, bidi or zero-width characters, at most 120 characters), when the brand has one and it is the name the running creative was approved under (compared exactly; SCRUM-1540). Otherwise, or with no usable name, the key is absent, never empty: after a rename the app says "Partner" until a creative is approved under the new name. The content keeps its `📣 [Sponsored]` head, which builds that predate the field read to say "Partner" and to keep an advert out of the chat list. The socket's `chat:message` carries the same name as `message.sponsorName`.
 
@@ -2908,11 +2913,9 @@ does not offer Delist.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/conversations` | List conversations, newest first, a page at a time: 50, `pagination.nextCursor`, `pagination.totalCount`; see *Lists are paged* |
-| POST | `/conversations` | Open a conversation — **requires an accepted request**; a closed pair gets 409 "This conversation was closed and cannot be reopened", as the respond route answers (SCRUM-300) |
-| GET | `/conversations/:id` | Get conversation |
-| GET | `/conversations/:id/messages` | Get messages |
+| GET | `/conversations/:id` | Get conversation. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
+| GET | `/conversations/:id/messages` | Get messages. With such an account, the same `404` |
 | POST | `/conversations/:id/messages` | Send message. Words only: see **Words only** below. With somebody deleted, suspended or locked as under 18, `404` "Conversation not found", as for a closed conversation |
-| DELETE | `/conversations/:id` | **Leave — closes it for both people, permanently** |
 
 #### Opening a thread, delivery, replies and retries (SCRUM-406, 408, 409, 410)
 
@@ -3346,7 +3349,7 @@ already is: counted in the headcount, listed nowhere.
   read has it) who turned on "Friends can see I'm here"
   (`friends_see_me_in_rooms`) and have "Show online status" on, by REAL id (open
   the DM with `POST /friends/:userId/conversation`). Not reciprocal (it is the
-  friend's consent). Not listed: staff, suspended, checked out, a match still
+  friend's consent). Not listed: staff, an account nobody can reach (`REACHABLE`), checked out, a match still
   pseudonymous. `recent` (default, `limit` 8, max 50): the friend you last talked
   to first, then the newest arrival. `name`: A-Z, `cursor` is opaque, `q` filters
   (1-40 chars, a word prefix). `total` is every friend listed for you, never the
@@ -3706,7 +3709,7 @@ first, as `{ userId, name, photo, you }` — `userId` is their handle in the
 crew's room (yours is your own id); `name` and `photo` are the crew room's own
 (`namesInRoom` / `crewMemberImages`, as its chat shows them): a first name, and
 a photo only for a member who did not choose "keep me anonymous" (null
-otherwise). An erased or suspended member is never on it. The push takes its
+otherwise). A member who cannot be reached (`REACHABLE`) is never on it. The push takes its
 names from the same place. Somebody who came in
 on their own is not on it, nor anybody kept apart from you. `presentCount`
 still counts every member checked in, for installed builds. `here` is never on
@@ -3728,7 +3731,7 @@ with you — `Both crews are into Techno`, `Two RCB crews ❤️`, `This crew pi
 chai over filter coffee, like you` — never a member and never a count;
 languages and home states only between crews of four or more here in a room of
 eight or more, one line at most. `badges` is `Out together often` — a tier, never a count (`kind` stays
-`nights_together`) — once two or more members have checked in at the same
+`nights_together`) — once two or more members who can be reached (`REACHABLE`) have checked in at the same
 occurrence on at least 2 nights since they joined. `GET /crews` and
 `GET /crews/:crewId` send it too, with `seatsLeft`: how many more people the
 crew can take, open invites counted (SCRUM-830, SCRUM-836). Ranked from your side: crew-held interests by rarity across the crews here,
@@ -3743,8 +3746,9 @@ lasts until the end of the occurrence you said it at), and only crews with
 turns crews off (`events.crews_enabled`, the dashboard's "Allow crews at this
 event" switch), the list is `crewsEnabled: false` and "We're here" is 403.
 
-**Safety.** A suspended member is on no crew surface (cards, counts, the crew
-room). Reinstating them does not undo what the suspension did: the ban it wrote
+**Safety.** A member who cannot be reached (`REACHABLE`: suspended, deleted or
+locked as under 18) is on no crew surface (cards, counts, the crew room). A lock
+changes nothing about the crew itself: it stands, and its owner stays. Reinstating them does not undo what the suspension did: the ban it wrote
 into the crew chat stays until a person lifts it (as in every room), and a crew
 that dissolved or passed to another owner meanwhile stays that way. Deleting
 your account takes you out of every crew — inside the erasure's transaction,
@@ -3827,6 +3831,9 @@ not listed). Erased with your account. "Hide this crew tonight" is the app's.
 | POST | `/crews/links/:token` | Join by it: `{ revealConsent: true, keepMeAnonymous? }` → `{ crewId, chatGroupId }` |
 | GET | `/crews/links/:token/preview` | No sign-in (20/min per visitor: the landing's `x-share-client` when it sends the `x-share-proxy` secret, otherwise the caller's network): `{ name, emblemSeed, size, invitedBy: { name, photoUrl } }` |
 
+`size` counts the members who can be reached (`REACHABLE`), and a link shared by
+one who cannot is the 404 of a link that never existed.
+
 `url` is `https://www.blendn.app/c/<token>` — `/c/`, never `/f/`, which an
 installed build reads as a friend's link. A link works **once, for 7 days**, and
 only while its sharer is still an active member of a standing, unhidden crew (a
@@ -3879,7 +3886,7 @@ it lets in but the person whose wave made it gets `blend` (`blendId`,
 each member of either crew **checked in at the occurrence at that moment**, and
 the person — a snapshot. A crewmate who arrives later is not in it (no row, and
 every door to a room starts from the row). A member who leaves their crew
-leaves its Mixes (out live, refused after); a suspended or erased one is out
+leaves its Mixes (out live, refused after); one who cannot be reached is out
 too. They speak in **tonight's pseudonyms** (the ones they carry in the event's
 room), handles scoped to the Mix's room. `GET /blends` lists the snapshot as
 its door admits it now, minus anybody kept apart from you and anybody who
@@ -4429,16 +4436,25 @@ Five consequences worth knowing about:
   `totalCount`), `GET /conversations`, the bell's friend, message and Lobby
   request rows (`open: false`), the Lobby's posts, Going's "Lobby · N new"
   and `GET /board/requests`, a crew's members and the invites it sends (whose
-  accept is the 404 of a crew that does not exist), the waves waiting in a room,
+  accept is the 404 of a crew that does not exist), who is going on a crew's
+  plan, a room's match deck, participants (a crew's, a Mix's and a Lobby
+  post's room too), friends here and people from the night, the waves waiting in a room,
   the add-friend offer on a match and the people to rate after one. The counts
-  follow the lists: the app icon's badge (unread threads, message requests,
-  Lobby asks), the Lobby summary's `asks`, and the cap on asks you have out. `GET
-  /users/:id`, `GET /friends/:id` and a friend's invite preview answer it with
-  their own 404. A send into a conversation that already exists with it is
-  `404` "Conversation not found", as for a closed conversation, and writes
-  nothing; reading the thread's history is unchanged. Declining its message
-  request or Lobby ask answers as accepting does, `404`, as for an id nobody
+  follow the lists: `hereCount`, a crew link's `size`, the app icon's badge (unread
+  threads, message requests, Lobby asks), the Lobby summary's `asks` and `others`, a
+  post's `requestCount`, who a Lobby post's room is with, and the cap on asks you have
+  out. `GET /users/:id`, `GET /profiles/:id`, `GET /friends/:id` and a friend's invite
+  preview answer it with their own 404; `GET /profiles/:id/interests` and `GET
+  /users/:id/shared-events` with an empty list, as they answer an id nobody has. A conversation that already exists with it is
+  `404` "Conversation not found", as a closed one is, to a read of the thread,
+  a read of its messages, a send and Swap names (a tap or taking it back).
+  Nothing is written or closed, so the thread is back, with its messages, once a
+  suspension or a lock is lifted. Declining its message request or Lobby ask answers as accepting does, `404`, as for an id nobody
   has; `block` and the asker's own `withdraw` are unchanged.
+- **Who is kept apart asks everybody, whoever can be reached.** A block, a
+  report, a closed conversation or a friendship with somebody in a crew counts as
+  it did before once that account is suspended or locked: on the crew's card and
+  its waves, its invites and links, and a Mix with it.
 
 ### Events can require a minimum age
 
@@ -4588,7 +4604,7 @@ Chat is unaffected: posting a message is its own choice to be seen.
 | GET | `/users/:userId/favorites` | Get your saved events, each with `visibility` — your own id only (403 otherwise); drafts are dropped, cancelled ones stay with `status` set (SCRUM-176); also `changedAt`/`changedFields`, as on `GET /me/rsvps`, and `organizer` as `GET /events/:eventId` sends it (the org, never the creating user) |
 | GET | `/profiles/:userId` | Get a profile. Your own carries `email` and the whole `profile` row except `date_of_birth` (`age` derived) — `name`, `gender`, `interested_in`, `intent_default`, `reveal_by_default`, `blur_photo`, `interests`, `created_at`, `updated_at` included, and `expertise` as slugs. Anybody else's `profile` is `id, age, onboarded, location, interests, work_field, expertise` (labels), plus `bio, occupation, education, photos` if you can see who they are, else `blurPhoto` with `age`/`location`/`ageBand`/`tenure` null and no `createdAt` (D-030); no `email`, and `image` only if you can see who they are |
 | PUT | `/profiles/:userId` | Update profile |
-| GET | `/profiles/:userId/interests` | Get category interests — 404 when either of you has blocked the other, as the profile answers (SCRUM-299); empty through a room handle for somebody that room keeps anonymous |
+| GET | `/profiles/:userId/interests` | Get category interests — empty when either of you has blocked the other (SCRUM-299) and for an account nobody can reach (`REACHABLE`), as for an id nobody has, and through a room handle for somebody that room keeps anonymous |
 | PUT | `/profiles/:userId/interests` | Update interests |
 | POST | `/profiles/:userId/interests` | Add interests (`categoryIds`, at most 10 held, `TOO_MANY_INTERESTS`). Leaves only: a category with children is a group heading and is refused, `400 VALIDATION_FAILED` with a `categoryIds` field error and `reasonCode: CATEGORY_IS_A_GROUP`, storing nothing (S-9). A top-level category with no children is its own option |
 
@@ -4758,7 +4774,8 @@ Authors are pseudonyms, the same handle the room uses, so somebody who posts and
 then talks in the room is recognisably the same person *at that event* and
 nowhere else. `requestCount` is a number and never a list: how many have asked
 is useful, naming them would disclose who is looking for company to everyone
-browsing.
+browsing. It counts only askers who can be reached (`REACHABLE`), and
+`filter=replies` goes by them too.
 
 #### One lifecycle (SCRUM-1026)
 
@@ -4827,7 +4844,8 @@ RSVP'd gets `canRead: false`, the counts and `latest: []`.
 (the posts you are in through an accepted ask either way — `postId`, `kind`,
 `subKind`, `body`, `mine`, `author`, `others`, `chatGroupId` when it has a room
 you are in, `requestId` for your accepted ask and `conversationId` for the 1:1 it
-opened), `asks: { yours, waitingOnYou }`,
+opened; an accepted ask from an account nobody can reach, `REACHABLE`, counts for
+neither), `asks: { yours, waitingOnYou }`,
 `pinned`, `readUntil` and `hasContent: true`. With nothing to show — no post you
 are in, no host note, no ask waiting — it is only
 `{ state, phase, readUntil, hasContent: false }`, never an empty card: the room

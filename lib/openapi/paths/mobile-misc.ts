@@ -591,9 +591,9 @@ registry.registerPath({
   summary: "Past events you have both been to",
   description: ROOM_BAN_GATE +
     "\"You've both been to\" on the person page (SCRUM-1042): ended events (not venue days) you and this person were both checked in to, newest first (`startTime` desc, id breaking ties). " +
-    "Only events where they were not a pseudonym to you: they revealed there, they revealed to you in the conversation that event's mutual like opened, or they let friends recognise them in rooms and you are friends. " +
+    "Only events where they were not a pseudonym to you: they revealed there, or they let friends recognise them in rooms and you are friends. " +
     "Never an event the caller's organisation ran or whose venue it owns. `userId` may be a room handle, gated as `GET /users/{userId}` gates the name: a ref that does not name them to you (or names them only by their pending request) answers an empty list, never an error. " +
-    "A block either way is a 404; a closed conversation, or yourself, an empty list; a cursor that is not one of ours, a 400. `pagination.totalCount` is the whole list on every page. Default `limit` 20, at most 100.",
+    "A block either way, a closed conversation, yourself, an account nobody can reach (deleted, suspended or locked as under 18) and an id nobody has are an empty list; a cursor that is not one of ours, a 400. `pagination.totalCount` is the whole list on every page. Default `limit` 20, at most 100.",
   security: bearerAuth,
   request: { params: z.object({ userId: UserRefParamSchema }), query: ListQuerySchema },
   responses: {
@@ -942,13 +942,13 @@ const NotificationSchema = z.object({
     })
     .optional()
     .describe(
-      "What the row can say for the reader beyond the push's nameless words, only where they may already see it: a friend request's asker and a message request's sender (full name; photo, else `initial`) while it waits; a match's room pseudonym (also as `context`); a crew's emblem seed, with `context` naming the Mix's room or the inviting crew while the reader may see them; an event's cover. Absent when it cannot be resolved: draw the kind's own tile. `stack` is not sent."
+      "What the row can say for the reader beyond the push's nameless words, only where they may already see it: a friend request's asker and a message request's sender (full name; photo, else `initial`) while it waits; a match's room pseudonym (also as `context`), of an account that can be reached; a crew's emblem seed, with `context` naming the Mix's room or the inviting crew while the reader may see them; an event's cover. Absent when it cannot be resolved: draw the kind's own tile. `stack` is not sent."
     ),
   open: z
     .boolean()
     .optional()
     .describe(
-      "Sent for `friend_request`, `crew_invite`, `message_request` and `board_request`: whether it is still the reader's to answer. false once accepted, declined, dismissed, withdrawn, or gone."
+      "Sent for `friend_request`, `crew_invite`, `message_request`, `board_request` and `reveal_request`: whether it is still the reader's to answer. false once accepted, declined, dismissed, withdrawn, or gone, or once its sender cannot be reached."
     ),
 })
 

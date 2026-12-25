@@ -66,12 +66,11 @@ function currentIo(): Server<ClientToServerEvents, ServerToClientEvents> | null 
   return shared.__blendnSocketIo ?? null
 }
 
+/** The dashboard's own address, beside the host its page is served by. */
+const DASHBOARD_ORIGINS = process.env.NEXTAUTH_URL ? [process.env.NEXTAUTH_URL] : []
+
 // The socket server's own list, not middleware.ts's: a page passes by it or by the host it is served from.
-const ALLOWED_ORIGINS = [
-  "https://api.blendn.app",
-  "https://blendn.app",
-  process.env.NEXTAUTH_URL,
-].filter(Boolean) as string[]
+export const ALLOWED_ORIGINS = ["https://api.blendn.app", "https://blendn.app", ...DASHBOARD_ORIGINS]
 
 /** The one origin rule, for both transports and both of the library's gates in `initSocketServer`. */
 const originAllowed = (req: Pick<IncomingMessage, "headers">) =>
@@ -1073,8 +1072,8 @@ export function initSocketServer(httpServer: HttpServer): Server {
    *
    * The mobile path is byte-for-byte what it was: every phone in the field
    * depends on this handshake, so a dashboard client must not be able to
-   * change how a mobile token is judged. Only when there is no mobile token,
-   * or it fails, does the dashboard cookie get a look.
+   * change how a mobile token is judged. Only when there is no mobile token
+   * does the dashboard cookie get a look.
    */
   io.use(async (socket, next) => {
     try {
@@ -1126,7 +1125,9 @@ export function initSocketServer(httpServer: HttpServer): Server {
         return next()
       }
 
-      const dashboard = await authenticateDashboardSocket(socket.handshake.headers.cookie)
+      // A cookie sign-in comes from the dashboard's own page.
+      const { origin, host, cookie } = socket.handshake.headers
+      const dashboard = socketOriginAllowed(origin, host, DASHBOARD_ORIGINS) ? await authenticateDashboardSocket(cookie) : null
       if (!dashboard) {
         return next(new Error("Authentication required"))
       }

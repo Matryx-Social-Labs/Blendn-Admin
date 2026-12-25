@@ -46,7 +46,7 @@ registry.registerPath({
   summary: "Friends here",
   description:
     "Your friends checked in at this event who turned on \"Friends can see I'm here\" (and \"Show online status\"), by real id. Not reciprocal: it is the friend's consent. " +
-    "Staff, suspended, checked-out and still-pseudonymous (a match not revealed on both sides) friends are not listed. Friends are on no stranger surface (deck, roster, arrivals, waves, likes). " +
+    "Staff, checked-out and still-pseudonymous (a match not revealed on both sides) friends are not listed, nor one nobody can reach (deleted, suspended or locked as under 18). Friends are on no stranger surface (deck, roster, arrivals, waves, likes). " +
     "`order=recent` (default): the friend you last talked to first, then the newest arrival; `limit` defaults to 8, max 50. `order=name`: A-Z with `cursor` (`nextCursor`) and `q` (1-40 chars, a word prefix) for See all. " +
     "`total` is every friend listed for you here, not this page. No event, room or arrival time is in the payload. 403 `NOT_CHECKED_IN` when you are not checked in; 400 for a bad cursor or an over-long `q`.",
   security: bearerAuth,
@@ -263,7 +263,7 @@ registry.registerPath({
     "chat closes 24 hours after the end; after that `open: false` and the count only. Never listed: you, staff, " +
     "anyone in a block with you either way, anyone you closed a conversation with, anyone you reported, your friends (whatever their " +
     "room setting — friends never meet as stranger cards), anyone with Show online status off, a member a host " +
-    "banned from the room, a suspended or deleted account. `total` counts who may be listed.\n\n" +
+    "banned from the room, an account nobody can reach (deleted, suspended or locked as under 18). `total` counts who may be listed.\n\n" +
     "Paged by `cursor`: send `nextCursor` (the last card's handle) back; it is valid in this room only. Ordered by " +
     "first arrival. `limit` 1–50, default 30; a value outside that, or one that is not a number, is held to the range (or the default), as on every list route, never refused. 404 for an unknown, draft or deleted event and for a venue's live " +
     "room; 403 if you never checked in, and 403 `USER_BANNED` (the chat's answer) if a host removed you from the room; 400 `INVALID_CURSOR` for a cursor that is not a card from this room.",

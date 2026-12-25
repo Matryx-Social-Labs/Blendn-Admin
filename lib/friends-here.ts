@@ -2,7 +2,7 @@ import { db } from "@/lib/db"
 import { conversationPair } from "@/lib/conversations"
 import { holdingPair, matchSelect, personCard, personSelect } from "@/lib/friends"
 import { hereNowWhere } from "@/lib/event-kind"
-import { friendsOf } from "@/lib/room-people"
+import { friendsOf, REACHABLE } from "@/lib/room-people"
 
 /**
  * "Friends here": the viewer's friends at this event who let friends see them,
@@ -13,8 +13,8 @@ import { friendsOf } from "@/lib/room-people"
  * A friend F is listed for viewer V when all hold: V has a live check-in there
  * (the route's gate); F is V's friend; F has a `checked_in` attendee check-in
  * (staff never: they are working) in the live window; F turned on `friends_see_me_in_rooms`
- * AND `show_online` ("Show online status" off means don't list me, D10); F is not
- * suspended or deleted; and the pair is not still pseudonymous in a match
+ * AND `show_online` ("Show online status" off means don't list me, D10); F can be
+ * reached (`REACHABLE`); and the pair is not still pseudonymous in a match
  * (`holdingPair`, D12: Message would be a 409).
  *
  * Three reads whatever the size, no N+1 (plan 4.3): the friends, their check-ins
@@ -119,8 +119,7 @@ export async function friendsHere(
       // Here now (D-065): a friend silent for 30 minutes is not named as here.
       ...hereNowWhere(),
       user: {
-        suspended_at: null,
-        deletedAt: null,
+        ...REACHABLE,
         profile: { is: { friends_see_me_in_rooms: true, show_online: true } },
       },
     },

@@ -63,6 +63,8 @@ registry.registerPath({
   path: "/api/mobile/conversations/{conversationId}",
   tags: ["Mobile Conversations"],
   summary: "Get conversation details",
+  description:
+    "With somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", the answer a closed conversation gets. Nothing is closed: the thread is back once a suspension or a lock is lifted.",
   security: bearerAuth,
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {
@@ -126,7 +128,7 @@ registry.registerPath({
   tags: ["Mobile Conversations"],
   summary: "Tap Swap names",
   description:
-    "A mutual swap (identity model). Nothing shows until BOTH sides have tapped; then each sees the other's FIRST name and one photo (`otherUser.image`), in this chat only -- never the full name, and the other person stays the chat's `rh_` handle (a swap never hands over the account id or opens the profile). Your tap is also the ask: the other side reads `revealRequested: true` (\"they want to swap\"). A repeat tap is a no-op and pushes nothing. There is no decline. `mutual` is true once both have tapped.\n\nTapping without a name and a photo is refused with `reveal_incomplete`. A conversation that was never pseudonymous (an accepted message request) is a 400. An accepted Lobby ask opens already swapped. The body takes nothing (`ask` was removed: the tap is the ask).",
+    "A mutual swap (identity model). Nothing shows until BOTH sides have tapped; then each sees the other's FIRST name and one photo (`otherUser.image`), in this chat only -- never the full name, and the other person stays the chat's `rh_` handle (a swap never hands over the account id or opens the profile). Your tap is also the ask: the other side reads `revealRequested: true` (\"they want to swap\"). A repeat tap is a no-op and pushes nothing. There is no decline. `mutual` is true once both have tapped.\n\nTapping without a name and a photo is refused with `reveal_incomplete`. A conversation that was never pseudonymous (an accepted message request) is a 400. An accepted Lobby ask opens already swapped. The body takes nothing (`ask` was removed: the tap is the ask).\n\nWith somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", as `GET /conversations/{conversationId}` answers, and nothing is written.",
   security: bearerAuth,
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {
@@ -145,7 +147,7 @@ registry.registerPath({
   tags: ["Mobile Conversations"],
   summary: "Take your Swap names tap back",
   description:
-    "Only while the other side has not tapped (\"Waiting for them to swap too\" · Cancel). Once both have tapped the names are seen: 409. With no tap to take back, 200 `{ revealed: false }` (a repeat is harmless). Pushes nothing; the other side's open DM is told over `private:revealed`.",
+    "Only while the other side has not tapped (\"Waiting for them to swap too\" · Cancel). Once both have tapped the names are seen: 409. With no tap to take back, 200 `{ revealed: false }` (a repeat is harmless). Pushes nothing; the other side's open DM is told over `private:revealed`.\n\nWith somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", as `GET /conversations/{conversationId}` answers, and nothing is written.",
   security: bearerAuth,
   request: { params: z.object({ conversationId: z.string().uuid() }) },
   responses: {
@@ -161,7 +163,7 @@ registry.registerPath({
   path: "/api/mobile/conversations/{conversationId}/messages",
   tags: ["Mobile Conversations"],
   summary: "Get conversation messages",
-  description: "Cursor-based pagination. Pass `before` (ISO datetime) for older messages. A message the keyword filter hid is returned to its sender only, as a removed message: `moderation_hidden: true`, `text`/`mediaUrl`/`replyTo` null, `isRead` false, `deliveredAt` null, `mediaType` kept. The recipient never receives it.",
+  description: "Cursor-based pagination. Pass `before` (ISO datetime) for older messages. A message the keyword filter hid is returned to its sender only, as a removed message: `moderation_hidden: true`, `text`/`mediaUrl`/`replyTo` null, `isRead` false, `deliveredAt` null, `mediaType` kept. The recipient never receives it. With somebody deleted, suspended or locked as known to be under 18, 404 \"Conversation not found\", as `GET /conversations/{conversationId}` answers, and nothing is marked read.",
   security: bearerAuth,
   request: {
     params: z.object({ conversationId: z.string().uuid() }),
@@ -184,7 +186,7 @@ registry.registerPath({
   summary: "Send direct message",
   description:
     PARTICIPATION_GATE +
-    "Screened by the deterministic checks -- keyword, spam and contact details -- and by no model. A model check would send an unreviewed private message to a third party and, on a hit, make it something a human may read; nothing here is read by anybody unless the recipient reports it.\n\nSpam is REFUSED with 429 `SPAM_BLOCKED`, because a flood is the one failure the recipient feels immediately. It is counted per conversation, so messaging ten people is not throttled as flooding one.\n\nA message the keyword filter catches is stored, never delivered, and the response carries `moderation_hidden: true` with `text: null`. The sender is told rather than left to conclude they were ignored. It is excluded from the recipient's thread, the inbox preview and the unread count (the sender still sees it as removed on `GET`), and it is still stored -- `moderation_flags.message_id` is a NOT NULL foreign key to `chat_messages`, so a flag against a DM is impossible and the row is the only record a report can rest on.\n\nContact details are flagged and DELIVERED. Refusing teaches the sender where the boundary is, and the next attempt is spelled out with nothing behind it.\n\nWith somebody deleted, suspended or locked as known to be under 18, a send is 404 \"Conversation not found\", the answer a closed conversation gets, and nothing is stored; `GET` still reads the thread's history.",
+    "Screened by the deterministic checks -- keyword, spam and contact details -- and by no model. A model check would send an unreviewed private message to a third party and, on a hit, make it something a human may read; nothing here is read by anybody unless the recipient reports it.\n\nSpam is REFUSED with 429 `SPAM_BLOCKED`, because a flood is the one failure the recipient feels immediately. It is counted per conversation, so messaging ten people is not throttled as flooding one.\n\nA message the keyword filter catches is stored, never delivered, and the response carries `moderation_hidden: true` with `text: null`. The sender is told rather than left to conclude they were ignored. It is excluded from the recipient's thread, the inbox preview and the unread count (the sender still sees it as removed on `GET`), and it is still stored -- `moderation_flags.message_id` is a NOT NULL foreign key to `chat_messages`, so a flag against a DM is impossible and the row is the only record a report can rest on.\n\nContact details are flagged and DELIVERED. Refusing teaches the sender where the boundary is, and the next attempt is spelled out with nothing behind it.\n\nWith somebody deleted, suspended or locked as known to be under 18, a send is 404 \"Conversation not found\", the answer a closed conversation gets, and nothing is stored; `GET` answers the same.",
   security: bearerAuth,
   request: {
     params: z.object({ conversationId: z.string().uuid() }),

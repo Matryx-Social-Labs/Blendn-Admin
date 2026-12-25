@@ -18,7 +18,8 @@ import { REACHABLE } from "@/lib/room-people"
  *
  *   - a friend request: the asker, exactly as `GET /friends/requests` shows them
  *     to the same person, and only while the request is still waiting;
- *   - a match: the other side's room pseudonym, never a name or a photo;
+ *   - a match: the other side's room pseudonym, never a name or a photo, and
+ *     nothing for an account nobody can reach, whose thread is a 404;
  *   - a crew's or a Blend's emblem: a seed;
  *   - `context`, the counterpart by the name this reader sees it by in the
  *     app at this moment (S-2), and only while they still may: a match's
@@ -169,6 +170,8 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
           where: {
             id: { in: unique(matchRows.map((r) => uuidOf(r.payload, "conversationId"))) },
             OR: [{ user1_id: viewerId }, { user2_id: viewerId }],
+            user1: REACHABLE,
+            user2: REACHABLE,
           },
           select: { id: true, user1_id: true, user2_id: true, user1_pseudonym: true, user2_pseudonym: true, closed_at: true },
         })
@@ -245,8 +248,8 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
 
   /*
    * A swap request waits on you while they have tapped Swap names and you have
-   * not, and the conversation is open: "Waiting on you" holds open requests
-   * only (SCRUM-859). Your tap closes it, and so does theirs taken back.
+   * not, the conversation is open and they can be reached: "Waiting on you"
+   * holds open requests only (SCRUM-859). Your tap closes it, and so does theirs taken back.
    */
   if (revealRows.length) {
     const asked = await db.private_conversations.findMany({
@@ -254,6 +257,8 @@ export async function decorateNotifications(viewerId: string, rows: readonly Row
         id: { in: unique(revealRows.map((r) => uuidOf(r.payload, "conversationId"))) },
         closed_at: null,
         OR: [{ user1_id: viewerId }, { user2_id: viewerId }],
+        user1: REACHABLE,
+        user2: REACHABLE,
       },
       select: { id: true, user1_id: true, user1_revealed: true, user2_revealed: true },
     })

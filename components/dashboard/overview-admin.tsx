@@ -465,8 +465,8 @@ function Cohorts({ cohorts, now }: { cohorts: SignupCohorts; now: Date }) {
 /** Each row as staff say it, and what placed somebody there. Keyed by the union, so a new step is a type error here. */
 const STEP_LABEL: Record<StepRow["step"], { label: string; read?: string }> = {
   none: { label: "Nothing yet", read: "signed up, nothing filled" },
-  basics: { label: "Basics", read: "date of birth or gender" },
-  preferences: { label: "Preferences", read: "intent, orientation or how you enter rooms" },
+  basics: { label: "Basics", read: "date of birth" },
+  preferences: { label: "Preferences", read: "what brings them out, or nickname turned off" },
   details: { label: "Details", read: "interests or bio" },
   media: { label: "Photos", read: "a photo" },
   location: { label: "Location", read: "location sharing turned off" },
