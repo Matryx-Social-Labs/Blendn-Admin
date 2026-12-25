@@ -162,16 +162,22 @@ migrations, then `scripts/test-accounts.ts`. That creates or repairs one
 dashboard account per role — admin, organizer, venue owner and sponsor; the
 addresses are `TEST_ACCOUNTS` in that script — with their organisations and
 memberships, and sets their password to `SEED_PASSWORD`. Staff members' own
-accounts (`STAFF_ACCOUNTS`) never have it: the step clears one a seed left there,
-and they set their own through "Forgot password".
+accounts (`STAFF_ACCOUNT_EMAILS`) never have it: the step clears one a seed left
+there, and they set their own through "Forgot password".
 
 - **Staging only.** It writes nothing when `SEED_PASSWORD` is unset, and nothing
   on any Railway environment but `staging` even when it is set — production and
   PR environments deploy untouched. The check is an allow-list inside the shared
   function, so `seed:qa` and `db:seed` refuse the same way.
+- **`STAFF_ACCOUNT_EMAILS` missing, or with a piece that is not a staff address,
+  fails staging's deploy** (`staffAccounts`), whether or not `SEED_PASSWORD` is
+  set. The log says which piece and what is wrong with it, never what it holds. No
+  other environment reads it, and on a `localhost` database it is one line and the
+  staff accounts are left alone.
 - **From a laptop**, only a `localhost` database passes. To seed staging through
-  its public URL, say so: `RAILWAY_ENVIRONMENT_NAME=staging SEED_PASSWORD=…
-  DATABASE_URL=<staging public URL> npm run seed:qa -- --apply`.
+  its public URL, say so with `RAILWAY_ENVIRONMENT_NAME=staging`, and take
+  `SEED_PASSWORD` and `STAFF_ACCOUNT_EMAILS` from the staging service for that one
+  command: the recipes are in `docs/agents/TEST-PLAN.md` § 4.
 - **Rotation is changing the variable.** Railway redeploys and the step rehashes.
 - **A password `checkPassword` refuses fails the deploy**, with the reason in the
   deploy log. Better than an account nobody can sign in to.
@@ -459,6 +465,7 @@ so it is never related to session or login state.
 | `PUBLIC_APPLY_URL` | No | Host for the public apply flow, e.g. `https://organizers.blendn.app`. Only the apply/confirm emails follow it — invite, approval and domain links stay on `NEXTAUTH_URL` because they need a session. Unset, everything uses `NEXTAUTH_URL` |
 | `EMAIL_FOOTER_ADDRESS` | No | Registered office, shown in the email footer. Omitted entirely when unset — a made-up address in a compliance footer is worse than none. Set it before any bulk sending |
 | `SEED_PASSWORD` | Staging only | Password for the dashboard test accounts, set on every deploy by `scripts/test-accounts.ts`. Never on production — the step refuses there anyway |
+| `STAFF_ACCOUNT_EMAILS` | Staging only | Staff members' own accounts, as addresses separated by commas (spaces around a comma and capitals do not matter; no comma at the end). The seeds and `scripts/test-accounts.ts` take the shared password off them and do not count them as real guests. Missing or unreadable fails staging's deploy, and the seeds refuse |
 | `REDIS_URL` | With more than one replica | Shares rate limits (and the match deck's exposure counts) across replicas. Set but down, both count in memory at once; nothing waits on Redis (SCRUM-1217). Set but stalled with the socket open, a command waits at most 500 ms, then that store leaves Redis alone for 5 s (SCRUM-1378). It no longer attaches the Socket.io adapter: that is `SOCKET_REDIS_ADAPTER` |
 | `SOCKET_REDIS_ADAPTER` | With more than one replica | `1` attaches the Socket.io Redis adapter. Leave unset at one replica: with it every `fetchSockets` asks Redis first, so a Redis restart freezes room delivery. A second replica also needs sticky sessions (the long-polling fallback) and one owner of the `opsTimers` loop (lib/socket-server.ts). Without the adapter a Go Live's end evicts sockets only on the replica that ran it (the per-emit filter still keeps the room from reaching them) |
 | `TICKETING` | No | `true` turns on ticket selling (holds, orders) and recording the organizer ticketing terms (`ticketingOn`, lib/env.ts). Unset or `false`: off, and nothing reserves a ticket or records an acceptance. Expired holds are released either way. Since Phase 2 (SCRUM-1011) it also opens the mobile ticket routes, the pay page and the ticket reconcile job; off, they are 404s and the job never starts |
