@@ -61,7 +61,7 @@ async function createEvent(
 ) {
   return db.events.create({
     data: {
-      title: "Sagar Kishore Test Night",
+      title: "Priya Nair Test Night",
       slug: testId("evt-slug"),
       description: "An event created with the optional fields left blank.",
       ...(opts.short_description !== undefined && { short_description: opts.short_description }),
@@ -147,7 +147,7 @@ describe("creating an event", () => {
       db.events.update({
         where: { id: event.id },
         data: {
-          title: "Sagar Kishore Test Night",
+          title: "Priya Nair Test Night",
           details: {
             upsert: {
               create: {

@@ -4013,7 +4013,7 @@ in August without touching anything.
 
 The default is not discarded. `POST /events/:eventId/checkin` returns
 **`revealSuggestion: true`** for those accounts, and the app offers it — *"You
-usually join as Sagar. Do that here?"* — applied by a tap. Suggesting rather than
+usually join as Priya. Do that here?"* — applied by a tap. Suggesting rather than
 undoing means there is no window in which somebody is named before they have
 answered, and declining writes nothing at all because the row is already false.
 
