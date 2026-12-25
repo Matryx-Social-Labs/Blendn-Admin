@@ -1,8 +1,9 @@
 /**
  * A member who leaves a crew and comes back, by an invite or by a link, keeps
  * the state they had in the crew's room (`admitLocked`, lib/crews/crews.ts): an
- * automatic mute ends on its own clock, at the first send after its hour, and
- * anybody else may write at once. An event's room: mute-survives-leave.itest.ts.
+ * automatic mute ends on its own clock, at the first read or send after its
+ * hour, and a member who was not muted may write at once. An event's room:
+ * mute-survives-leave.itest.ts.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 process.env.NEXTAUTH_SECRET ??= "itest-crew-rejoin-secret-of-32-characters"

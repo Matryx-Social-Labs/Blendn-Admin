@@ -3734,7 +3734,7 @@
       "date": "2026-12-24"
     },
     "crew-rejoin-member-state.itest.ts": {
-      "guards": "SCRUM-1657: a member who leaves a crew and comes back, by an invite or by a link, keeps the state they had in the crew's room (chat_group_members). An automatic mute stays, with the time it was written: a send is a 403 USER_MUTED with nothing written, and GET /chat/groups/:id/messages says so in `write`. The first send after its hour lifts it and is written. A member who was not muted is active and may write at once.",
+      "guards": "SCRUM-1657: a member who leaves a crew and comes back, by an invite or by a link, keeps the state they had in the crew's room (chat_group_members). An automatic mute stays, with the time it was written: a send is a 403 USER_MUTED with nothing written, and GET /chat/groups/:id/messages says so in `write`. The first read or send after its hour lifts it, and a send is then written. A member who was not muted is active and may write at once.",
       "mutation": "M1657a the join writes active whatever the row holds. M1657b the join writes muted whatever the row holds, a first join too. M1657c leaving the crew clears muted_at.",
       "observed": "One local job, a migrate-deploy database: M1657a 2 of 4 failing, M1657b 4 of 4 failing, M1657c 2 of 4 failing. Restored; 4/4.",
       "date": "2026-12-24"
