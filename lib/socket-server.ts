@@ -74,7 +74,7 @@ export const ALLOWED_ORIGINS = ["https://api.blendn.app", "https://blendn.app", 
 
 /** The one origin rule, for both transports and both of the library's gates in `initSocketServer`. */
 const originAllowed = (req: Pick<IncomingMessage, "headers">) =>
-  socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS)
+  socketOriginAllowed(req.headers.origin, req.headers.host, ALLOWED_ORIGINS, req.headers["x-forwarded-proto"])
 
 // Socket events
 export interface ServerToClientEvents {
@@ -1126,8 +1126,8 @@ export function initSocketServer(httpServer: HttpServer): Server {
       }
 
       // A cookie sign-in comes from the dashboard's own page.
-      const { origin, host, cookie } = socket.handshake.headers
-      const dashboard = socketOriginAllowed(origin, host, DASHBOARD_ORIGINS) ? await authenticateDashboardSocket(cookie) : null
+      const { origin, host, cookie, "x-forwarded-proto": forwardedProto } = socket.handshake.headers
+      const dashboard = socketOriginAllowed(origin, host, DASHBOARD_ORIGINS, forwardedProto) ? await authenticateDashboardSocket(cookie) : null
       if (!dashboard) {
         return next(new Error("Authentication required"))
       }

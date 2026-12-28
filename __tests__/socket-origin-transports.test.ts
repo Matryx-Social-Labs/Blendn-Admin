@@ -33,6 +33,13 @@ const ORIGINS: Array<[name: string, origin: string | undefined, allowed: boolean
   ["an opaque origin", "null", false],
 ]
 
+/** SCRUM-1837. The same-host rule also compares the scheme, which Railway's edge names in `x-forwarded-proto`. */
+const OWN_HOST_SCHEMES: Array<[page: string, forwardedProto: string | undefined, allowed: boolean]> = [
+  ["https", "https", true],
+  ["http", "https", false],
+  ["http", undefined, true],
+]
+
 /*
  * Every host an app build calls (the app repo at aa151415: docs/RELEASING.md,
  * android-leg.yml, .env.example). React Native 0.86.3 sends that host as the
@@ -62,6 +69,7 @@ afterAll(stop)
 interface Ask {
   origin?: string
   host?: string
+  forwardedProto?: string
   method?: string
   headers?: Record<string, string>
   body?: string
@@ -78,7 +86,7 @@ const answer = (res: IncomingMessage, body: string) => ({
 })
 type Answer = ReturnType<typeof answer>
 
-function ask(query: string, { origin, host = HOST, method = "GET", headers, body }: Ask) {
+function ask(query: string, { origin, host = HOST, forwardedProto, method = "GET", headers, body }: Ask) {
   return new Promise<Answer>((resolve, reject) => {
     const req = httpRequest({
       host: "127.0.0.1",
@@ -86,7 +94,7 @@ function ask(query: string, { origin, host = HOST, method = "GET", headers, body
       path: `/socket.io/?EIO=4&${query}`,
       method,
       agent: false,
-      headers: { host, ...(origin && { origin }), ...headers },
+      headers: { host, ...(origin && { origin }), ...(forwardedProto && { "x-forwarded-proto": forwardedProto }), ...headers },
     })
     req.on("upgrade", (res, socket, head) => {
       // Open is the server's first packet, not the 101 alone.
@@ -136,6 +144,10 @@ const KINDS: Array<[kind: string, send: (from: Ask) => Promise<Answer>, open: Pa
 describe.each(KINDS)("%s", (_kind, send, open, refused) => {
   it.each(ORIGINS)("from %s", async (_name, origin, allowed) => {
     expect(await send({ origin })).toEqual(allowed ? { ...open, allowOrigin: origin } : refused)
+  })
+  it.each(OWN_HOST_SCHEMES)("from its own host's %s page, x-forwarded-proto %s", async (page, forwardedProto, allowed) => {
+    const origin = `${page}://${HOST}`
+    expect(await send({ origin, forwardedProto })).toEqual(allowed ? { ...open, allowOrigin: origin } : refused)
   })
 })
 
