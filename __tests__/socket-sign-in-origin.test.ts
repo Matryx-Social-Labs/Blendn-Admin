@@ -63,13 +63,13 @@ const COOKIE = { cookie: "next-auth.session-token=host" }
 const TOKEN = { token: "phone" }
 
 /** Who the server says has signed in, or what the client is told when nobody has. */
-function signIn(transport: string, origin: string | undefined, { cookie, token }: { cookie?: string; token?: string }): Promise<string> {
+function signIn(transport: string, origin: string | undefined, { cookie, token, headers }: { cookie?: string; token?: string; headers?: Record<string, string> }): Promise<string> {
   const client = connect(ownHost(), {
     auth: { token },
     transports: [transport],
     reconnection: false,
     forceNew: true,
-    extraHeaders: { ...(cookie && { cookie }), ...(origin && { origin }) },
+    extraHeaders: { ...(cookie && { cookie }), ...(origin && { origin }), ...headers },
   })
   return new Promise<string>((resolve) => {
     client.on("connected", ({ userId }: { userId: string }) => resolve(userId))
@@ -129,5 +129,30 @@ describe("with no NEXTAUTH_URL", () => {
 
   it("lists the two fixed origins and nothing in its place", () => {
     expect(allowed).toStrictEqual(["https://api.blendn.app", "https://blendn.app"])
+  })
+})
+
+// SCRUM-1837. The connection asks the same rule before the sign-in does, so the sign-in's own answer is read with that question off.
+describe("with every connection let in, over https", () => {
+  beforeAll(async () => {
+    await start()
+    const engine = io.engine as unknown as { middlewares: unknown[]; opts: { allowRequest?: unknown } }
+    engine.middlewares = []
+    engine.opts.allowRequest = undefined
+  }, LOADS_IN)
+  afterAll(stop)
+
+  describe.each(TRANSPORTS)("over %s", (transport) => {
+    it.each([
+      ["https", "host"],
+      ["http", NOT_SIGNED_IN],
+    ])("the cookie from its own host's %s page: %s", async (page, said) => {
+      const origin = ownHost().replace("http", page)
+      expect(await signIn(transport, origin, { ...COOKIE, headers: { "x-forwarded-proto": "https" } })).toBe(said)
+    })
+    // The connection refuses this origin wherever its question is on: that it is off here is what the rows above rest on.
+    it.each([UNREADABLE[0]])("a token signs in even from %s", async (_name, origin) => {
+      expect(await signIn(transport, origin(), TOKEN)).toBe("guest")
+    })
   })
 })
