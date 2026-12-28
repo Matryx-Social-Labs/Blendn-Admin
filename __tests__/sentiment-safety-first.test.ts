@@ -241,7 +241,7 @@ describe("the lexicon settles neutral only for English it can read (SCRUM-1069)"
 })
 
 describe("touch, push, hit, slap, shove, kick and spike are cues when done to somebody (SCRUM-1439, SCRUM-1662)", () => {
-  // Negative control (origin/dev 9ed36c3e, and 76ecf94f for the last four verbs): none was a cue.
+  // Negative control (origin/dev 9ed36c3e): none was a cue.
   it.each([
     "don't let him touch my friend",
     "he touches people in the crowd",
@@ -312,6 +312,8 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     // With a drink on either side, "spiked" needs nobody named: one line for each word for one.
     "someone spiked my drink",
     "they are spiking the drinks",
+    "he tried to spike my drink",
+    "he spikes drinks",
     "i think my drink was spiked",
     "my drink tasted odd, i think it was spiked",
     "someone is spiking beer",
@@ -362,6 +364,7 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     "shove your bag under the table",
     "shove over a bit",
     "prices spiked tonight",
+    "get me a beer. prices spiked again",
     "love the spiked hair",
   ])("is not a cue in: %s", (text) => {
     expect(hasSafetyCue(text)).toBe(false)
