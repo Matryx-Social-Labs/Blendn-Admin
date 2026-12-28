@@ -845,7 +845,7 @@ event's change and a report's outcome have no switch here. Stored as
     shows them to the same person. Answered or gone: no `display`.
   - `crew_invite`: `title` "Crew invite: {crew}" whenever `context` names the crew.
   - `crew_here`: `title` "Someone from {crew} is here", or "{n} from {crew} are here"
-    when the row names more than one (`data.count`), for a member of a crew neither
+    when more than one is in (`data.count`), for a member of a crew neither
     dissolved nor hidden (the stored title is the bare crew name). A crew's plan rides
     the same kind with `data.kind: "crew_plan"` and is not an arrival: no `title`, its
     stored words stand (SCRUM-1098).
