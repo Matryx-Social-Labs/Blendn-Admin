@@ -5,12 +5,14 @@
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
+jest.mock("expo-server-sdk", () => jest.requireActual("./pushes"))
 process.env.NEXTAUTH_SECRET ??= "itest-redesign-secret-of-32-characters-x"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { db } from "./helpers"
 import { api, call, cleanupCrewWorld, crewOf, liveEvent, person, type Person } from "./crew-world"
+import { phone, pushed } from "./pushes"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const plansRoute = require("@/app/api/mobile/crews/[crewId]/plans/route") as typeof import("@/app/api/mobile/crews/[crewId]/plans/route")
@@ -27,7 +29,7 @@ const unplan = (as: Person, crewId: string, eventId: string) =>
   call(plansRoute.DELETE, `/api/mobile/crews/${crewId}/plans`, as, { method: "DELETE", body: { eventId }, params: { crewId } })
 const detail = (as: Person, eventId: string) => call(eventRoute.GET, `/api/mobile/events/${eventId}`, as, { params: { eventId } })
 const going = (as: Person, eventId: string) => db.event_rsvps.create({ data: { event_id: eventId, user_id: as.id, status: "going" } })
-const pushes = (userId: string) => db.notifications.findMany({ where: { kind: "crew_here", user_id: userId }, select: { title: true, body: true } })
+const bellOf = (userId: string) => db.notifications.findMany({ where: { kind: "crew_here", user_id: userId }, select: { title: true, body: true } })
 
 describe("Going together (S4)", () => {
   it("marks the night once: one line, one push to the rest, never the place", async () => {
@@ -38,6 +40,7 @@ describe("Going together (S4)", () => {
     const meera = await person("gt-meera", "Meera Iyer")
     const { crewId, roomId } = await crewOf(priya, [arjun, meera], "Nebula")
     const title = (await db.events.findUniqueOrThrow({ where: { id: eventId }, select: { title: true } })).title
+    await db.push_tokens.createMany({ data: [arjun, meera].map((p) => phone(p.id)) })
 
     const first = await plan(priya, crewId, eventId)
     expect(first.status).toBe(200)
@@ -45,18 +48,20 @@ describe("Going together (S4)", () => {
     const line = await db.chat_messages.findFirstOrThrow({ where: { chat_group_id: roomId, type: "system" }, select: { user_id: true, metadata: true } })
     expect(line).toEqual({ user_id: priya.id, metadata: { kind: "crew_plan", eventId, occurrenceId } })
     for (const p of [arjun, meera]) {
-      const got = await pushes(p.id)
+      const got = pushed(p.id, "crew_here")
       expect(got).toEqual([{ title: "Nebula", body: "Priya wants to go together. Open the crew to see the night." }])
       expect(got[0].body).not.toContain(title)
+      // The push says who; the bell's line is the crew's (SCRUM-1816).
+      expect(await bellOf(p.id)).toEqual([{ title: "Nebula", body: "Someone in your crew wants to go together. Open the crew to see the night." }])
     }
-    expect(await pushes(priya.id)).toEqual([])
+    expect(await bellOf(priya.id)).toEqual([])
     // Marked as a plan, so the bell never titles it as an arrival (SCRUM-1098).
     const stored = await db.notifications.findFirstOrThrow({ where: { kind: "crew_here", user_id: arjun.id }, select: { data: true } })
     expect(stored.data).toMatchObject({ type: "crew_here", kind: "crew_plan", crewId })
 
     // A second member marking the same night: the same plan, nobody told twice.
     expect((await plan(arjun, crewId, eventId)).body.data).toEqual({ planned: true, repeated: true, occurrenceId })
-    expect(await pushes(meera.id)).toHaveLength(1)
+    expect(await bellOf(meera.id)).toHaveLength(1)
     expect(await db.crew_plans.count({ where: { crew_id: crewId } })).toBe(1)
 
     // The crew page lists it.
@@ -149,7 +154,7 @@ describe("Going together (S4)", () => {
     expect((await plan(owner, crewId, events[0].eventId)).status).toBe(200)
     // Control: the night is planned, and the crew was told once.
     expect(await db.crew_plans.count({ where: { crew_id: crewId } })).toBe(1)
-    expect(await pushes(mate.id)).toHaveLength(1)
+    expect(await bellOf(mate.id)).toHaveLength(1)
     expect(await lines()).toBe(1)
 
     // Taking plans back never refunds the day's cap: two more nights, then refused.
@@ -158,7 +163,7 @@ describe("Going together (S4)", () => {
       await unplan(owner, crewId, e.eventId)
     }
     expect((await plan(owner, crewId, events[3].eventId)).status).toBe(429)
-    expect(await pushes(mate.id)).toHaveLength(3)
+    expect(await bellOf(mate.id)).toHaveLength(3)
   })
 
   it("is members only, refuses crews off, caps at 3 nights a day, and is taken back only by its planner or the owner", async () => {

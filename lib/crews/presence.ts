@@ -6,7 +6,7 @@ import { db } from "../db"
 import { inRoomWhere } from "../event-kind"
 import { crewMemberImages, namesInRoom } from "../identity"
 import { logger } from "../logger"
-import { sendBulkPushNotifications } from "../push-notifications"
+import { HOLD_WHEN_THERE, sendBulkPushNotifications } from "../push-notifications"
 import { deliverToRoom } from "../room-delivery"
 import { isRoomMuted } from "../room-mute"
 import { blocksBetween, blocksExclude } from "./blocks"
@@ -420,7 +420,7 @@ export function crewInBody(names: readonly string[], recipientIsIn: boolean): st
     names.length <= PUSH_NAMES_MAX ? [...names] : [...names.slice(0, PUSH_NAMES_MAX - 1), `${names.length - (PUSH_NAMES_MAX - 1)} others`]
   const list = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`
   const said = `${list} ${names.length === 1 ? "is" : "are"} in.`
-  return recipientIsIn ? said : `${said} Hold to Blend’n when you get there.`
+  return recipientIsIn ? said : said + HOLD_WHEN_THERE
 }
 
 /* -------------------------------------------------------------------------- */
@@ -540,7 +540,7 @@ async function crewHere(
       userIds,
       title: crew.name,
       body,
-      // `count`: how many the body names, for the bell's "2 from {crew} are here" (Flow 9 A).
+      // `count`: how many the body names, for the bell's "2 from {crew} are here" (Flow 9 A) and its line (`storedBodyFor`).
       data: { type: "crew_here", crewId: crew.id, chatGroupId: room.id, occurrenceId, count: String(count) },
     }).catch((error: unknown) => logger.warn("Push notification failed", { context: "crew here", error: String(error) }))
   }

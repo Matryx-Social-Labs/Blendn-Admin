@@ -1,19 +1,22 @@
 /**
  * Arrive together (crews NOTES §6 S1–S3, owner 1A): "With {crew}" at your own
  * hold tells the crew with no second tap; the crew's strip names who is in
- * with it; the push names who is in, never who is not, never where.
+ * with it; the push names who is in, never who is not, never where; the bell's
+ * line says how many (SCRUM-1816).
  *
  * Every check-in here goes through the real door with a GPS fix: the hold is
  * the only check-in, and nobody is checked in by anybody else (CR-I04).
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
+jest.mock("expo-server-sdk", () => jest.requireActual("./pushes"))
 process.env.NEXTAUTH_SECRET ??= "itest-redesign-secret-of-32-characters-x"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
 import { resetMemoryStore } from "@/lib/rate-limit-store"
 import { db, testId } from "./helpers"
-import { api, call, cleanupCrewWorld, crewOf, person, world, type Person } from "./crew-world"
+import { api, call, cleanupCrewWorld, crewOf, person as someone, world, type Person } from "./crew-world"
+import { phone, pushed } from "./pushes"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const checkinRoute = require("@/app/api/mobile/events/[eventId]/checkin/route") as typeof import("@/app/api/mobile/events/[eventId]/checkin/route")
@@ -25,6 +28,13 @@ const VENUE = "Toit Brewpub Indiranagar"
 
 beforeEach(() => resetMemoryStore())
 afterAll(() => cleanupCrewWorld())
+
+/** Everybody here has a phone, so what leaves for them can be read. */
+async function person(label: string, name?: string): Promise<Person> {
+  const p = await someone(label, name)
+  await db.push_tokens.create({ data: phone(p.id) })
+  return p
+}
 
 /** A live event with a fence at (LAT, LNG), its room and its one occurrence. */
 async function fencedEvent(host: Person) {
@@ -60,7 +70,8 @@ const hold = (eventId: string, p: Person, withCrewId?: string) =>
     params: { eventId },
   })
 
-const pushesTo = (userId: string) =>
+const pushesTo = (userId: string) => pushed(userId, "crew_here")
+const bellOf = (userId: string) =>
   db.notifications.findMany({ where: { kind: "crew_here", user_id: userId }, select: { body: true, title: true }, orderBy: { created_at: "asc" } })
 
 const strip = async (p: Person, eventId: string, crewId: string) => {
@@ -89,16 +100,17 @@ describe("With {crew} at the hold (S1)", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0].user_id).toBe(priya.id)
     expect(lines[0].metadata).toMatchObject({ kind: "crew_here", eventId })
-    // The push names who is in, never where, and tells the others to hold when they get there.
+    // The push names who is in, never where, and tells the others to hold when they get there; the bell says how many.
     for (const p of [arjun, meera]) {
-      const told = await pushesTo(p.id)
-      expect(told).toEqual([{ title: "Nebula", body: "Priya is in. Hold to Blend’n when you get there." }])
+      expect(pushesTo(p.id)).toEqual([{ title: "Nebula", body: "Priya is in. Hold to Blend’n when you get there." }])
+      expect(await bellOf(p.id)).toEqual([{ title: "Nebula", body: "1 of your crew is in. Hold to Blend’n when you get there." }])
     }
-    expect(await pushesTo(priya.id)).toEqual([])
+    expect(await bellOf(priya.id)).toEqual([])
 
     // A second hold the same night: already told, nobody pushed twice.
     expect((await hold(eventId, priya, crewId)).body.data.crewTold).toBe(true)
-    expect(await pushesTo(arjun.id)).toHaveLength(1)
+    expect(await bellOf(arjun.id)).toHaveLength(1)
+    expect(pushesTo(arjun.id)).toHaveLength(1)
     const inside = await db.event_check_ins.findMany({ where: { event_id: eventId }, select: { user_id: true, status: true } })
     expect(inside).toEqual([{ user_id: priya.id, status: "checked_in" }])
     console.log(`SCRUM-663 read back: event_check_ins after "with my crew" ${inside.length} (${inside[0].status}); crew chat lines ${lines.length} (crew_here); crew pushes to each crewmate 1`)
@@ -115,12 +127,18 @@ describe("With {crew} at the hold (S1)", () => {
     await hold(eventId, priya, crewId)
     await hold(eventId, arjun, crewId)
     // Priya is in already: she gets the names, not "hold when you get there".
-    expect((await pushesTo(priya.id)).map((p) => p.body)).toEqual(["Arjun is in."])
-    // Meera is not in yet: both names, then the hold line. One updating row per crew a night (owner 2026-11-14): the
-    // second arrival replaces the first, so her bell holds the latest only.
-    expect((await pushesTo(meera.id)).map((p) => p.body)).toEqual(["Priya and Arjun are in. Hold to Blend’n when you get there."])
-    for (const p of await pushesTo(meera.id)) expect(p.body).not.toContain(VENUE)
-    // The row carries how many it names, for the bell's "2 from {crew} are here"; never a plan's mark.
+    expect(pushesTo(priya.id).map((p) => p.body)).toEqual(["Arjun is in."])
+    expect((await bellOf(priya.id)).map((p) => p.body)).toEqual(["1 of your crew is in."])
+    // Meera is not in yet: both names, then the hold line.
+    expect(pushesTo(meera.id).map((p) => p.body)).toEqual([
+      "Priya is in. Hold to Blend’n when you get there.",
+      "Priya and Arjun are in. Hold to Blend’n when you get there.",
+    ])
+    for (const p of pushesTo(meera.id)) expect(p.body).not.toContain(VENUE)
+    // One updating row per crew a night (owner 2026-11-14): the second arrival replaces the first, so her bell holds the
+    // latest only.
+    expect((await bellOf(meera.id)).map((p) => p.body)).toEqual(["2 of your crew are in. Hold to Blend’n when you get there."])
+    // The row carries how many are in, for the bell's "2 from {crew} are here"; never a plan's mark.
     const count = (userId: string) => db.notifications.findFirstOrThrow({ where: { kind: "crew_here", user_id: userId }, select: { data: true } }).then((n) => n.data)
     expect(await count(meera.id)).toMatchObject({ count: "2" })
     expect(await count(priya.id)).toMatchObject({ count: "1" })
@@ -145,8 +163,8 @@ describe("With {crew} at the hold (S1)", () => {
     // Control: a hold without a crew tells nobody either, and answers in the old shape.
     expect((await hold(eventId, mate)).body.data).not.toHaveProperty("crewTold")
     expect(await db.chat_messages.count({ where: { chat_group_id: roomId, type: "system" } })).toBe(0)
-    expect(await pushesTo(owner.id)).toEqual([])
-    expect(await pushesTo(mate.id)).toEqual([])
+    expect(await bellOf(owner.id)).toEqual([])
+    expect(await bellOf(mate.id)).toEqual([])
   })
 
   it("crews off at the event: checked in, crew not told", async () => {
@@ -159,7 +177,7 @@ describe("With {crew} at the hold (S1)", () => {
     const res = await hold(eventId, owner, crewId)
     expect(res.status).toBe(200)
     expect(res.body.data.crewTold).toBe(false)
-    expect(await pushesTo(mate.id)).toEqual([])
+    expect(await bellOf(mate.id)).toEqual([])
   })
 })
 
@@ -191,10 +209,11 @@ describe("The crew's strip names who is in with it (S2)", () => {
     // The solo member sees the strip, without themselves on it.
     expect((await strip(solo, eventId, crewId))!.here.map((h) => h.name)).toEqual(["Priya", "Arjun", "Rhea"])
     // Rhea's pushes never name Arjun, nor his hers: a block holds across any member.
-    expect((await pushesTo(blocked.id)).map((p) => p.body).join(" ")).not.toContain("Arjun")
-    expect((await pushesTo(arjun.id)).map((p) => p.body).join(" ")).not.toContain("Rhea")
-    // Control: Priya's push names both (one updating row a night, so the latest).
-    expect((await pushesTo(priya.id)).map((p) => p.body)).toEqual(["Arjun and Rhea are in."])
+    expect(pushesTo(blocked.id).map((p) => p.body).join(" ")).not.toContain("Arjun")
+    expect(pushesTo(arjun.id).map((p) => p.body).join(" ")).not.toContain("Rhea")
+    // Control: Priya's last push names both, and each of theirs named her.
+    expect(pushesTo(priya.id).at(-1)!.body).toBe("Arjun and Rhea are in.")
+    for (const p of [arjun, blocked]) expect(pushesTo(p.id).map((m) => m.body)).toEqual(["Priya is in. Hold to Blend’n when you get there."])
   })
 
   it("shows each crewmate as the crew room does: an anonymous member without a photo, an erased one not at all", async () => {
@@ -228,10 +247,10 @@ describe("The crew's strip names who is in with it (S2)", () => {
     const body = JSON.stringify(mine)
     for (const leak of [ANON_PHOTO, "Sharma", "Hidden", "Gita", "Pillai"]) expect(body).not.toContain(leak)
     // The push takes its names from the same place: no full name, nobody erased.
-    const said = (await pushesTo(open.id)).map((p) => p.body).join(" ")
+    const said = pushesTo(open.id).map((p) => p.body).join(" ")
     expect(said).toContain("Anika")
     for (const leak of ["Sharma", "Hidden", "Pillai"]) expect(said).not.toContain(leak)
-    expect((await pushesTo(open.id)).at(-1)!.body).toBe("Anika and Priya are in.")
+    expect(pushesTo(open.id).at(-1)!.body).toBe("Anika and Priya are in.")
   })
 
   it("a stranger in the room sees the crew as a card with counts, never who", async () => {
