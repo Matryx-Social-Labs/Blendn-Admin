@@ -23,6 +23,9 @@
 const mockTx = {}
 const mockDb = {
   push_tokens: { deleteMany: jest.fn() },
+  // The check-in that ends with the last phone (SCRUM-1330): signout-last-phone.itest.ts, on real rows.
+  mobile_refresh_tokens: { count: jest.fn() },
+  event_check_ins: { findFirst: jest.fn() },
   $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(mockTx)),
 }
 
@@ -30,6 +33,8 @@ const mockAuth = jest.fn()
 const mockEndPhones = jest.fn()
 const mockPhonesEnded = jest.fn()
 const mockRevokeOne = jest.fn()
+const mockCheckout = jest.fn()
+const mockLogError = jest.fn()
 
 jest.mock("@/lib/db", () => ({ db: mockDb }))
 jest.mock("@/lib/mobile-auth", () => ({
@@ -40,6 +45,8 @@ jest.mock("@/lib/session-end", () => ({
   endPhoneSessions: (...a: unknown[]) => mockEndPhones(...a),
   phoneSessionsEnded: (...a: unknown[]) => mockPhonesEnded(...a),
 }))
+jest.mock("@/lib/checkout", () => ({ performCheckout: (...a: unknown[]) => mockCheckout(...a) }))
+jest.mock("@/lib/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: (...a: unknown[]) => mockLogError(...a) } }))
 jest.mock("@/lib/audit-log", () => ({
   auditLog: jest.fn(),
   getRequestIp: () => "127.0.0.1",
@@ -63,6 +70,8 @@ beforeEach(() => {
   mockAuth.mockResolvedValue({ userId: USER })
   mockDb.push_tokens.deleteMany.mockResolvedValue({ count: 1 })
   mockEndPhones.mockResolvedValue({ live: 1, at: new Date() })
+  mockDb.mobile_refresh_tokens.count.mockResolvedValue(0)
+  mockDb.event_check_ins.findFirst.mockResolvedValue(null)
 })
 
 describe("signing out clears the push token", () => {
@@ -127,5 +136,29 @@ describe("signing out clears the push token", () => {
 
     expect(res.status).toBe(401)
     expect(mockDb.push_tokens.deleteMany).not.toHaveBeenCalled()
+  })
+})
+
+describe("a check-out that fails at sign-out", () => {
+  it("is logged with who it was and no token, and the sign-out stands", async () => {
+    // The session is already revoked: a 500 here would tell the app it is still signed in.
+    mockDb.event_check_ins.findFirst.mockResolvedValue({ id: "row-1" })
+    mockCheckout.mockRejectedValue(new Error("connection lost"))
+
+    const res = await POST(req({ refreshToken: "rt-abc", pushToken: DEVICE }))
+
+    expect(res.status).toBe(200)
+    expect(mockCheckout).toHaveBeenCalledWith("row-1", "manual", expect.any(Date))
+    expect(mockLogError.mock.calls).toEqual([["Check-out at sign-out failed", { userId: USER, error: "connection lost" }]])
+  })
+})
+
+it("asks for this person's open check-in and nobody else's", async () => {
+  // On the query itself: `findFirst` has no order, so on real rows a missing filter can still land on the right one.
+  await POST(req({ refreshToken: "rt-abc", pushToken: DEVICE }))
+
+  expect(mockDb.event_check_ins.findFirst).toHaveBeenCalledWith({
+    where: { user_id: USER, status: "checked_in" },
+    select: { id: true },
   })
 })
