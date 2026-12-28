@@ -1,7 +1,6 @@
 import { logger } from "@/lib/logger"
 import { NextRequest } from "next/server"
 import { getAuthenticatedUser } from "@/lib/mobile-auth"
-import { blockedEitherWay } from "@/lib/conversations"
 import { identityForRef, nonEventRoomCard } from "@/lib/identity"
 import { refRoomBanRefusal } from "@/lib/room-ban"
 import { sharedEvents } from "@/lib/shared-events"
@@ -18,7 +17,8 @@ const DEFAULT_PAGE = 20
  *
  * `ref` is a room handle or a raw id, gated exactly as `GET /users/:ref` gates the name: a handle answers in its own
  * room's terms. A ref that does not name them to you answers an empty list, never an error, so the list cannot tell you
- * anything the profile beside it does not: a non-empty list for a pseudonym's handle would name the pseudonym.
+ * anything the profile beside it does not: a non-empty list for a pseudonym's handle would name the pseudonym. A block
+ * either way is the same empty list: the gate names nobody across one, and `sharedEventsWhere` lists nothing.
  *
  * `?limit=` (default 20, at most 100) and `?cursor=` (the last page's `nextCursor`).
  */
@@ -41,8 +41,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (await nonEventRoomCard(viewerId, ref)) return empty()
     const { userId, identified, askedOnly } = await identityForRef(viewerId, ref)
     if (userId === SYSTEM_USER_ID) return notFoundResponse("User not found")
-    // As the profile answers a block: nobody here, without saying why.
-    if (userId !== viewerId && (await blockedEitherWay(viewerId, userId))) return notFoundResponse("User not found")
     // Not named to you, or named only by their own pending request (no bio until you accept, A-32): no history either.
     if (!identified || askedOnly || userId === viewerId) return empty()
 

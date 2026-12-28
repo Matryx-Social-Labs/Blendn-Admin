@@ -63,6 +63,7 @@ import { realEventsWhere } from "../lib/event-kind"
 import { syncOccurrences } from "../lib/occurrences"
 import { checkPassword } from "../lib/password"
 import { RAZORPAY_REVIEW_REMOVED, RAZORPAY_REVIEW_SEEDED } from "../lib/review-demo-org"
+import { hostOf, urlRefusal } from "./test-accounts"
 
 export const REVIEW_EMAIL = "razorpay.review@blendn.app"
 export const REVIEW_ORG_NAME = "Demo Events Co (Razorpay review)"
@@ -98,16 +99,10 @@ export function parseFlags(argv: readonly string[]): Flags {
   return { apply: argv.includes("--apply"), remove: argv.includes("--remove"), production: argv.includes("--production") }
 }
 
-function hostOf(url: string | undefined): string {
-  try {
-    return new URL(url ?? "").hostname
-  } catch {
-    return "(unparseable DATABASE_URL)"
-  }
-}
-
 /** Why this database must not be touched, or null when it may. */
 export function environmentRefusal(env: Env, flags: Pick<Flags, "production">): string | null {
+  const badUrl = urlRefusal(env.DATABASE_URL)
+  if (badUrl) return badUrl
   const name = env.RAILWAY_ENVIRONMENT_NAME
   if (name === "staging") return null
   if (!name && LOCAL_HOSTS.has(hostOf(env.DATABASE_URL))) return null

@@ -45,6 +45,21 @@ describe("environmentRefusal", () => {
     expect(environmentRefusal(LAPTOP_TO_PROD, { production: false })).toMatch(/shuttle\.proxy\.rlwy\.net/)
   })
 
+  it("reads every host the URL names", () => {
+    expect(environmentRefusal({ DATABASE_URL: `${LOCAL.DATABASE_URL}?host=db.example.com` }, { production: false })).toContain("db.example.com")
+  })
+
+  it("lets only a postgres URL through, on staging and with --production too", () => {
+    for (const RAILWAY_ENVIRONMENT_NAME of [undefined, "staging"]) {
+      for (const production of [false, true]) {
+        expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL: "postgres://u:p@localhost:5432/x" }, { production })).toBeNull()
+        for (const DATABASE_URL of [undefined, "", "http://localhost:5432/x", "http://localhost:5432/x?u=postgres://", "mysql://u:p@localhost:5432/x"]) {
+          expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL }, { production })).toBe("DATABASE_URL must be a postgres:// or postgresql:// URL.")
+        }
+      }
+    }
+  })
+
   it("allows production with --production", () => {
     expect(environmentRefusal(PRODUCTION, { production: true })).toBeNull()
     expect(environmentRefusal(LAPTOP_TO_PROD, { production: true })).toBeNull()

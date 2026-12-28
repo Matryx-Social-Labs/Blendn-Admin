@@ -266,7 +266,7 @@ export const ChatRoomListItemSchema = z
         createdAt: z.string().datetime(),
         user: z
           .object({ id: RoomUserRefSchema, name: z.string() })
-          .describe("As the room names people: a crewmate's first name; in a Mix, tonight's pseudonym (a reveal names people on GET /blends, never in the chat); in a Lobby room, the pseudonym seated there."),
+          .describe("As the room names people: a crewmate's first name, or \"Someone\" once their account is deleted or locked as known to be under 18; in a Mix, tonight's pseudonym (a reveal names people on GET /blends, never in the chat); in a Lobby room, the pseudonym seated there."),
       })
       .nullable(),
     membership: z.object({ role: z.string(), joinedAt: z.string().datetime(), status: z.enum(["active", "muted"]) }),

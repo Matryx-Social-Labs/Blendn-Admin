@@ -42,12 +42,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const banned = await refRoomBanRefusal(ref, authUser.userId)
     if (banned) return banned
 
-    // The same answer as the profile and the card: a block, either way, and
-    // this person does not exist to you (SCRUM-299). This read never asked, so
-    // the person you blocked could still see what you are into, and when you
-    // added it.
+    // A block, either way, and this person does not exist to you (SCRUM-299):
+    // the empty list an id nobody has gets.
     if (authUser.userId !== userId && (await blockedEitherWay(authUser.userId, userId))) {
-      return notFoundResponse("User not found")
+      return successResponse({ interests: [] })
     }
 
     /*

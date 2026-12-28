@@ -217,6 +217,10 @@ jobs:
           echo "::warning::Skipping the audit — npm's advisory endpoint was unreachable twice."
           exit 0
 
+      # Code nothing that ships uses: docs/TESTING-PLAYBOOK.md § 2, Dead code. Exit 1 is a finding, exit 2 is knip failing.
+      - name: Dead code
+        run: npx --no-install knip --production --check-suppressions
+
   # The unit suite, on a runner of its own beside the integration suites: in one
   # job they ran one after the other, 1.9 min then 4.8-6.4 (run 50657213393,
   # SCRUM-1591), and the unit suite needs no database (it mocks @/lib/db).

@@ -657,16 +657,18 @@ export async function admitLocked(
   // Their invite, never a removal marker: only the owner lifts that, and the caller has decided it was lifted.
   await tx.crew_invites.deleteMany({ where: { crew_id: crewId, invited_user_id: userId, removed_at: null } })
   const room = await tx.chat_groups.findUniqueOrThrow({ where: { crew_id: crewId }, select: { id: true } })
-  // A member who left and came back: the same row, open again — unless it
-  // carries a ban (a suspension writes one), which only a person lifts.
-  await tx.chat_group_members.upsert({
+  // A member who left and came back: the same row, open again with the room
+  // state it holds. A mute ends on its own clock (`checkAndAutoUnmute`); a ban
+  // (a suspension writes one) only a person lifts.
+  const seat = await tx.chat_group_members.upsert({
     where: { chat_group_id_user_id: { chat_group_id: room.id, user_id: userId } },
     create: { chat_group_id: room.id, user_id: userId },
     update: {},
+    select: { muted_at: true },
   })
   await tx.chat_group_members.updateMany({
     where: { chat_group_id: room.id, user_id: userId, status: { not: "banned" } },
-    data: { status: "active", left_at: null },
+    data: { status: seat.muted_at ? "muted" : "active", left_at: null },
   })
   return { chatGroupId: room.id }
 }

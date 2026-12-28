@@ -93,17 +93,21 @@ describe("environmentRefusal — an allow-list, not a deny-list", () => {
 
 describe("skipReason — when the pre-deploy step writes nothing", () => {
   it("skips without a password, so an environment that never set one is untouched", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging" })).toMatch(/SEED_PASSWORD/)
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB })).toMatch(/SEED_PASSWORD/)
     expect(skipReason({ DATABASE_URL: LOCAL_DB, SEED_PASSWORD: "   " })).toMatch(/SEED_PASSWORD/)
   })
 
   it("skips any environment that is not staging — production and PR environments deploy untouched", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "production", SEED_PASSWORD: PASSWORD })).toMatch(/production/)
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "blendn-pr-42", SEED_PASSWORD: PASSWORD })).toMatch(/pr-42/)
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "production", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD })).toMatch(/production/)
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "blendn-pr-42", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD })).toMatch(/pr-42/)
   })
 
   it("runs on staging with a password", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", SEED_PASSWORD: PASSWORD })).toBeNull()
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD })).toBeNull()
+  })
+
+  it("skips staging with a password and no database URL, and says which is missing", () => {
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", SEED_PASSWORD: PASSWORD })).toMatch(/DATABASE_URL/)
   })
 })
 

@@ -16,9 +16,14 @@
  *
  * Everything it writes is namespaced `perfseed_` so --clean can remove exactly
  * what it added and nothing else.
+ *
+ * Staging or a database on this machine only, --clean included
+ * (`environmentRefusal`). From a laptop, staging needs
+ * RAILWAY_ENVIRONMENT_NAME=staging as well.
  */
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { environmentRefusal, hostOf } from "./test-accounts"
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -153,6 +158,13 @@ async function seed() {
 }
 
 async function main() {
+  const refusal = environmentRefusal(process.env)
+  if (refusal) {
+    console.error(`REFUSING: ${refusal}`)
+    process.exit(1)
+  }
+  console.log(`target: ${hostOf(process.env.DATABASE_URL)} (${process.env.RAILWAY_ENVIRONMENT_NAME ?? "no Railway environment"})`)
+
   if (process.argv.includes("--clean")) {
     await clean()
   } else {
