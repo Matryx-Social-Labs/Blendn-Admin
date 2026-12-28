@@ -8,10 +8,13 @@ jest.mock("jose", () => ({
 }))
 
 const mockDb = {
+  $queryRaw: jest.fn(),
+  $transaction: jest.fn((work: unknown[]) => Promise.all(work)),
   mobile_refresh_tokens: {
+    count: jest.fn(),
     create: jest.fn(),
     findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    updateMany: jest.fn(async () => ({ count: 1 })),
   },
 }
 
@@ -175,63 +178,50 @@ describe("verifyRefreshToken — reuse handling", () => {
     await expect(verifyRefreshToken(signRefreshToken(USER, EMAIL))).resolves.toBeNull()
   })
 
-  it("re-issues on a token replayed seconds after rotation, revoking the successor nobody holds", async () => {
+  it("accepts a token replayed seconds after rotation, and writes nothing", async () => {
     /*
      * The refresh route rotates before the client has stored the new pair. A
      * client whose refresh timed out replays the old token — that is recovery,
      * not theft. This used to reject it without touching the family, which
      * still signed *this* device out: the issued pair reached nobody and the
-     * held pair was dead. Driven on an emulator, thirty minutes in.
+     * held pair was dead. Driven on an emulator, thirty minutes in. Whether its
+     * successor was used is read where the route replaces the token.
      */
     const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
     mockBcryptCompare.mockResolvedValue(true)
-    // The successor was never used: live, never itself rotated.
-    mockDb.mobile_refresh_tokens.updateMany.mockResolvedValue({ count: 1 })
 
     await expect(verifyRefreshToken(token)).resolves.toMatchObject({ userId: USER, type: "refresh" })
-    // Only the orphaned successor is revoked — never the whole family.
-    expect(mockDb.mobile_refresh_tokens.updateMany).toHaveBeenCalledTimes(1)
-    expect(mockDb.mobile_refresh_tokens.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "succ-1", revoked_at: null, replaced_by: null } })
-    )
+    expect(mockDb.mobile_refresh_tokens.updateMany).not.toHaveBeenCalled()
   })
 
-  it("re-issues a quarter of an hour later too, when the successor was never used (the idle phone, SCRUM-138)", async () => {
+  it("accepts it a quarter of an hour later too (the idle phone, SCRUM-138), and writes nothing", async () => {
     const token = withStoredToken({ revoked_at: new Date(Date.now() - 869_000), replaced_by: "succ-1" })
     mockBcryptCompare.mockResolvedValue(true)
-    mockDb.mobile_refresh_tokens.updateMany.mockResolvedValue({ count: 1 })
     await expect(verifyRefreshToken(token)).resolves.toMatchObject({ userId: USER, type: "refresh" })
-    expect(mockDb.mobile_refresh_tokens.updateMany).toHaveBeenCalledTimes(1)
-  })
-
-  it("revokes the whole family when the successor was already used, however soon", async () => {
-    const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
-    mockBcryptCompare.mockResolvedValue(true)
-    // Retiring the successor matched nothing: it was rotated by whoever holds it.
-    mockDb.mobile_refresh_tokens.updateMany.mockResolvedValueOnce({ count: 0 })
-    await expect(verifyRefreshToken(token)).resolves.toBeNull()
-    expect(mockDb.mobile_refresh_tokens.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { user_id: USER, revoked_at: null }, data: { revoked_at: expect.any(Date) } })
-    )
+    expect(mockDb.mobile_refresh_tokens.updateMany).not.toHaveBeenCalled()
   })
 
   it("still rejects a graced replay whose hash does not match", async () => {
     const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
-    mockDb.mobile_refresh_tokens.updateMany.mockResolvedValue({ count: 1 })
     mockBcryptCompare.mockResolvedValue(false)
     await expect(verifyRefreshToken(token)).resolves.toBeNull()
   })
 
   it("passes on an error while it reads why a successor ended", async () => {
-    const { findUnique, updateMany } = mockDb.mobile_refresh_tokens
-    const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
+    const { count, findUnique, updateMany } = mockDb.mobile_refresh_tokens
+    // Bound to an installation, and presented naming none: the one case that reads it here.
+    const token = withStoredToken({
+      revoked_at: new Date(Date.now() - 5_000),
+      replaced_by: "succ-1",
+      device_info: { installationId: "a-phone" },
+    })
+    count.mockResolvedValueOnce(0)
     // The first read is the token's own row; the second, of its successor, fails.
     findUnique.mockResolvedValueOnce(await findUnique()).mockRejectedValueOnce(new Error("connection lost"))
-    updateMany.mockResolvedValueOnce({ count: 0 })
 
     await expect(verifyRefreshToken(token)).rejects.toThrow("connection lost")
-    // Only the try at the successor: nothing is ended on a reason that could not be read.
-    expect(updateMany).toHaveBeenCalledTimes(1)
+    // Nothing is ended on a reason that could not be read.
+    expect(updateMany).not.toHaveBeenCalled()
   })
 
   it("revokes the whole family when a token is replayed long after rotation", async () => {
