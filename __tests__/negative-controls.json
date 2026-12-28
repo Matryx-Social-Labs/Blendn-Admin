@@ -2887,10 +2887,22 @@
       "date": "2026-12-24"
     },
     "signout-clears-push-tokens.test.ts": {
-      "guards": "SCRUM-1330: a check-out that fails at sign-out is logged with the user's id and no token, and the sign-out still answers 200.",
-      "mutation": "M1806o: a failed check-out fails the sign-out",
-      "observed": "One local job at 1b3e5b1d: M1806o 1 of 7 failing (is logged with who it was and no token, and the sign-out stands). Each failed on its own check, was put back from the commit, and no other test failed.",
-      "date": "2026-12-24"
+      "guards": "SCRUM-1330: a check-out that fails at sign-out is logged with the user's id and no token, and the sign-out still answers 200. SCRUM-1811: a sign-out that names its session and could not end it still clears that device's push token, then answers 500 with no check-out and no audit row; signing out everywhere clears nothing unless every session ended.",
+      "mutation": "M1806o: a failed check-out fails the sign-out. M1811d: the route answers before the push token is cleared; M1811e: the route answers 200 all the same; M1811f: the route asks about the check-out before it answers; M1811g: a sign-out is recorded that did not happen; M1811j: signing out everywhere clears push tokens although no session ended.",
+      "observed": "One local job at 1b3e5b1d: M1806o 1 of 7 failing (is logged with who it was and no token, and the sign-out stands). Each failed on its own check, was put back from the commit, and no other test failed. One local run on 2026-12-28: M1811d 2 of 11 failing (clears this device's push token whatever the answer; logs a push token it could not clear as well); M1811e 1 of 11 failing (clears this device's push token whatever the answer); M1811f 1 of 11 failing (clears this device's push token whatever the answer); M1811g 1 of 11 failing (clears this device's push token whatever the answer); M1811j 1 of 11 failing (clears no push token unless every session ended). Each failed on its own check, was put back, and no other test failed.",
+      "date": "2026-12-28"
+    },
+    "revoke-jti-and-probe-token.test.ts": {
+      "guards": "SCRUM-1811: revoking a refresh token does nothing for a string with no readable claims or an id that cannot be a row; a write that fails is given to the caller and logged with the account's id and the row's, and no token.",
+      "mutation": "M1811a: a failed write is logged and kept from the caller; M1811b: a string that cannot be decoded is an error; M1811c: any text is taken for a row's id; M1811h: the log line carries the token; M1811i: the log line does not say whose session it was.",
+      "observed": "One local run on 2026-12-28: M1811a 1 of 6 failing (gives a failed write to its caller, and logs whose session it was and no token); M1811b 1 of 6 failing (does nothing for a string with no readable claims); M1811c 1 of 6 failing (does nothing for an id that cannot be a row); M1811h 1 of 6 failing (gives a failed write to its caller, and logs whose session it was and no token); M1811i 1 of 6 failing (gives a failed write to its caller, and logs whose session it was and no token). Each failed on its own check, was put back, and no other test failed.",
+      "date": "2026-12-28"
+    },
+    "integration/signout-answers.itest.ts": {
+      "guards": "SCRUM-1811: what a sign-out that names its session answers on real rows: 200 when the body names no session, and 500 with the session still live and the push token gone when the database refused the write, with one log line that holds no token.",
+      "mutation": "M1811a: a failed write is logged and kept from the caller; M1811b: a string that cannot be decoded is an error; M1811c: any text is taken for a row's id; M1811h: the log line carries the token.",
+      "observed": "One local run on 2026-12-28: M1811a 1 of 4 failing (answers from what the database did); M1811b 1 of 4 failing (answers 200 to a body that names no session, and ends none: claims that are not JSON); M1811c 1 of 4 failing (answers 200 to a body that names no session, and ends none: an id that cannot be a row); M1811h 1 of 4 failing (answers from what the database did). Each failed on its own check, was put back, and no other test failed.",
+      "date": "2026-12-28"
     },
     "integration/presence-sweeper.itest.ts": {
       "guards": "SCRUM-1331: the mass-checkout guard holds a burst for three passes, once. The held are not counted toward a later trip, each burst has its own clock, a ping from inside clears the hold, a pass at the hold exactly lets them go and one a millisecond short does not, and the mark is on the row, so a restart changes nothing. The two breaks counted over 43 tests ran go-live-sweeper.itest.ts beside it.",
