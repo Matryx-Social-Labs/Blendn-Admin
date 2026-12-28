@@ -84,7 +84,7 @@ export async function closeDb() {
  * NEW, built from fixture ids; the suites run one at a time (maxWorkers 1).
  */
 export async function refusingWrites(
-  table: "billing_checkouts" | "audit_logs" | "entitlements" | "profiles",
+  table: "billing_checkouts" | "audit_logs" | "entitlements" | "profiles" | "mobile_refresh_tokens",
   op: "INSERT" | "UPDATE",
   when: string,
   run: () => Promise<unknown>

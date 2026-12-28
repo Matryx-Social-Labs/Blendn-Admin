@@ -56,7 +56,7 @@ the route's catch-all called the caller's mistake an outage.
 | POST | `/auth/signin` | Login with email/password | Per email, every try but an attendee's right password: 5/15min on one network address and 10/15min from any. A password reset clears the second, and the first for the network it was done from. Per network address, every try: 30/min and 300/15min |
 | POST | `/auth/google` | Google OAuth login | 100/10min per network address |
 | POST | `/auth/apple` | Apple Sign In | 100/10min per network address |
-| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
+| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter`. A 500 does not end the session: keep both tokens and try again. |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
 | POST | `/auth/signout` | Revoke refresh token (none given: every phone session). When no phone session is left, the open check-in ends too (SCRUM-1330). `500`: the session was not confirmed ended | - |
 
@@ -182,7 +182,9 @@ when they would create an account for the same inbox as a suspended one (see
 On `refresh` it is answered even for the token the suspension **revoked** — which
 is every live token, since suspending revokes them all. A token we signed, not
 expired, whose stored row was revoked at or after the account's `suspended_at`
-gets the 403 above; nothing is issued. Every other refused token gets `401` and
+gets the 403 above; nothing is issued. A token a refresh replaced in the last 20
+minutes can get it too, and there a staff or under-18 account can get its own 403.
+Every other refused token gets `401` and
 learns nothing about the account: one revoked earlier (sign-out, a killed token
 family), a staff or deleted account's revoked token, a forged or expired one.
 Before this (SCRUM-290) the revocation was checked first, so a suspended phone got
@@ -250,7 +252,9 @@ later is still told why. `revoked_reason` is limited by a CHECK to those two
 values. A refresh and a sign-out-everywhere are serialised on the account's row
 (`FOR SHARE` against `FOR NO KEY UPDATE`): a refresh in flight can never leave a
 live session behind a sign-out, and sign-out reads its stamp only once it holds
-the lock, so no access token issued before the commit outlives it.
+the lock, so no access token issued before the commit outlives it. A reuse that
+ends every session takes the same lock, so the session a refresh is storing at
+that moment ends too.
 
 A token that was already rotated out (revoked, no reason, still inside the reuse
 grace) is ended too: `endPhoneSessions` also stamps the reason on revoked,
