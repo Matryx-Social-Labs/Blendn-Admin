@@ -445,9 +445,10 @@ async function getBulkUserPushTokens(userIds: string[], data?: NotificationData)
  * strings, and `__tests__/notifications.test.ts` fails if they diverge.
  */
 /**
- * Kinds whose push body is a copy of something a person wrote.
+ * Kinds whose push body is a copy of something a person wrote, and a crew's,
+ * whose push says who.
  *
- * These three are the only ones that carry user content. Every other kind has a
+ * The first three are the only ones that carry user content. Every other kind has a
  * fixed string for a body — "Someone you liked has liked you back." — and can be
  * stored verbatim without keeping anybody's words.
  */
@@ -455,7 +456,23 @@ const CONTENT_BEARING: ReadonlySet<string> = new Set([
   "private_message",
   "group_message",
   "announcement",
+  "crew_here",
 ])
+
+/** How an arrival ends for a crewmate not in yet: the push (`crewInBody`) and its line in the bell. */
+export const HOLD_WHEN_THERE = " Hold to Blend’n when you get there."
+
+/**
+ * A crew's line in the bell says how many are in (`data.count`, one when it says
+ * no number), or that somebody wants to go together; the push says who. New
+ * words here need a migration for the lines already stored, as
+ * 20261225120000_crew_bell_lines_say_how_many was.
+ */
+function crewLine(data: NotificationData, body: string): string {
+  if (data.kind === "crew_plan") return "Someone in your crew wants to go together. Open the crew to see the night."
+  const count = data.count?.match(/^[1-9][0-9]{0,3}$/)?.[0] ?? "1"
+  return `${count} of your crew ${count === "1" ? "is" : "are"} in.${body.endsWith(HOLD_WHEN_THERE) ? HOLD_WHEN_THERE : ""}`
+}
 
 /**
  * What the notifications table stores, as opposed to what the push carries.
@@ -474,13 +491,15 @@ const CONTENT_BEARING: ReadonlySet<string> = new Set([
  * Deliberately not applied to the push itself: changing what renders on a lock
  * screen is a product decision, and this is a storage bug.
  */
-export function storedBodyFor(kind: string, body: string): string {
-  if (!CONTENT_BEARING.has(kind)) return body
-  switch (kind) {
+export function storedBodyFor(data: NotificationData, body: string): string {
+  if (!CONTENT_BEARING.has(data.type)) return body
+  switch (data.type) {
     case "private_message":
       return "Sent you a message"
     case "group_message":
       return "New message in the room"
+    case "crew_here":
+      return crewLine(data, body)
     default:
       return "Posted an announcement"
   }
@@ -529,7 +548,7 @@ async function recordNotification(
         user_id: userId,
         kind: data.type as never,
         title,
-        body: storedBodyFor(data.type, body),
+        body: storedBodyFor(data, body),
         data: data as object,
         held_until: heldUntil,
       },
@@ -671,7 +690,7 @@ async function recordBulk(
           user_id: userId,
           kind: payload.type as never,
           title,
-          body: storedBodyFor(payload.type, body),
+          body: storedBodyFor(payload, body),
           data: payload as object,
           held_until: holds.get(userId) ?? null,
         })),
