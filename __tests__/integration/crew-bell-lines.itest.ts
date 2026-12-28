@@ -76,7 +76,7 @@ it("a plan's line in the bell is the crew's, and the push says who", async () =>
 })
 
 it("an arrival's line says how many are in, and the push says who", async () => {
-  const { crew: [priya, arjun, meera], hold } = await nebula("cbl-in", "Priya Raman", "Arjun Mehta", "Meera Iyer")
+  const { crew: [priya, arjun, meera, kabir, dev], hold } = await nebula("cbl-in", "Priya Raman", "Arjun Mehta", "Meera Iyer", "Kabir Das", "Dev Rao")
   await hold(priya)
   await hold(arjun)
   // Priya is in already when Arjun comes: nothing to hold for.
@@ -87,6 +87,12 @@ it("an arrival's line says how many are in, and the push says who", async () => 
     [{ title: "Nebula", body: "1 of your crew is in." }],
     [{ title: "Nebula", body: `2 of your crew are in.${HOLD}` }],
   ])
+
+  // The push names three at most; the line counts everybody who is in.
+  await hold(kabir)
+  await hold(dev)
+  expect(pushed(meera.id, "crew_here").at(-1)!.body).toBe(`Priya, Arjun and 2 others are in.${HOLD}`)
+  expect((await bell(meera)).map((m) => m.body)).toEqual([`4 of your crew are in.${HOLD}`])
 })
 
 it("a crew's line reads the same after a member leaves Blend'n", async () => {
@@ -124,6 +130,7 @@ const STORED: [was: string, data: Record<string, string> | null, becomes: string
   ["Priya, Arjun and Meera are in.", {}, "3 of your crew are in."],
   ["Raman, and Arjun are in.", {}, "2 of your crew are in."],
   [`Priya, Arjun and 2 others are in.${HOLD}`, {}, `4 of your crew are in.${HOLD}`],
+  ["Priya, Arjun and 10 others are in.", {}, "12 of your crew are in."],
   ["Priya and Arjun are in.", { count: "many" }, "2 of your crew are in."],
   ["Priya and Arjun are in.", null, "2 of your crew are in."],
   // The oldest words give no number: one, at least, was in.
