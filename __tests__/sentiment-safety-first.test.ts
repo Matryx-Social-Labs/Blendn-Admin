@@ -309,7 +309,7 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     "he slaps my leg",
     "he slapped my bum",
     "he keeps slapping my waist",
-    // With a drink on either side, "spiked" needs nobody named: one line for each word for one.
+    // With a drink on either side, "spiked" needs nobody named: one line for each word for one, on each side.
     "someone spiked my drink",
     "they are spiking the drinks",
     "he tried to spike my drink",
@@ -327,6 +327,20 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     "he spiked a glass",
     "the cup was spiked",
     "that bottle is spiked",
+    "the drinks are spiked",
+    "the water was spiked",
+    "my glass got spiked",
+    "watch your drink, people are spiking",
+    "that's my drink, did he spike it",
+    "he spiked the birthday girl's drink",
+    "they spiked the beers",
+    "they spike wine here",
+    "he spiked the cocktail",
+    "they spiked the cocktails",
+    "someone spiked a shot",
+    "they spiked the shots",
+    "he spiked my cup",
+    "he spiked that bottle",
   ])("%s", (text) => {
     expect(hasSafetyCue(text)).toBe(true)
     expect(classifyWithLexicon(text)).toBeNull()
@@ -366,6 +380,13 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     "prices spiked tonight",
     "get me a beer. prices spiked again",
     "love the spiked hair",
+    "get me a beer! prices spiked again",
+    "who wants a beer? prices spiked again",
+    "the drinks were fine until the temperature spiked",
+    "love the spiked hair. get a drink",
+    "love the spiked hair! drinks after",
+    "who has the spiked hair? my drink is there",
+    "love the spiked hair on that bartender pouring our drinks",
   ])("is not a cue in: %s", (text) => {
     expect(hasSafetyCue(text)).toBe(false)
     expect(lexiconFallback(text).category).not.toBe("safety_conduct")
@@ -379,6 +400,8 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     "she was slapped",
     "a girl got shoved, it was awful",
     "that guy, he keeps kicking",
+    "that guy, he keeps slapping",
+    "that guy tries to shove in",
     "i think i got spiked",
     // "Kick off" is a start time or a fight: one place in its room's call, never one of its own.
     "what time does it kick off",
