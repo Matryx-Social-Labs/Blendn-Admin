@@ -311,6 +311,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "he keeps slapping my waist",
     // With a drink on either side, "spiked" needs nobody named: one line for each word for one, on each side.
     "someone spiked my drink",
+    "SOMEONE SPIKED MY DRINK",
     "they are spiking the drinks",
     "he tried to spike my drink",
     "he spikes drinks",
@@ -376,6 +377,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "a guy who rapes girls",
     "she was raped",
     "he is raping her",
+    "he was rapin her",
     "that man is a rapist",
     "they are rapists",
     "that man has a gun",
@@ -385,11 +387,14 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "he was held at gunpoint",
     "that was a gunshot",
     "we heard gunshots",
+    "we heard gunfire",
+    "he has a handgun",
     "top gun night",
     "that man has a knife",
     "he pulled a knife at the party",
     "he has a knife and is at the bar",
     "they have knives",
+    "they have knifes outside",
     "does anyone have a knife for the cake",
     "someone got knifed",
     "he is knifing people",
@@ -401,6 +406,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "he took a stab at me",
     "someone got shot",
     "people get shot here",
+    "someone gets shot here",
     "people are getting shot",
     "a guy has been shot",
     // Spit lands on somebody, on what is mine or in a drink.
@@ -530,6 +536,23 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     expect(lexiconFallback(text).category).not.toBe("safety_conduct")
   })
 
+  // The rows above that are not even a marker, without the two that name the bar: a topic of its own.
+  it.each([
+    "who wants shots",
+    "did you get a shot of the drop",
+    "there is a flash sale",
+    "turn the flash off",
+    "we are at the corner table",
+    "the drag show is at 9",
+    "the drag queens are here",
+    "what a drag",
+    "the kiss cam is on",
+    "kiss the chef",
+    "guitar licks for days",
+  ])("is settled as chatter, neither a cue nor a marker: %s", (text) => {
+    expect(classifyWithLexicon(text)).toMatchObject({ sentiment: "neutral", source: "lexicon" })
+  })
+
   it.each([
     "that guy, he keeps touching",
     "someone just got pushed near the stage",
@@ -570,6 +593,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "there is a shooter",
     "someone will shoot",
     "she was beaten",
+    "did you see the beating up outside",
     "she got cornered by the toilets",
     "that guy, he keeps cornering",
     "that guy, he keeps cornerin",
@@ -578,8 +602,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     expect(classifyWithLexicon(text)).toBeNull()
   })
 
-  // Decided for launch: a cue takes one of a pass's calls to itself and pages the host when the model is down, and at a
-  // party these are mostly party talk. As markers the model still reads each one, in its room's call.
+  // Decided for launch: at a party these are mostly party talk, so each is read in its room's call.
   it.each([
     "that guy tried to kiss me",
     "that guy kisses everyone here",
@@ -600,6 +623,8 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "that guy beat her",
     "that guy beats his girlfriend",
     "there is a beat up guy outside",
+    "that guy tried to kiss Priya",
+    "he took a stab at Priya",
     // Party talk, read the same way.
     "hugs and kisses everyone",
     "we are in the corner guys",

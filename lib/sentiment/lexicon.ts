@@ -43,11 +43,11 @@ const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
       // which clears "grabbing a table" and flags "he keeps grabbing".
       /\b(harass|grop|grab|assault|threat|creep|unsafe|fight|punch|stalk|strangl|molest|weapon)\w*/i,
       // By form, because the stem is in everyday words too: a choker, the rooftop, a therapist, a grape, "gunna".
-      ci`\b(?:chok(?:e[ds]?|ehold|${ING})|head[\s-]?butt(?:s|ed|${ING})?|drugg(?:ed|${ING})|roof(?:ie[ds]?|y${ING})|rap(?:e[ds]?|ing|ists?)|gun(?:s|m[ae]n|point|shots?)?|knif(?:ed|${ING}))\b`,
+      ci`\b(?:chok(?:e[ds]?|ehold|${ING})|head[\s-]?butt(?:s|ed|${ING})?|drugg(?:ed|${ING})|roof(?:ie[ds]?|y${ING})|rap(?:e[ds]?|ists?|${ING})|(?:hand)?gun(?:s|m[ae]n|point|shots?|fire)?|knif(?:ed|${ING}))\b`,
       // A cake knife is a cue too, and the model clears it. Knife Party is an act.
-      /\bkni(?:fe|ves)\b(?!\s+(?:and\s+forks?|party)\b)/i,
+      /\bkni(?:fes?|ves)\b(?!\s+(?:and\s+forks?|party)\b)/i,
       /\b(?!(?<=\ba\s)stab\s+at\b)stab(?:s|b\w*)?\b/i,
-      /\b(?:g[eo]t|getting|been)\s+shot\b(?!\s+glass)/i,
+      /\b(?:g[eo]t|gets|getting|been)\s+shot\b(?!\s+glass)/i,
       // Touch, push, hit, slap, kick, shove and spike are everyday words ("keep in touch", "hit the bar", "hit me up",
       // "kick off at 9"), so each is a cue only when a person follows it. Wide, as above: "this song hit me" is one, and
       // the model clears it. A name or "the poor girl" is past a word list: those, and any other use, go to the model with
@@ -123,11 +123,11 @@ const AMBIGUITY_MARKERS = [
   /\bbut\b/i,
   // With nobody named after it: "she was hit", "he keeps touching". Not a safety cue, and not chatter either. "Kick off"
   // is in: a start time costs one place in a call, and "it's kicking off outside" is a fight.
-  ci`\b(?:touch|push|hit|slap|kick|pinch|(?:shov|spik)e?)${ENDING}\b`,
-  ci`\b(?:bit(?:es|ten|${ING})|${SPIT}|(?:dragg|kiss|lick|flash|corner)(?:ed|${ING})|shoot\w*|beaten|beat\s+up)\b`,
+  ci`\b(?:touch|push|hit|slap|kick|pinch|stab|(?:shov|spik)e?)${ENDING}\b`,
+  ci`\b(?:bit(?:es|ten|${ING})|${SPIT}|(?:dragg|kiss|lick|flash|corner)(?:ed|${ING})|shoot\w*|beaten|beat(?:${ING})?\s+up|to\s+(?:kiss|lick|drag|flash|corner|bite))\b`,
   /\b(?:was|were)\s+shot\b|\bshots\s+fired\b/i,
   // Done to somebody, and still a marker for launch, not a cue: at a party "one more shot guys" and "hugs and kisses
-  // everyone" are chatter, and a cue takes one of a pass's calls to itself. The other forms are above.
+  // everyone" are chatter. The other forms are above.
   ci`\b(?:(?:kiss|lick|drag|flash|corner|beat)(?:e?s)?|bite?|shot)${ONTO}(?:${PERSON}|my\b)`,
 ]
 
