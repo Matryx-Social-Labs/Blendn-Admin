@@ -205,6 +205,34 @@ describe("the way back, for an account that is not locked any more", () => {
     expect(bytesOf(p, PRIVATE)).toEqual([file("second")])
   })
 
+  it("leaves a public photo public when there was nothing to move and it cannot be asked about", async () => {
+    const p = await person("back-doubt-public", PUBLIC)
+    const read = retained.retainedProfilePhotoKeys
+    let asked = 0
+    const spy = jest.spyOn(retained, "retainedProfilePhotoKeys").mockImplementation(async (...args) => {
+      // Once for the account, once before the first photo's move, and this is the one after it.
+      if (++asked === 3) throw new Error("database went away")
+      return read(...args)
+    })
+    try {
+      expect(await returnPhotos(p.id)).toEqual({ returned: [], failed: [] })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(asked).toBeGreaterThan(3)
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+  })
+
+  it("takes a photo out of the public bucket whose pull was recorded and did not get further", async () => {
+    const p = await person("back-pull-stopped", PUBLIC)
+    await db.photo_checks.update({ where: { url: p.url("second") }, data: { hidden: true } })
+
+    expect(await returnPhotos(p.id)).toEqual({ returned: [], failed: [] })
+
+    expect(p.filesIn(PUBLIC)).toEqual(["avatar", "blur", "main", "third"])
+    expect(bytesOf(p, PRIVATE)).toEqual([file("second")])
+  })
+
   it("publishes nothing of an account that is deleted while it runs", async () => {
     const p = await person("back-deleted", PRIVATE)
     let deleted = false
