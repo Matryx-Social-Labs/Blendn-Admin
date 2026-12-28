@@ -182,7 +182,9 @@ when they would create an account for the same inbox as a suspended one (see
 On `refresh` it is answered even for the token the suspension **revoked** — which
 is every live token, since suspending revokes them all. A token we signed, not
 expired, whose stored row was revoked at or after the account's `suspended_at`
-gets the 403 above; nothing is issued. Every other refused token gets `401` and
+gets the 403 above; nothing is issued. So does a token a refresh replaced in the
+last 20 minutes, and there a staff or under-18 account gets its own 403 as well.
+Every other refused token gets `401` and
 learns nothing about the account: one revoked earlier (sign-out, a killed token
 family), a staff or deleted account's revoked token, a forged or expired one.
 Before this (SCRUM-290) the revocation was checked first, so a suspended phone got
@@ -250,7 +252,9 @@ later is still told why. `revoked_reason` is limited by a CHECK to those two
 values. A refresh and a sign-out-everywhere are serialised on the account's row
 (`FOR SHARE` against `FOR NO KEY UPDATE`): a refresh in flight can never leave a
 live session behind a sign-out, and sign-out reads its stamp only once it holds
-the lock, so no access token issued before the commit outlives it.
+the lock, so no access token issued before the commit outlives it. A reuse that
+ends every session takes the same lock, so the session a refresh is storing at
+that moment ends too.
 
 A token that was already rotated out (revoked, no reason, still inside the reuse
 grace) is ended too: `endPhoneSessions` also stamps the reason on revoked,

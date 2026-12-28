@@ -361,9 +361,24 @@ export function installationOf(deviceInfo: Prisma.JsonValue | null | undefined):
 }
 
 /** Whether a refresh row was ended deliberately (`endPhoneSessions`), not rotated or used. */
-async function endedOnPurpose(id: string): Promise<boolean> {
-  const row = await db.mobile_refresh_tokens.findUnique({ where: { id }, select: { revoked_reason: true } })
+async function endedOnPurpose(id: string, client: Prisma.TransactionClient = db): Promise<boolean> {
+  const row = await client.mobile_refresh_tokens.findUnique({ where: { id }, select: { revoked_reason: true } })
   return row?.revoked_reason != null
+}
+
+/**
+ * Retire the successor of a token that is being replaced again, in the transaction that replaces it and under that
+ * token's row lock. The lost-response case has one shape: the successor nobody stored is still live and was never
+ * itself rotated. When it is not, it was ended on purpose (sign-out everywhere, a reset), or somebody used it, and
+ * that is reuse.
+ */
+export async function retireSuccessor(tx: Prisma.TransactionClient, id: string): Promise<"retired" | "ended" | "used"> {
+  const { count } = await tx.mobile_refresh_tokens.updateMany({
+    where: { id, revoked_at: null, replaced_by: null },
+    data: { revoked_at: new Date() },
+  })
+  if (count > 0) return "retired"
+  return (await endedOnPurpose(id, tx)) ? "ended" : "used"
 }
 
 /**
@@ -438,8 +453,9 @@ export async function verifyRefreshToken(
   // the sign-in screen. On a slow venue network that is the ordinary case,
   // not the edge.
   //
-  // So a replay inside the grace is accepted: the successor nobody holds is
-  // revoked, and the route below rotates again from this token. One live
+  // So a replay inside the grace is accepted, and nothing is written here: the
+  // refresh route revokes the successor nobody holds where it rotates again
+  // from this token (`retireSuccessor`), or finds it was used. One live
   // token per device still holds — a stolen token replayed in the window
   // kills the legitimate successor, and the legitimate device's next
   // refresh then trips reuse detection and ends the family.
@@ -465,9 +481,6 @@ export async function verifyRefreshToken(
         })
         return null
       }
-      // The lost-response case has one shape: the successor nobody stored
-      // is still live and was never itself rotated. `updateMany` retiring
-      // it returns 0 when it is not — somebody used it — and that is reuse.
       if (unnamed) {
         // Never re-issued without its installation: refused while the successor is unused, theft once it was used.
         const successorUnused = await db.mobile_refresh_tokens.count({
@@ -487,24 +500,6 @@ export async function verifyRefreshToken(
         await revokeUserRefreshTokens(storedToken.user_id)
         return null
       }
-      const retired = await db.mobile_refresh_tokens.updateMany({
-        where: { id: storedToken.replaced_by, revoked_at: null, replaced_by: null },
-        data: { revoked_at: new Date() },
-      })
-      // A successor ended on purpose (sign-out everywhere, a reset) is not a successor somebody used: refuse, end nothing.
-      if (retired.count === 0 && (await endedOnPurpose(storedToken.replaced_by))) return null
-      if (retired.count === 0) {
-        logger.error("Refresh token replayed after its successor was used, revoking all refresh tokens", {
-          userId: storedToken.user_id,
-          sinceRevokedMs,
-        })
-        await revokeUserRefreshTokens(storedToken.user_id)
-        return null
-      }
-      logger.info("Refresh token replayed after a lost rotation, re-issuing", {
-        userId: storedToken.user_id,
-        sinceRevokedMs,
-      })
     } else {
       logger.error("Refresh token reuse detected, revoking all refresh tokens", {
         userId: storedToken.user_id,
@@ -531,18 +526,25 @@ export async function verifyRefreshToken(
 /**
  * Revoke all refresh tokens for a user. The line a caller writes before this
  * says "revoking", so a failed write is logged under its own message and thrown.
+ *
+ * The account's row is locked first, as `endPhoneSessions` does: a refresh under
+ * way has stored its new token, which ends here too, or finds its own ended.
+ * So never call it inside a transaction that holds that row.
  */
 export async function revokeUserRefreshTokens(userId: string): Promise<void> {
   try {
-    await db.mobile_refresh_tokens.updateMany({
-      where: {
-        user_id: userId,
-        revoked_at: null,
-      },
-      data: {
-        revoked_at: new Date(),
-      },
-    })
+    await db.$transaction([
+      db.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`,
+      db.mobile_refresh_tokens.updateMany({
+        where: {
+          user_id: userId,
+          revoked_at: null,
+        },
+        data: {
+          revoked_at: new Date(),
+        },
+      }),
+    ])
   } catch (error) {
     logger.error("Revoking every refresh token of an account failed", {
       userId,
