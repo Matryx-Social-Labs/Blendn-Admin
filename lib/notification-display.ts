@@ -93,7 +93,7 @@ const uuidOf = (payload: unknown, key: string) => {
 const faceOf = (name: string, photo: string | null): NotificationVisual =>
   photo ? { type: "photo", uri: getAccessibleMediaUrl(photo), name } : { type: "initial", name }
 
-/** "Someone from {crew} is here", or "2 from {crew} are here" when the row names more than one (`count`, Flow 9 A). */
+/** "Someone from {crew} is here", or "2 from {crew} are here" when more than one is in (`count`, Flow 9 A). */
 function arrivalTitle(crew: string, payload: unknown): string {
   const count = Number(idOf(payload, "count"))
   return Number.isInteger(count) && count > 1 ? `${count} from ${crew} are here` : `Someone from ${crew} is here`
