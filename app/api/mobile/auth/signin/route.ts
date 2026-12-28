@@ -107,9 +107,7 @@ export async function POST(request: NextRequest) {
 
     /*
      * The same per-email windows as the dashboard sign-in, counted against the
-     * same address. This door verifies staff passwords too (a right one is
-     * answered 403, a wrong one 401), so without them it was a password oracle
-     * under limits of its own (security review of fix/security-auth, M1).
+     * same address, so a try at either door is held against one budget.
      */
     const emailKeys = emailKeysFor(email)
     try {
@@ -131,7 +129,9 @@ export async function POST(request: NextRequest) {
 
     // Always a comparison, so an unknown address takes as long as a known one.
     const isValidPassword = await bcrypt.compare(password, user?.password ?? DUMMY_HASH)
-    if (!user?.password || !isValidPassword) {
+    // The app is for attendees (SCRUM-198): any other account gets one answer and stays counted, whatever was typed. After
+    // the comparison, so it takes as long.
+    if (!user?.password || !isValidPassword || user.role !== "attendee") {
       // A wrong password from a phone that holds a valid proof is either its owner mistyping or a lifted proof: worth
       // seeing at the account level, since it is counted in the phone's windows, not the account's.
       if (knownPhone) logger.warn("Wrong password from a known phone", { userId: user?.id ?? null })
