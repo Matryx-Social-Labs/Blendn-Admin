@@ -399,6 +399,7 @@ describe("the withdrawal, for a locked account", () => {
     store.put(PRIVATE, p.key("pulled"), file("pulled"))
     await db.photo_checks.create({ data: { url: p.url("pulled"), user_id: p.id, checked: true, hidden: true } })
     await withdrawPhotos(p.id)
+    expect(p.filesIn(PRIVATE)).toEqual([...p.names, "pulled"].sort())
 
     const deferred: Promise<void>[] = []
     await eraseAccount(p.id, { ipAddress: "itest", defer: (task) => void deferred.push(task()) })
@@ -480,7 +481,8 @@ describe("the pass over every locked account", () => {
     await withdrawLockedPhotos(2)
     expect(third.filesIn(PUBLIC)).toEqual([])
     expect(third.filesIn(PRIVATE)).toEqual(third.names)
-    // Not locked; and a deleted account's files are the deletion's to erase.
+    // Not locked; and a deleted account's files are the deletion's to erase, also when it is asked for by name.
+    await withdrawPhotos(gone.id)
     expect([adult, gone].map((p) => p.filesIn(PRIVATE))).toEqual([[], []])
 
     // Once a pass has reached the last one, the next starts from the first again.

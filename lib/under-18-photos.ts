@@ -1,8 +1,10 @@
 // Relative imports: scripts/under-18-accounts.ts runs this under tsx, and server.ts reaches it through the photo sweeper.
+import type { Prisma } from "@prisma/client"
+
 import { db } from "./db"
 import { logger } from "./logger"
 import { retainedProfilePhotoKeys } from "./retained-media"
-import { isConfigured, listPublicObjects, movePhotoToPrivate, movePhotoToPublic, objectPresence, ownedPhotoKey, withdrawFromPublic } from "./tigris"
+import { isConfigured, listPublicObjects, movePhotoToPrivate, movePhotoToPublic, objectPresence, ownedPhotoKey } from "./tigris"
 
 /**
  * An account's photo files follow its age lock (`lib/under-18-lock.ts`): none
@@ -18,16 +20,21 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 /** The client, or the transaction that holds a file's lock. */
 type Reader = Pick<typeof db, "profiles" | "photo_checks">
 
-/** Storage answers or gives up within 30 s, four times a move; the lock is held until it has. */
-const MOVE = { maxWait: 10_000, timeout: 130_000 }
+/**
+ * Storage answers or gives up within 30 s, four times a move; a way back may
+ * undo its move, four more; and each lock is waited for 5 s. So no lock is let
+ * go while a file is on its way.
+ */
+const MOVE = { maxWait: 10_000, timeout: 260_000 }
 
 /**
  * Runs `move` with no other move of the same file beside it: two opposite ones
  * would each delete the copy the other had just made. What the move depends on
  * is read inside, through the transaction it is given.
  */
-function alone<T>(key: string, move: (tx: Reader) => Promise<T>): Promise<T> {
+function alone<T>(key: string, move: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`photo-move:${key}`}, 0))`
     return move(tx)
   }, MOVE)
@@ -61,12 +68,18 @@ async function keptPrivate(client: Reader, userId: string, key: string): Promise
  * Move one photo to its public address: true when it is there, false when there
  * is no private copy, or why it stays private.
  *
- * Asked again after the move, finished or failed: a pull, a new lock or a
- * deletion that came while the photo was on its way found nothing public to
- * take out, so it is taken out here.
+ * The account's checks are locked meanwhile. A pull writes its verdict there and
+ * then takes the public copy out, by a copy to the private bucket: between the
+ * two last steps of the move, both would be lost. So it waits, and finds the
+ * photo public. The erasure waits there too, and then sweeps.
+ *
+ * Asked again after the move, finished or failed: an account locked meanwhile,
+ * or a photo taken off the profile, found nothing public to take out, so it is
+ * taken out here. So is one that cannot be asked about.
  */
 function publish(userId: string, key: string): Promise<boolean | string> {
   return alone(key, async (tx) => {
+    await tx.$queryRaw`SELECT url FROM photo_checks WHERE user_id = ${userId} FOR UPDATE`
     const before = await keptPrivate(tx, userId, key)
     if (before) return before
     let moved = false
@@ -74,8 +87,8 @@ function publish(userId: string, key: string): Promise<boolean | string> {
     try {
       moved = await movePhotoToPublic(key)
     } finally {
-      after = await keptPrivate(tx, userId, key)
-      if (after) await withdrawFromPublic(key)
+      after = await keptPrivate(tx, userId, key).catch((error: unknown) => `it could not be asked about again: ${reason(error)}`)
+      if (after) await movePhotoToPrivate(key)
     }
     return after ?? moved
   })
@@ -141,7 +154,7 @@ export async function withdrawPhotos(userId: string): Promise<{ moved: number; f
   let failed = 0
   const notMoved = (error: unknown, key?: string) => {
     failed++
-    logger.error("A locked account's photo is still in the public bucket; the next pass tries again", { userId, key, error: reason(error) })
+    logger.error("A locked account's photo may still be in the public bucket; the next pass tries again", { userId, key, error: reason(error) })
   }
   try {
     const { live, locked, named } = await photosOf(db, userId)
@@ -175,6 +188,8 @@ export async function withdrawPhotos(userId: string): Promise<{ moved: number; f
 
 /** The lock withdraws its own account's files; a run only finishes what that left, so few accounts have anything to move. */
 const ACCOUNTS_PER_PASS = 25
+/** The judging of everybody's photos waits for this pass, so with storage hanging it stops after the account in hand. */
+const PASS_MS = 5 * 60_000
 /**
  * Where the next pass starts, so a locked account past the limit is reached.
  * shortcut: in this process's memory, so a restart starts from the oldest
@@ -184,13 +199,15 @@ const ACCOUNTS_PER_PASS = 25
 let offset = 0
 
 /**
- * One pass over the locked accounts, longest locked first, at most `limit`: what
- * `withdrawPhotos` could not finish, what arrived on an upload link given out
- * before the lock, and the accounts `scripts/under-18-accounts.ts` locked. An
- * account with nothing public costs one listing.
+ * One pass over the locked accounts, longest locked first, at most `limit`, and
+ * no new one once `ms` have passed: what `withdrawPhotos` could not finish, what
+ * arrived on an upload link given out before the lock, and the accounts
+ * `scripts/under-18-accounts.ts` locked. An account with nothing public costs
+ * one listing.
  */
-export async function withdrawLockedPhotos(limit = ACCOUNTS_PER_PASS): Promise<void> {
+export async function withdrawLockedPhotos(limit = ACCOUNTS_PER_PASS, ms = PASS_MS): Promise<void> {
   if (!isConfigured()) return
+  const until = Date.now() + ms
   const accounts = await db.profiles.findMany({
     where: { under_18_since: { not: null }, user: { deletedAt: null } },
     select: { id: true },
@@ -198,13 +215,17 @@ export async function withdrawLockedPhotos(limit = ACCOUNTS_PER_PASS): Promise<v
     skip: offset,
     take: limit,
   })
-  offset = accounts.length < limit ? 0 : offset + limit
+  let done = 0
   let moved = 0
   let failed = 0
   for (const { id } of accounts) {
     const result = await withdrawPhotos(id)
     moved += result.moved
     failed += result.failed
+    done++
+    if (Date.now() >= until) break
   }
-  logger.info("Locked accounts' photo files checked", { accounts: accounts.length, moved, failed })
+  const reachedTheLast = done === accounts.length && done < limit
+  offset = reachedTheLast ? 0 : offset + done
+  logger.info("Locked accounts' photo files checked", { accounts: done, moved, failed })
 }

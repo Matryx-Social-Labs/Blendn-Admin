@@ -152,7 +152,8 @@ async function recheck(url: string, userId: string): Promise<boolean> {
     await db.$executeRaw`
       DELETE FROM photo_checks
        WHERE url = ${url} AND checked = false
-         AND NOT EXISTS (SELECT 1 FROM profiles WHERE id = ${userId} AND (${url} = ANY(photos) OR blur_photo = ${url}))`
+         AND NOT EXISTS (SELECT 1 FROM profiles WHERE id = ${userId} AND (${url} = ANY(photos) OR blur_photo = ${url}))
+         AND NOT EXISTS (SELECT 1 FROM "User" WHERE id = ${userId} AND image = ${url})`
     return false
   }
   if (profile?.blur_photo === url) await moderateBlurPhoto(url, userId, readAt)
@@ -174,9 +175,12 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let stopped = false
 
 async function runSweep(): Promise<void> {
+  // First, so an unjudged photo is judged in the same run from where it now is.
+  // Apart, so what stops it does not stop the judging.
+  await withdrawLockedPhotos().catch((error: unknown) => {
+    logger.error("Locked accounts' photo files could not be checked", { error: String(error) })
+  })
   try {
-    // First, so an unjudged photo is judged in the same run from where it now is.
-    await withdrawLockedPhotos()
     const { looked, settled } = await sweepUnmoderatedPhotos()
     if (looked > 0) logger.info("Unchecked photo sweep", { looked, settled })
     beat("photo-moderation", SWEEP_INTERVAL_MS)

@@ -5,6 +5,7 @@ import { ACCOUNT_MIN_AGE, ageFrom, dateOfBirthRefusal, isKnownMinor, parseDateOf
 import { auditInTx } from "../lib/audit-log"
 import { isStaffEmail } from "../lib/company"
 import { closeDb, db as appDb } from "../lib/db"
+import { isConfigured } from "../lib/tigris"
 import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
 import { returnPhotos } from "../lib/under-18-photos"
 
@@ -57,6 +58,8 @@ import { returnPhotos } from "../lib/under-18-photos"
  * - Staging or production: through `railway run -e <staging|production>`, with
  *   the database's public URL as DATABASE_URL for that one command, and
  *   `--environment <the same name>`. Anything else is refused before a query.
+ *   `--correct` moves files, so it is run on the app's service, which has the
+ *   storage variables (TIGRIS_*): without them it writes nothing.
  * - Record each run (date, mode, counts, never the ids) on SCRUM-1169.
  */
 
@@ -274,6 +277,8 @@ export async function correctRun(
   correction: Parameters<typeof correctBirthDate>[1],
   now: Date
 ): Promise<{ returned: string[]; failed: string[] }> {
+  // Without them the account's own photos are not known as its own, and the run would say there were none.
+  if (!isConfigured()) throw new Error("The storage variables (TIGRIS_*) are not set, so nothing was changed: run it on the app's service")
   await correctBirthDate(db, correction, now)
   return returnPhotos(correction.userId)
 }

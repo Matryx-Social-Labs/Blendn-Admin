@@ -255,7 +255,7 @@ and stay fetchable at the edge for up to an hour after a delete.
 **Photo files follow the age lock** (SCRUM-1822, `lib/under-18-photos.ts`). While
 an account is locked as under 18, everything under `profile/<id>/` is in the
 private bucket, moved there right after the lock and checked every ten minutes
-(25 accounts a run, longest locked first); a photo not judged yet is judged
-there. A corrected birth date (`--correct`) moves back the photos the profile
-names, less those moderation pulled. Files the profile does not name stay
-private after that, until the account is deleted.
+(at most 25 accounts a run, longest locked first); a photo not judged yet is
+judged there. A corrected birth date (`--correct`) moves back the photos the
+profile names, less those moderation pulled. Files the profile does not name
+stay private after that, until the account is deleted.
