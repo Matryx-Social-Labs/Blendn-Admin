@@ -25,6 +25,7 @@ import {
 import { cityCatalogue, previewMarketsFor, type LaunchState } from "@/lib/cities"
 import { db as appDb } from "@/lib/db"
 import { db, closeDb, makeUser, makeEvent, testId } from "./helpers"
+import { startedWhileBusy } from "./one-query"
 import { clearCityCatalogue } from "../support/city-catalogue"
 
 // Two letters no ISO country uses, so the fixtures never meet the seeded IN/CA rows.
@@ -305,6 +306,21 @@ describe("each action writes exactly one audit row, and the app sees it at once"
     expect((await previewMarketsFor(attendee, await cityCatalogue())).has(CODE)).toBe(false)
     await marketTo(CODE, "live")
   })
+})
+
+// A transaction is one connection, which runs one query at a time (`readAll`; one-query-on-a-transaction.itest.ts has the rest).
+it("a city set live and a new city: each transaction's reads one after the other", async () => {
+  actingUser = { id: admin, role: "app_admin" }
+  const slug = slugOf("turn")
+  const early = await startedWhileBusy(async () => {
+    await cityTo(suppliedSlug, "live")
+    await createCity(cityInput(slug, "Turnton"))
+  })
+  expect(await db.cities.findMany({ where: { slug: { in: [suppliedSlug, slug] } }, orderBy: { sort: "asc" }, select: { launch_state: true } })).toEqual([
+    { launch_state: "live" },
+    { launch_state: "hidden" },
+  ])
+  expect(early).toEqual([])
 })
 
 describe("what an admin types is checked before anything is written", () => {

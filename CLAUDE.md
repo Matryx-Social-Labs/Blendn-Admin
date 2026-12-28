@@ -298,7 +298,11 @@ same step puts it back, password only, on `seed-qa`'s attendees (`SEED_PERSONAS`
 and the standing QA attendees (`STANDING_QA_ATTENDEES`) that already exist; it
 creates none of them, and a sign-up throwaway keeps its own.
 `seed:qa --apply` refuses to run without it, and refuses any database that is
-not Railway `staging` or `localhost`.
+not Railway `staging` or `localhost`. And `STAFF_ACCOUNT_EMAILS` — staff members'
+own accounts, separated by commas, read by `staffAccounts` in the same script and
+held nowhere else. Missing or unreadable is never "nobody": the pre-deploy step
+fails, `seed-qa`, `seed-blr-scenarios` and `prisma/seed.ts` refuse on staging, and
+on a local database it is one line and staff accounts count as real people.
 
 Optional: Tigris object storage (`TIGRIS_ENDPOINT`, `TIGRIS_ACCESS_KEY`, `TIGRIS_SECRET_KEY`, `TIGRIS_BUCKET`, `TIGRIS_PRIVATE_BUCKET`, `TIGRIS_REGION`), Google OAuth client IDs (`GOOGLE_WEB_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`: the mobile app's), the dashboard's own Google client for platform staff (`DASHBOARD_GOOGLE_CLIENT_ID`, `DASHBOARD_GOOGLE_CLIENT_SECRET`: both or neither; unset, no Google sign-in) and `ADMIN_SSO_REQUIRED` (`true`: an `app_admin` signs in with Google only and gets no reset mail; boot refuses it without the client; SCRUM-1241), `OPENAI_API_KEY` (outside production), `REDIS_URL`, `NEXT_PUBLIC_SENTRY_DSN`, `MIGRATE_DATABASE_URL` (the owner role, for `prisma migrate deploy` only, once `DATABASE_URL` is the app role `blendn_app`, which is refused DDL: `prisma.config.ts`, SCRUM-1358).
 

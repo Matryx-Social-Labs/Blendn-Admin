@@ -845,7 +845,7 @@ event's change and a report's outcome have no switch here. Stored as
     shows them to the same person. Answered or gone: no `display`.
   - `crew_invite`: `title` "Crew invite: {crew}" whenever `context` names the crew.
   - `crew_here`: `title` "Someone from {crew} is here", or "{n} from {crew} are here"
-    when the row names more than one (`data.count`), for a member of a crew neither
+    when more than one is in (`data.count`), for a member of a crew neither
     dissolved nor hidden (the stored title is the bare crew name). A crew's plan rides
     the same kind with `data.kind: "crew_plan"` and is not an arrival: no `title`, its
     stored words stand (SCRUM-1098).
@@ -925,7 +925,8 @@ it is answered in Banter and is a plain history line in Notifications:
 - A crew arrival (`crew_here`) is one updating push per crew (`crew-here:{crewId}`,
   replaced in place on a Flow 9 build) and one bell row per crew a night: the next
   arrival replaces the last row (`data.occurrenceId`). `data.count` is how many the
-  push names. A plan (`data.kind: "crew_plan"`) replaces no arrival and is replaced by none.
+  push names, and how many the row's `body` says are in. A plan (`data.kind: "crew_plan"`)
+  replaces no arrival and is replaced by none.
 - A second crew invite from the same inviter within 24 h is spared its push only;
   its bell row is written, so it waits in Notifications like the first.
 
@@ -3662,8 +3663,10 @@ and never who is not, never a place (owner 1a, a lock screen is read by whoever
 holds the phone): *"Priya and Arjun are in. Hold to Blend’n when you get
 there."* — up to three names, then "and N others"; a member already in gets the
 names without the second sentence; each recipient's list leaves out anybody
-kept apart from them (a block or closed conversation, either way). A crew
-invite sends `crew_invite` (`crewId`), naming nobody.
+kept apart from them (a block or closed conversation, either way). The bell's
+line says how many, not who: *"2 of your crew are in. Hold to Blend’n when you
+get there."* ("1 of your crew is in." for one), with the second sentence only
+where the push has it. A crew invite sends `crew_invite` (`crewId`), naming nobody.
 
 **"With {crew}" at the hold** (crews S1): `POST /events/:eventId/checkin`
 takes an optional `withCrewId`. On a successful check-in it runs the same
@@ -3684,7 +3687,8 @@ an age line they are under or a closed city is 404, nothing written). One plan p
 `"Going together 🗓"`, metadata `{ kind: "crew_plan", eventId, occurrenceId }`)
 and sends one push — kind `crew_here` with `data.kind: "crew_plan"` (it opens the
 crew chat; the "Your crew" category; the bell never titles it as an arrival), titled with the crew's name, *"Priya wants to go together. Open the
-crew to see the night."*, never the place — to every other member who has not
+crew to see the night."*, never the place (the bell's line: *"Someone in your crew
+wants to go together. Open the crew to see the night."*) — to every other member who has not
 muted the crew chat or blocked the planner. A second mark answers `repeated:
 true` and tells nobody. 403 crews off, 400 no night left, 429 after 3 nights
 told by the crew in 24 hours — counted on the crew-chat lines, which taking a
@@ -4013,7 +4017,7 @@ in August without touching anything.
 
 The default is not discarded. `POST /events/:eventId/checkin` returns
 **`revealSuggestion: true`** for those accounts, and the app offers it — *"You
-usually join as Sagar. Do that here?"* — applied by a tap. Suggesting rather than
+usually join as Priya. Do that here?"* — applied by a tap. Suggesting rather than
 undoing means there is no window in which somebody is named before they have
 answered, and declining writes nothing at all because the row is already false.
 
@@ -5245,7 +5249,11 @@ recording after that point would make this a log of successful *deliveries* —
 the opposite of somewhere you look for what you **missed**. Bulk sends record
 every recipient, not only the ones with a registered device.
 
-**Bodies are stored as sent, and must stay that way.** The reveal gate already
+**Bodies are stored as sent, or with less in them, and must stay that way.** Less for
+the kinds that carry somebody's words or say who: an `announcement` is stored as
+"Posted an announcement", and a crew's line (`crew_here`) says how many are in, or that
+somebody wants to go together ("With {crew}" and "Going together", above).
+`private_message` and `group_message` have fixed words too. The reveal gate already
 applies to push titles (`maySeeIdentity`), so a pseudonymous match is
 pseudonymous here too. This table must never be given a richer copy of the same
 event — that would route around a gate it took three PRs to close.

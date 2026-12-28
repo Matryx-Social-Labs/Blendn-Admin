@@ -35,6 +35,7 @@ const CASES: ReadonlyArray<readonly [string, Label]> = [
   ["loving the vibe in here tonight", "positive"],
   ["i had so much fun", "positive"],
   ["dj is killing it", "positive"],
+  ["this song slaps", "positive"],
   ["this is boring", "negative"],
   ["the music is bad", "negative"],
   ["it's dead in here", "negative"],
