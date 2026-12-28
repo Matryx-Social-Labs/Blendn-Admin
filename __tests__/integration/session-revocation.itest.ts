@@ -51,6 +51,7 @@ import { io as connect, type Socket as ClientSocket } from "socket.io-client"
 
 import { GET as nextAuthRoute } from "@/app/api/auth/[...nextauth]/route"
 import { POST as resetPassword } from "@/app/api/auth/reset-password/route"
+import { POST as registerPush } from "@/app/api/mobile/notifications/token/route"
 import { GET as search } from "@/app/api/search/route"
 import DashboardLayout from "@/app/dashboard/layout"
 import { changePassword, endDashboardSessions, revokeMobileSessions, updateProfile } from "@/lib/account-actions"
@@ -245,22 +246,22 @@ async function closedSoon(s: { closed: string[] }) {
   return s.closed
 }
 
-/** A person on the app: a refresh token stored, an access token, a push token, a live socket. */
-async function phone(id: string) {
+/** A person on the app: a refresh token stored (bound to an installation when one is named), an access token, a push token, a live socket. */
+async function phone(id: string, installationId?: string) {
   const { email } = await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })
   const refresh = signRefreshToken(id, email)
-  await storeRefreshToken(id, refresh)
+  await storeRefreshToken(id, refresh, installationId ? { platform: "ios", installationId } : undefined)
   const access = signAccessToken(id, email)
   await db.push_tokens.create({ data: { user_id: id, token: `ExponentPushToken[m6-${id}-${Date.now()}]`, platform: "ios" } })
   return { email, refresh, access, socket: await live({ token: access }) }
 }
 
-const refreshWith = (refreshToken: string) =>
+const refreshWith = (refreshToken: string, installationId?: string) =>
   refreshRoute.POST(
     new NextRequest("http://localhost/api/mobile/auth/refresh", {
       method: "POST",
       headers: { "content-type": "application/json", "x-real-ip": "203.0.113.67" },
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify({ refreshToken, ...(installationId && { installationId }) }),
     })
   )
 const apiAs = (access: string) =>
@@ -274,6 +275,19 @@ async function expectPhoneEnded(id: string, p: Awaited<ReturnType<typeof phone>>
   expect((await refreshWith(p.refresh)).status).toBe(401)
   expect(await db.mobile_refresh_tokens.count({ where: { user_id: id, revoked_at: null } })).toBe(0)
   expect(await db.push_tokens.count({ where: { user_id: id } })).toBe(0)
+}
+
+/** Somebody else's phone, as it was. */
+async function expectPhoneCarriesOn(id: string, p: Awaited<ReturnType<typeof phone>>) {
+  expect(p.socket.socket.connected).toBe(true)
+  expect(await apiAs(p.access)).toMatchObject({ userId: id })
+  expect(await db.push_tokens.count({ where: { user_id: id } })).toBe(1)
+}
+
+/** Waits for the second after the account's phones were signed out: an access token's `iat` is in seconds. */
+async function nextSecondAfterEnding(id: string) {
+  const { mobile_sessions_revoked_at: ended } = await db.user.findUniqueOrThrow({ where: { id }, select: { mobile_sessions_revoked_at: true } })
+  while (Math.floor(Date.now() / 1000) * 1000 <= Number(ended)) await new Promise((r) => setTimeout(r, 50))
 }
 
 describe("Settings → Sessions ends what it says (SCRUM-603)", () => {
@@ -322,13 +336,9 @@ describe("Settings → Sessions ends what it says (SCRUM-603)", () => {
 
     await expectPhoneEnded(id, mine)
     expect(await db.audit_logs.count({ where: { action: "account.mobile_tokens_revoked", user_id: id } })).toBe(1)
-    // Somebody else's phone carries on.
-    expect(theirs.socket.socket.connected).toBe(true)
-    expect(await apiAs(theirs.access)).toMatchObject({ userId: other })
-    expect(await db.push_tokens.count({ where: { user_id: other } })).toBe(1)
-    // A token issued after the sign-out (the next second: iat is in seconds) is a session.
-    const ended = (await db.user.findUniqueOrThrow({ where: { id }, select: { mobile_sessions_revoked_at: true } })).mobile_sessions_revoked_at!
-    while (Math.floor(Date.now() / 1000) * 1000 <= ended.getTime()) await new Promise((r) => setTimeout(r, 50))
+    await expectPhoneCarriesOn(other, theirs)
+    // A token issued after the sign-out is a session.
+    await nextSecondAfterEnding(id)
     const fresh = signAccessToken(id, mine.email)
     expect(await apiAs(fresh)).toMatchObject({ userId: id })
     expect((await live({ token: fresh })).socket.connected).toBe(true)
@@ -372,6 +382,106 @@ describe("Settings → Sessions ends what it says (SCRUM-603)", () => {
     expect(await closedSoon(browser)).toEqual(["io server disconnect"])
     expect(await refused({ cookie })).toBe(true)
     await expectPhoneEnded(id, mine)
+  })
+})
+
+describe("a refresh refused as reuse ends every phone session of its account (SCRUM-1833)", () => {
+  const PHONE = "7c2f8f0e-4c1e-4c55-9c62-0f3a8a1b2c3d"
+  const OTHER = "1d9e6b4a-2f7c-4e8b-a1d3-5c6e7f8a9b0c"
+
+  /** A refresh that works, and the token it hands out. */
+  async function rotate(token: string, installationId?: string) {
+    const res = await refreshWith(token, installationId)
+    expect(res.status).toBe(200)
+    return ((await res.json()) as { data: { refreshToken: string } }).data.refreshToken
+  }
+
+  /** Every token of theirs that was replaced or ended, as if that was so many minutes ago. */
+  const replacedMinutesAgo = (id: string, minutes: number) =>
+    db.mobile_refresh_tokens.updateMany({
+      where: { user_id: id, revoked_at: { not: null } },
+      data: { revoked_at: new Date(Date.now() - minutes * 60_000) },
+    })
+
+  it.each<[name: string, installationId: string | undefined, present: (token: string, id: string) => Promise<Response>]>([
+    ["a live token from another installation", PHONE, (token) => refreshWith(token, OTHER)],
+    [
+      "a bound token naming no installation, after its successor was used",
+      PHONE,
+      async (token) => {
+        await rotate(await rotate(token, PHONE), PHONE)
+        return refreshWith(token)
+      },
+    ],
+    [
+      "a token after its successor was used",
+      undefined,
+      async (token) => {
+        await rotate(await rotate(token))
+        return refreshWith(token)
+      },
+    ],
+    [
+      "a token past the grace",
+      undefined,
+      async (token, id) => {
+        await rotate(token)
+        await replacedMinutesAgo(id, 25)
+        return refreshWith(token)
+      },
+    ],
+  ])("%s: a second phone on the account loses its push token, its access token and its socket too, and nobody else's does", async (_name, installationId, present) => {
+    const id = await makeUser("m6_reuse")
+    const other = await makeUser("m6_reuse_other")
+    users.push(id, other)
+    const first = await phone(id, installationId)
+    const second = await phone(id)
+    const theirs = await phone(other)
+
+    const answer = await present(first.refresh, id)
+
+    expect({ status: answer.status, body: await answer.json() }).toEqual({
+      status: 401,
+      body: {
+        success: false,
+        error: "Invalid or expired refresh token",
+        errorCode: "SESSION_REVOKED_ELSEWHERE",
+        reasonCode: "SESSION_REVOKED_ELSEWHERE",
+      },
+    })
+    await expectPhoneEnded(id, first)
+    await expectPhoneEnded(id, second)
+    await expectPhoneCarriesOn(other, theirs)
+  })
+
+  it("a sign-in after it registers for notifications, and keeps them and its session when an ended token comes back 21 minutes later", async () => {
+    const id = await makeUser("m6_reuse_after")
+    users.push(id)
+    const first = await phone(id)
+    const second = await phone(id)
+    await rotate(await rotate(first.refresh))
+    expect((await refreshWith(first.refresh)).status).toBe(401)
+    await nextSecondAfterEnding(id)
+
+    const refresh = signRefreshToken(id, first.email)
+    await storeRefreshToken(id, refresh)
+    const access = signAccessToken(id, first.email)
+    const token = `ExponentPushToken[m6-after-${Date.now()}]`
+    const registered = await registerPush(
+      new NextRequest("http://localhost/api/mobile/notifications/token", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.67", authorization: `Bearer ${access}` },
+        body: JSON.stringify({ token, platform: "ios" }),
+      })
+    )
+    expect(registered.status).toBe(200)
+    await replacedMinutesAgo(id, 21)
+
+    expect((await refreshWith(second.refresh)).status).toBe(401)
+
+    expect(await db.push_tokens.findMany({ where: { user_id: id }, select: { token: true } })).toEqual([{ token }])
+    expect(await apiAs(access)).toMatchObject({ userId: id })
+    expect((await refreshWith(refresh)).status).toBe(200)
   })
 })
 
