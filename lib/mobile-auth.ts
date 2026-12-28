@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs"
 import { jwtVerify, createRemoteJWKSet } from "jose"
 import { db } from "./db"
 import { recentlyBlocked } from "./account-blocklist"
+import { isUuid } from "./api-input"
 import { SYSTEM_USER_ID } from "./event-kind"
 import { PRODUCT_EVENTS, record } from "./product-events"
 import { endPhoneSessions, phoneSessionsEnded } from "./session-end"
@@ -549,17 +550,24 @@ export async function revokeUserRefreshTokens(userId: string): Promise<void> {
  *
  * The token is decoded, not verified, so `userId` scopes the revocation to a
  * row its caller owns: a signed-in user presenting someone else's token (or a
- * guessed jti) revokes nothing (API L10).
+ * guessed jti) revokes nothing (API L10). A string that names no row is nothing
+ * to revoke; a write that fails is logged here and given to the caller.
  */
 export async function revokeRefreshToken(token: string, replacedBy?: string, userId?: string): Promise<void> {
+  let decoded: DecodedToken | null
   try {
-    const decoded = jwt.decode(token) as DecodedToken | null
-    // The token is unverified: `jti` can be any JSON value, and an object would be a filter.
-    if (typeof decoded?.jti !== "string" || !decoded.jti) return
+    decoded = jwt.decode(token) as DecodedToken | null
+  } catch {
+    return // It says it is a JWT and its claims are not JSON.
+  }
+  // The token is unverified: `jti` can be any JSON value. An object would be a filter, and only a UUID can be a row.
+  const jti = decoded?.jti
+  if (!isUuid(jti)) return
 
+  try {
     await db.mobile_refresh_tokens.updateMany({
       where: {
-        ...(replacedBy ? { id: decoded.jti } : { id: decoded.jti, revoked_at: null }),
+        ...(replacedBy ? { id: jti } : { id: jti, revoked_at: null }),
         ...(userId !== undefined && { user_id: userId }),
       },
       data: {
@@ -567,8 +575,9 @@ export async function revokeRefreshToken(token: string, replacedBy?: string, use
         ...(replacedBy != null && { replaced_by: replacedBy }),
       },
     })
-  } catch {
-    // Token may be malformed, nothing to revoke
+  } catch (error) {
+    logger.error("Revoking a refresh token failed", { userId, refreshTokenId: jti, error: error instanceof Error ? error.message : String(error) })
+    throw error
   }
 }
 
