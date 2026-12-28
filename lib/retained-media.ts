@@ -182,8 +182,8 @@ export async function eraseChatMedia(userId: string, keep: ReadonlySet<string>):
  * `moderateProfilePhoto` has already moved them to the private bucket; the
  * purge erases them with the rest of `profile/<id>/`.
  */
-export async function retainedProfilePhotoKeys(userId: string): Promise<Set<string>> {
-  const rows = await db.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } })
+export async function retainedProfilePhotoKeys(userId: string, client: Pick<typeof db, "photo_checks"> = db): Promise<Set<string>> {
+  const rows = await client.photo_checks.findMany({ where: { user_id: userId, hidden: true }, select: { url: true } })
   const keys = rows.map((r) => ownedPhotoKey(r.url, userId)).filter((k): k is string => k !== null)
   return new Set(keys)
 }

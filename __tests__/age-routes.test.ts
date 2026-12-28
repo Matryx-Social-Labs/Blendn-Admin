@@ -9,6 +9,8 @@ process.env.MOBILE_JWT_SECRET = "test-secret-at-least-32-characters-long!!"
  * writes the profile default too.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+// No request scope here for `after` to run in.
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }))
 
 const mockDb = {
   profiles: { findUnique: jest.fn(), update: jest.fn(), upsert: jest.fn() },

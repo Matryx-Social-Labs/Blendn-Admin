@@ -393,6 +393,45 @@ export async function withdrawFromPublic(key: string): Promise<void> {
 }
 
 /**
+ * Move an object to the other bucket under its own key; false when `from` has
+ * none. The copy left behind goes last, once the new one has been read back
+ * with the same length and type. Whatever fails throws with the object still in
+ * `from`, and a second call finishes. The copy keeps the type and cache header.
+ */
+async function moveObject(key: string, from: string, to: string): Promise<boolean> {
+  const client = getS3Client()
+  const deadline = () => ({ abortSignal: AbortSignal.timeout(DELETE_CALL_TIMEOUT_MS) })
+  const read = (Bucket: string) => client.send(new HeadObjectCommand({ Bucket, Key: key }), deadline())
+  const source = await read(from).catch((error: unknown) => {
+    if (isNotFound(error)) return null
+    throw error
+  })
+  if (!source) return false
+  await client.send(
+    new CopyObjectCommand({ Bucket: to, Key: key, CopySource: `${from}/${key.split("/").map(encodeURIComponent).join("/")}` }),
+    deadline()
+  )
+  const copy = await read(to)
+  if (copy.ContentLength !== source.ContentLength || copy.ContentType !== source.ContentType) {
+    throw new Error("The copy is not the same as the original; the original stays")
+  }
+  await deleteFile(key, from)
+  return true
+}
+
+/** Out of public reach under the same key, read back before the public copy goes. False when no public copy is there. */
+export async function movePhotoToPrivate(key: string): Promise<boolean> {
+  return moveObject(key, TIGRIS_BUCKET, TIGRIS_PRIVATE_BUCKET)
+}
+
+/** The way back from `movePhotoToPrivate`: the photo answers at the address it had. False when no private copy is there. */
+export async function movePhotoToPublic(key: string): Promise<boolean> {
+  // The private bucket holds claim documents and chat images too, and those are nobody's to publish.
+  if (bucketForKey(key) !== TIGRIS_BUCKET) throw new Error("Not a file of a public folder")
+  return moveObject(key, TIGRIS_PRIVATE_BUCKET, TIGRIS_BUCKET)
+}
+
+/**
  * Delete every object under a prefix, except the keys in `keep`. Returns how many went.
  *
  * Account deletion nulled `profiles.photos` and left the objects in a
@@ -671,13 +710,15 @@ export function ownedObjectKey(url: string, userId: string, folder: UploadFolder
 /**
  * A URL that can read a private object for the next `expiresIn` seconds.
  *
- * For anything outside `PUBLIC_FOLDERS`. The reviewer's queue is the one
- * consumer: it renders each claim's documents through this, so the link in
- * the page works for the sitting and the stored URL works for nobody.
+ * For anything outside `PUBLIC_FOLDERS`. The reviewer's queue renders each
+ * claim's documents through this, so the link in the page works for the sitting
+ * and the stored URL works for nobody. `Bucket` is for a key that is not in its
+ * folder's bucket: a withdrawn profile photo, shown to the vendor
+ * (`lib/photo-sweeper.ts`).
  */
-export async function getPresignedReadUrl(key: string, expiresIn = 900): Promise<string> {
+export async function getPresignedReadUrl(key: string, expiresIn = 900, Bucket = bucketForKey(key)): Promise<string> {
   const client = getS3Client()
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucketForKey(key), Key: key }), { expiresIn })
+  return getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key }), { expiresIn })
 }
 
 /**
@@ -922,11 +963,11 @@ export async function headObject(key: string): Promise<ObjectFacts | null> {
  * `headObject` folds "missing" and "permissions, network, 5xx" into one null
  * because its callers only need "cannot vouch for this". A caller about to
  * DELETE a record on the strength of "it is gone" needs the difference: only
- * a confirmed 404 is gone (SCRUM-732).
+ * a confirmed 404 is gone (SCRUM-732). The public bucket, unless one is named.
  */
-export async function objectPresence(key: string): Promise<"present" | "gone" | "unknown"> {
+export async function objectPresence(key: string, Bucket = TIGRIS_BUCKET): Promise<"present" | "gone" | "unknown"> {
   try {
-    await getS3Client().send(new HeadObjectCommand({ Bucket: TIGRIS_BUCKET, Key: key }))
+    await getS3Client().send(new HeadObjectCommand({ Bucket, Key: key }))
     return "present"
   } catch (error) {
     const e = error as { name?: string; $metadata?: { httpStatusCode?: number } }

@@ -185,10 +185,14 @@ const PHOTO_CHECK = { retries: 2 } as const
  * that re-sends the URL drops it (the profile PUT reads `pulledPhotos`), and
  * the object leaves the public bucket, kept privately for its 180 days
  * (docs/RETENTION.md). A viewer who was already served the URL gets a 404.
+ *
+ * `readAt` is where the vendor reads the picture when that is not its public
+ * address (a locked account's, `lib/photo-sweeper.ts`). The verdict is still
+ * recorded and acted on under `url`; one pulled there is private already.
  */
-export async function moderateProfilePhoto(url: string, userId: string): Promise<void> {
+export async function moderateProfilePhoto(url: string, userId: string, readAt = url): Promise<void> {
   try {
-    const check = forcedHide(userId) ?? (await checkImageContent(url, PHOTO_CHECK))
+    const check = forcedHide(userId) ?? (await checkImageContent(readAt, PHOTO_CHECK))
     if (check.checked && check.result?.action === "hide") {
       // The page goes whether or not the pull went through: a failed pull is logged below, and needs a person more.
       try {
@@ -220,9 +224,9 @@ export async function moderateProfilePhoto(url: string, userId: string): Promise
  * Only clears the column if it still holds this URL: a newer blur saved in the
  * meantime is not this verdict's to remove.
  */
-export async function moderateBlurPhoto(url: string, userId: string): Promise<void> {
+export async function moderateBlurPhoto(url: string, userId: string, readAt = url): Promise<void> {
   try {
-    const check = forcedHide(userId) ?? (await checkImageContent(url, PHOTO_CHECK))
+    const check = forcedHide(userId) ?? (await checkImageContent(readAt, PHOTO_CHECK))
     if (check.checked && check.result?.action === "hide") {
       try {
         await recordPhotoPulled(url, userId)
@@ -282,7 +286,7 @@ async function withdraw(url: string, userId: string): Promise<void> {
  * outage, or the check still running after the save): left where moderation
  * reaches it, the public URL, and recorded unchecked so the sweeper judges it;
  * the clean verdict deletes it (`deleteIfRemoved`). Withdrawing it instead
- * would put it out of the sweeper's reach, which reads the public bucket only.
+ * would keep a clean one: that delete reaches the public bucket only.
  */
 export async function deleteOwnPhoto(url: string, key: string, userId: string): Promise<void> {
   if (await isPulled(key, userId)) return withdrawFromPublic(key)

@@ -4,7 +4,8 @@ import { db } from "./db"
 import { beat } from "./heartbeat"
 import { logger } from "./logger"
 import { moderateBlurPhoto, moderateProfilePhoto, pullPhoto } from "./photos"
-import { objectPresence, ownedPhotoKey } from "./tigris"
+import { bucketFor, getPresignedReadUrl, objectPresence, ownedPhotoKey } from "./tigris"
+import { withdrawLockedPhotos } from "./under-18-photos"
 
 /**
  * Photos the vendor could not look at get looked at again (SCRUM-732).
@@ -26,6 +27,9 @@ import { objectPresence, ownedPhotoKey } from "./tigris"
  * (`moderateProfilePhoto`, `moderateBlurPhoto`, `pullPhoto`), so a pass, a
  * pull and the 180-day hold mean one thing wherever the verdict comes from.
  *
+ * Each run first takes locked accounts' photo files out of the public bucket
+ * (`withdrawLockedPhotos`), with or without a vendor key.
+ *
  * ## Why one person cannot starve the queue
  *
  * A pass takes the least recently attempted rows first, at most
@@ -42,6 +46,8 @@ export const PER_USER_SLOTS = 3
 /** ~8 hours of passes. After this a row is a standing problem for an operator, not a retry. */
 export const MAX_ATTEMPTS_PER_DAY_AFTER = 48
 const BACKOFF_MS = 24 * 60 * 60 * 1000
+/** The vendor fetches at once, and its retries are over in seconds: the link's life is a Lobby photo's (`readableUrl`). */
+const READ_LINK_SECONDS = 15 * 60
 
 export interface PhotoSweepResult {
   /** Rows taken this pass. */
@@ -127,7 +133,14 @@ async function recheck(url: string, userId: string): Promise<boolean> {
   }
   const profile = await db.profiles.findUnique({ where: { id: userId }, select: { blur_photo: true } })
 
-  const presence = await objectPresence(key)
+  let presence = await objectPresence(key)
+  let readAt = url
+  if (presence === "gone") {
+    // A locked account's photo waits for its verdict in the private bucket (`withdrawPhotos`): the vendor reads it there.
+    const privateBucket = bucketFor("chat")
+    presence = await objectPresence(key, privateBucket)
+    if (presence === "present") readAt = await getPresignedReadUrl(key, READ_LINK_SECONDS, privateBucket)
+  }
   // Anything but a confirmed 404 -- the network, a 5xx, a permissions error -- is "could not tell": next pass.
   if (presence === "unknown") return false
   if (presence === "gone") {
@@ -139,11 +152,12 @@ async function recheck(url: string, userId: string): Promise<boolean> {
     await db.$executeRaw`
       DELETE FROM photo_checks
        WHERE url = ${url} AND checked = false
-         AND NOT EXISTS (SELECT 1 FROM profiles WHERE id = ${userId} AND (${url} = ANY(photos) OR blur_photo = ${url}))`
+         AND NOT EXISTS (SELECT 1 FROM profiles WHERE id = ${userId} AND (${url} = ANY(photos) OR blur_photo = ${url}))
+         AND NOT EXISTS (SELECT 1 FROM "User" WHERE id = ${userId} AND image = ${url})`
     return false
   }
-  if (profile?.blur_photo === url) await moderateBlurPhoto(url, userId)
-  else await moderateProfilePhoto(url, userId)
+  if (profile?.blur_photo === url) await moderateBlurPhoto(url, userId, readAt)
+  else await moderateProfilePhoto(url, userId, readAt)
   return true
 }
 
@@ -161,6 +175,11 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let stopped = false
 
 async function runSweep(): Promise<void> {
+  // First, so an unjudged photo is judged in the same run from where it now is.
+  // Apart, so what stops it does not stop the judging.
+  await withdrawLockedPhotos().catch((error: unknown) => {
+    logger.error("Locked accounts' photo files could not be checked", { error: String(error) })
+  })
   try {
     const { looked, settled } = await sweepUnmoderatedPhotos()
     if (looked > 0) logger.info("Unchecked photo sweep", { looked, settled })

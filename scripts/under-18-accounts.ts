@@ -5,7 +5,9 @@ import { ACCOUNT_MIN_AGE, ageFrom, dateOfBirthRefusal, isKnownMinor, parseDateOf
 import { auditInTx } from "../lib/audit-log"
 import { isStaffEmail } from "../lib/company"
 import { closeDb, db as appDb } from "../lib/db"
+import { isConfigured } from "../lib/tigris"
 import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
+import { returnPhotos } from "../lib/under-18-photos"
 
 /**
  * Accounts known to be under 18 (SCRUM-1169, D-026).
@@ -41,15 +43,23 @@ import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
  * that their birth date is wrong: it sets the birth date (18 or over, a real
  * date), the age that goes with it, and clears the stamp, in one transaction
  * with an audit row whose actor is the `app_admin` named by `--by`, carrying
- * when the account was stamped and never the date.
+ * when the account was stamped and never the date. Once that has committed,
+ * the account's photo files go back to their public addresses
+ * (`returnPhotos`, lib/under-18-photos.ts). A file that did not is printed
+ * with why and the run ends with exit code 1: the private copy is kept, and
+ * the same command again tries it again. Not when it says the account is
+ * locked again: the same command would lift that lock too, so look first.
  *
- * Output is counts and user ids only: no name, email, phone or birth date.
+ * Output is counts, user ids and photo storage keys only: no name, email,
+ * phone or birth date.
  *
  * RUNBOOK
  * - A local database: no flags beyond the mode.
  * - Staging or production: through `railway run -e <staging|production>`, with
  *   the database's public URL as DATABASE_URL for that one command, and
  *   `--environment <the same name>`. Anything else is refused before a query.
+ *   `--correct` moves files, so it is run on the app's service, which has the
+ *   storage variables (TIGRIS_*): without them it writes nothing.
  * - Record each run (date, mode, counts, never the ids) on SCRUM-1169.
  */
 
@@ -261,6 +271,18 @@ export async function correctBirthDate(
   })
 }
 
+/** `--correct`: the correction and, once it has committed, the account's photo files back at their public addresses. */
+export async function correctRun(
+  db: PrismaClient,
+  correction: Parameters<typeof correctBirthDate>[1],
+  now: Date
+): Promise<{ returned: string[]; failed: string[] }> {
+  // Without them the account's own photos are not known as its own, and the run would say there were none.
+  if (!isConfigured()) throw new Error("The storage variables (TIGRIS_*) are not set, so nothing was changed: run it on the app's service")
+  await correctBirthDate(db, correction, now)
+  return returnPhotos(correction.userId)
+}
+
 function printIds(title: string, ids: string[]) {
   console.log(`${title}: ${ids.length}`)
   for (const id of ids) console.log(`  ${id}`)
@@ -278,8 +300,11 @@ async function main() {
   try {
     console.log(`database: ${command.environment ?? "local"} (${new URL(process.env.DATABASE_URL ?? "").hostname})  mode: ${command.mode}`)
     if (command.mode === "correct") {
-      await correctBirthDate(db, { ...command }, now)
+      const photos = await correctRun(db, { ...command }, now)
       console.log(`corrected: ${command.userId} (birth date set, stamp cleared, audit row written)`)
+      printIds("photo files back at their public address", photos.returned)
+      printIds("photo files NOT back (see --correct in the header before running it again)", photos.failed)
+      if (photos.failed.length > 0) process.exitCode = 1
       return
     }
     if (command.mode === "apply") {
