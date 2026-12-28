@@ -162,11 +162,11 @@ type LinkReader = Pick<Prisma.TransactionClient, "friendships" | "private_conver
  */
 export async function pairIsLinked(client: LinkReader, a: string, b: string): Promise<boolean> {
   const [user1_id, user2_id] = conversationPair(a, b)
-  const [friendship, conversation, request, reports] = await Promise.all([
-    client.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
-    client.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
-    client.friend_requests.findFirst({ where: eitherWay(a, b), select: { id: true } }),
-    reportsBetween([a], [b], client),
+  const [friendship, conversation, request, reports] = await readAll(client, [
+    () => client.friendships.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
+    () => client.private_conversations.findUnique({ where: { user1_id_user2_id: { user1_id, user2_id } }, select: { id: true } }),
+    () => client.friend_requests.findFirst({ where: eitherWay(a, b), select: { id: true } }),
+    () => reportsBetween([a], [b], client),
   ])
   return friendship !== null || conversation !== null || request !== null || reports.size > 0
 }

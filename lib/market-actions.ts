@@ -7,6 +7,7 @@ import { auditInTx } from "@/lib/audit-log"
 import { buildCatalogue, cityFor, forgetCityCatalogue, type Catalogue, type LaunchState } from "@/lib/cities"
 import { requireAdmin } from "@/lib/current-user"
 import { db } from "@/lib/db"
+import { readAll } from "@/lib/db-reads"
 import { realEventsWhere } from "@/lib/event-kind"
 import { cityRowFrom, launchStateFrom, marketRowFrom, TAKES_OFFLINE, textFrom, type CityInput, type MarketInput } from "@/lib/market-input"
 import { violatedConstraint } from "@/lib/prisma-errors"
@@ -78,14 +79,14 @@ export interface MarketView {
 }
 
 async function catalogueIn(client: Client): Promise<Catalogue> {
-  const [markets, cities] = await Promise.all([client.markets.findMany(), client.cities.findMany()])
+  const [markets, cities] = await readAll(client, [() => client.markets.findMany(), () => client.cities.findMany()])
   return buildCatalogue(markets, cities)
 }
 
 /** Upcoming listed events and listed venues per catalogue city slug. */
 async function supplyBySlug(client: Client, catalogue: Catalogue): Promise<Map<string, { events: number; venues: number }>> {
-  const [events, venues] = await Promise.all([
-    client.events.groupBy({
+  const [events, venues] = await readAll(client, [
+    () => client.events.groupBy({
       by: ["city"],
       where: {
         deleted_at: null,
@@ -99,7 +100,7 @@ async function supplyBySlug(client: Client, catalogue: Catalogue): Promise<Map<s
       },
       _count: { _all: true },
     }),
-    client.venues.groupBy({
+    () => client.venues.groupBy({
       by: ["city"],
       where: {
         deleted_at: null,
@@ -272,7 +273,7 @@ export async function createCity(input: CityInput): Promise<void> {
   await unique(
     () =>
       db.$transaction(async (tx) => {
-        const [markets, cities] = await Promise.all([tx.markets.findMany(), tx.cities.findMany()])
+        const [markets, cities] = await readAll(tx, [() => tx.markets.findMany(), () => tx.cities.findMany()])
         if (!markets.some((m) => m.code === row.market_code)) throw new Refusal("Choose a country from the list.")
         if (cities.some((c) => c.slug === row.slug)) throw new Refusal("That slug is taken.")
         // A name another city already answers to would be silently ignored (`buildCatalogue` keeps the first).

@@ -714,8 +714,9 @@ export async function removeFromCrew(
 ): Promise<{ dissolved: boolean } | CrewRefusal> {
   const result = await db.$transaction(async (tx) => {
     if (!(await lockCrew(tx, crewId))) return NO_CREW
-    const [by, target] = await Promise.all(
-      [byId, memberId].map((id) =>
+    const [by, target] = await readAll(
+      tx,
+      [byId, memberId].map((id) => () =>
         tx.crew_members.findUnique({ where: { crew_id_user_id: { crew_id: crewId, user_id: id } }, select: { role: true } })
       )
     )

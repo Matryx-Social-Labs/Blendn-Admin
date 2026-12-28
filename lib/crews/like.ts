@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { CREW } from "../constants"
 import { reportsBetween } from "../conversations"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 import { pseudonymsForEvent } from "../anonymous-names"
 import { SYSTEM_USER_ID } from "../event-kind"
 import { namesInRoom } from "../identity"
@@ -378,15 +379,15 @@ async function like(
       select: { id: true },
     })
     // The snapshot (C3): each side's active members checked in here now, and the person.
-    const [present, crews] = await Promise.all([
-      tx.crew_members.findMany({
+    const [present, crews] = await readAll(tx, [
+      () => tx.crew_members.findMany({
         where: {
           crew_id: { in: crewIds },
           user: { ...REACHABLE, event_check_ins: { some: hereNowAt(here.occurrenceId) } },
         },
         select: { user_id: true },
       }),
-      tx.crews.findMany({ where: { id: { in: crewIds } }, select: { id: true, name: true } }),
+      () => tx.crews.findMany({ where: { id: { in: crewIds } }, select: { id: true, name: true } }),
     ])
     const people = [...new Set([...present.map((m) => m.user_id), ...(pair.b_user_id ? [pair.b_user_id] : [])])]
     const name = crewIds.map((id) => crews.find((c) => c.id === id)?.name ?? "Crew").join(" × ") + (pair.b_user_id ? " + 1" : "")
