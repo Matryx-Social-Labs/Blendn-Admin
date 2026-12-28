@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userInfo } from "node:os"
 import { join } from "node:path"
 import type { Socket } from "socket.io-client"
 
@@ -26,7 +26,11 @@ import type { Socket } from "socket.io-client"
 export const STAGING_API = "https://staging-api.blendn.app"
 const ALLOWED_API_HOSTS = new Set(["staging-api.blendn.app", "localhost", "127.0.0.1"])
 const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1"])
-const DIR = process.env.BLENDN_QA_DIR ?? join(homedir(), ".blendn-qa")
+/**
+ * From the machine's user record, so no variable moves it: `bootstrap` writes and the seeds read one file.
+ * Asked when it is needed, because it throws for a user with no record and the deploy step loads this file.
+ */
+const dir = () => join(userInfo().homedir, ".blendn-qa")
 const STALE_LOCK_MS = 6 * 60 * 60 * 1000
 
 /** Why this API base must not be used, or null when it may. */
@@ -51,8 +55,8 @@ export function secondsLeft(jwt: string, now = Date.now()): number {
 }
 
 function scratch(file = ""): string {
-  mkdirSync(DIR, { recursive: true, mode: 0o700 })
-  return join(DIR, file)
+  mkdirSync(dir(), { recursive: true, mode: 0o700 })
+  return join(dir(), file)
 }
 
 function writePrivate(file: string, body: string) {
@@ -75,14 +79,24 @@ function apiBase(): string {
   return base
 }
 
+/** Staging's database address as `bootstrap` saved it, or null when there is none to read. It holds the password: never print it. */
+export function savedStagingUrl(): string | null {
+  try {
+    return readFileSync(join(dir(), "pgurl"), "utf8").trim() || null
+  } catch {
+    return null // Missing or unreadable: each caller says to run `bootstrap`.
+  }
+}
+
 function databaseUrl(): string {
   const local = process.env.QA_DATABASE_URL
   if (local) {
     if (!LOCAL_DB_HOSTS.has(new URL(local).hostname)) throw new Error("REFUSING: QA_DATABASE_URL must be local")
     return local
   }
-  if (!existsSync(scratch("pgurl"))) throw new Error("No staging DB URL yet — run `npm run -s qa bootstrap`")
-  return readFileSync(scratch("pgurl"), "utf8").trim()
+  const saved = savedStagingUrl()
+  if (!saved) throw new Error("No staging DB URL yet — run `npm run -s qa bootstrap`")
+  return saved
 }
 
 /*
@@ -379,7 +393,7 @@ async function main() {
     case "bootstrap": {
       writePrivate("pgurl", railwayVar("Postgres", "DATABASE_PUBLIC_URL"))
       const [row] = await sq("SELECT current_database() AS db, now() AS at")
-      console.log(`staging DB reachable (${row.db}); scratch in ${DIR}`)
+      console.log(`staging DB reachable (${row.db}); scratch in ${dir()}`)
       break
     }
     case "sq":
