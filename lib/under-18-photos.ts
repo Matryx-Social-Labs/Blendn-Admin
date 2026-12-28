@@ -82,23 +82,24 @@ function publish(userId: string, key: string): Promise<boolean | string> {
     await tx.$queryRaw`SELECT url FROM photo_checks WHERE user_id = ${userId} FOR UPDATE`
     const before = await keptPrivate(tx, userId, key)
     if (before) return before
-    let moved = false
+    let moved: boolean | undefined
     let after: string | null = null
     try {
       moved = await movePhotoToPublic(key)
     } finally {
-      after = await keptPrivate(tx, userId, key).catch((error: unknown) => `it could not be asked about again: ${reason(error)}`)
+      // False: nothing was moved, so a doubt takes nothing back.
+      after = await keptPrivate(tx, userId, key).catch((error: unknown) => (moved === false ? null : `it could not be asked about again: ${reason(error)}`))
       if (after) await movePhotoToPrivate(key)
     }
-    return after ?? moved
+    return after ?? moved === true
   })
 }
 
 /**
  * The way back, once a lock has been lifted: every photo the row names is moved
- * to its public address, except one moderation pulled. `failed` names each file
- * that is not back, with why; its private copy is kept, and calling this again
- * tries it again. Never throws.
+ * to its public address, except one moderation pulled, which is taken out if it
+ * is there. `failed` names each file that is not back, with why; its private
+ * copy is kept, and calling this again tries it again. Never throws.
  */
 export async function returnPhotos(userId: string): Promise<{ returned: string[]; failed: string[] }> {
   const returned: string[] = []
@@ -120,8 +121,10 @@ export async function returnPhotos(userId: string): Promise<{ returned: string[]
         failed.push(`${key}: ${reason(error)}`)
       }
     }
+    // A pull beside this waited for it, and may have given up once its verdict was recorded.
+    for (const key of await retainedProfilePhotoKeys(userId)) await movePhotoToPrivate(key)
   } catch (error) {
-    failed.push(`${userId}: its photos could not be read: ${reason(error)}`)
+    failed.push(`${userId}: its photos could not be read, or a pulled one not taken out: ${reason(error)}`)
   }
   return { returned, failed }
 }
