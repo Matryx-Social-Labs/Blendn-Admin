@@ -97,7 +97,7 @@ costs anything, and it buys distribution, not confidence — see
 | Health reports a genuinely connected database | **smoke** | ✅ |
 | Validation returns 400 with field errors, not 500 | **smoke** | ✅ |
 | Cron endpoints fail closed | **smoke** | ✅ |
-| OpenAPI spec serves and parses | **smoke** | ✅ |
+| OpenAPI spec is a 404 to a stranger, and whole for an admin | **smoke** + e2e | ✅ |
 | `just_here` is exclusive server-side | **smoke** (discriminating) | ✅ |
 | A conversation you are not in is 404, not 403 | **smoke** | ✅ |
 
