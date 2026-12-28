@@ -15,6 +15,7 @@ const tx = {
   user: { update: jest.fn() },
   mobile_refresh_tokens: { updateMany: jest.fn() },
   push_tokens: { deleteMany: jest.fn() },
+  event_check_ins: { findFirst: jest.fn().mockResolvedValue(null) },
   chat_group_members: { updateMany: jest.fn() },
 }
 
@@ -48,7 +49,21 @@ const emitChatMessageHidden = jest.fn()
 const evictUserSockets = jest.fn()
 jest.mock("@/lib/socket-server", () => ({ emitChatMessageHidden, evictUserSockets }))
 
+const mockTellCheckedOut = jest.fn()
+jest.mock("@/lib/checkout", () => ({
+  writeCheckouts: async () => ({}),
+  tellCheckedOut: (...a: unknown[]) => mockTellCheckedOut(...a),
+}))
+const mockNotifyReportActioned = jest.fn(async (_reporterId: string) => true)
+jest.mock("@/lib/push-notifications", () => ({
+  ...jest.requireActual("@/lib/push-notifications"),
+  notifyReportActioned: (reporterId: string) => mockNotifyReportActioned(reporterId),
+}))
+
+import { revalidatePath } from "next/cache"
+
 import { getReportQueue, resolveReport } from "@/app/dashboard/moderation/reports/actions"
+import { logger } from "@/lib/logger"
 import { mockSessionRows } from "./support/session-account"
 
 const T0 = new Date("2026-08-10T12:00:00.000Z")
@@ -307,7 +322,7 @@ describe("resolveReport", () => {
      * were wrong, while the reviewer's UI said suspension "blocks the account
      * everywhere and signs it out".
      *
-     * Four channels now, and the assertion names each one, because "everywhere"
+     * Each channel has its own assertion, because "everywhere"
      * is only checkable as a list. `__tests__/suspension-blast-radius.test.ts`
      * holds the other half: the four gates that have to read it.
      */
@@ -328,6 +343,10 @@ describe("resolveReport", () => {
     )
     // No notifications.
     expect(tx.push_tokens.deleteMany).toHaveBeenCalledWith({ where: { user_id: "u9" } })
+    // Out of the event or venue they are in (here, none is open).
+    expect(tx.event_check_ins.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { user_id: "u9", status: "checked_in" } })
+    )
     // And the connection that already exists, which no row reaches.
     expect(evictUserSockets).toHaveBeenCalledWith("u9")
     // No posting, in any room.
@@ -443,6 +462,24 @@ describe("resolveReport", () => {
     })
     // The report's own verdict stands; only the suspension is lifted.
     expect(tx.user_reports.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("a suspension stands when telling the room fails", async () => {
+    // By then it is committed: an error here would tell the admin it had failed, and the reporter nothing.
+    const logged = jest.spyOn(logger, "error").mockImplementation(() => undefined)
+    mockDb.user_reports.findUnique.mockResolvedValue({ ...pendingUserReport, reporter_id: "r1" })
+    tx.event_check_ins.findFirst.mockResolvedValueOnce({ id: "ci1" })
+    mockTellCheckedOut.mockRejectedValueOnce(new Error("the room is out of reach"))
+
+    await expect(resolveReport("user", "ur1", "suspend")).resolves.toBeUndefined()
+
+    expect(mockTellCheckedOut).toHaveBeenCalledTimes(1)
+    expect(mockNotifyReportActioned).toHaveBeenCalledWith("r1")
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/moderation/reports")
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/moderation")
+    // The report's id and the error's message, and nothing of the person.
+    expect(logged.mock.calls).toEqual([[expect.any(String), { reportId: "ur1", error: "the room is out of reach" }]])
+    logged.mockRestore()
   })
 
   it("writes every decision to the audit log", async () => {

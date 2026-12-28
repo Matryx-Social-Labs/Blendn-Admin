@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 
+import { writeCheckouts, type WrittenCheckouts } from "@/lib/checkout"
 import { REPORT_REASONS, type ReportReason } from "@/lib/report-reasons"
 
 /**
@@ -21,6 +22,7 @@ import { REPORT_REASONS, type ReportReason } from "@/lib/report-reasons"
  *        ├─ users.suspended_at        the fact
  *        ├─ mobile_refresh_tokens     no new app session
  *        ├─ push_tokens               no notifications
+ *        ├─ event_check_ins           out of the event or venue they are in
  *        └─ chat_group_members        no posting, in any room
  *
  *   and, on the read side, four gates that must all consult it:
@@ -44,6 +46,7 @@ export const SUSPENSION_WRITE_CHANNELS = [
   "user.suspended_at",
   "mobile_refresh_tokens",
   "push_tokens",
+  "event_check_ins",
   "chat_group_members",
   /*
    * Not a row: the live socket. The handshake gate below stops a *new*
@@ -115,13 +118,16 @@ export function suspensionCategory(reason: string | null | undefined): Suspensio
  * Idempotent: re-suspending an already-suspended account rewrites the same
  * facts. `suspended_at` and `suspension_reason` are deliberately overwritten
  * rather than preserved — the second suspension is the current one.
+ *
+ * Returns the check-in it closed, if one was open: the caller hands it to
+ * `tellCheckedOut` after the commit, for the reason `socket.disconnect` waits.
  */
 export async function applySuspension(
   tx: Tx,
   userId: string,
   suspendedBy: string,
   category: SuspensionCategory = "guidelines"
-): Promise<void> {
+): Promise<WrittenCheckouts | null> {
   await tx.user.update({
     where: { id: userId },
     data: { suspended_at: new Date(), suspended_by: suspendedBy, suspension_reason: category },
@@ -138,6 +144,11 @@ export async function applySuspension(
   // being told about a room it cannot enter.
   await tx.push_tokens.deleteMany({ where: { user_id: userId } })
 
+  // Out of where they are. Their phone can no longer say they left, so they would be counted and listed as inside
+  // until the day is over. At most one is open (`event_check_ins_one_open_per_user`), at an event or a venue day.
+  const open = await tx.event_check_ins.findFirst({ where: { user_id: userId, status: "checked_in" }, select: { id: true } })
+  const checkedOut = open && (await writeCheckouts(tx, [{ id: open.id, at: new Date() }], "manual"))
+
   /*
    * No posting, in any room.
    *
@@ -152,6 +163,7 @@ export async function applySuspension(
     where: { user_id: userId, status: { in: ["active", "muted"] } },
     data: { status: "banned" },
   })
+  return checkedOut
 }
 
 /**
@@ -159,7 +171,8 @@ export async function applySuspension(
  *
  * Deliberately narrow. It clears the fact and its reason, nothing else: refresh tokens stay
  * revoked (they sign in again), push tokens stay deleted (the device
- * re-registers on next launch), and chat membership stays `banned`.
+ * re-registers on next launch), they stay checked out, and chat membership
+ * stays `banned`.
  *
  * Restoring room membership automatically would silently re-admit someone to
  * every room they were ever in, including ones whose event ended months ago and

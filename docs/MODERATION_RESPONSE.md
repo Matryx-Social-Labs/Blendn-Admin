@@ -71,9 +71,9 @@ the decision on the person.
 | Hide a reported room message | `/dashboard/moderation/reports`, the card | **Remove message** (rooms only; for a DM, act on the person) | `report.remove_message` |
 | Take down a reported Lobby post and its photo | the report card | **Remove post** | `report.remove_message` |
 | Close a report with no action | the report card | **Dismiss** (the reporter hears nothing; acting on a report, such as **Suspend**, sends them a push) | `report.dismiss` |
-| Suspend a person | the report card | **Suspend**: signs them out, blocks sign-in, stops notifications, bans them from every room | `report.suspend` |
+| Suspend a person | the report card | **Suspend**: signs them out, blocks sign-in, stops notifications, checks them out of the event or venue they are in, bans them from every room | `report.suspend` |
 | Suspend a person nobody reported | Signed in as the staff attendee account (where it lives: the on-call sheet), report their user id: `POST /api/mobile/users/<id>/report`, reason `staff: <why>`. Then **Suspend** on the new card; that account gets the "We acted on your report" push. Or ask the engineer on call. Never set `suspended_at` by hand: it skips the sign-out and the room bans | `report.suspend` |
-| Reinstate | `/dashboard/moderation/reports`, **Resolved** (or **Reviewed**) tab, the card | **Reinstate**. Their rooms stay banned; they sign in again | `report.reinstate` |
+| Reinstate | `/dashboard/moderation/reports`, **Resolved** (or **Reviewed**) tab, the card | **Reinstate**. Their rooms stay banned and they stay checked out; they sign in again, and check in again if they are still there | `report.reinstate` |
 | Let a reinstated person back into a room | `/dashboard/chatrooms`, **Open room** (a message report's card also links its event), then **Members**, **Banned** | **Unban**. The list shows room names; if more than one is banned, ask the engineer on call which is theirs. Otherwise they re-enter by checking in again | `chat.member_unban` |
 | Remove a profile photo | Ask the engineer on call to pull it with `pullPhoto` (`lib/photos.ts`); suspend too if it warrants it | none |
 

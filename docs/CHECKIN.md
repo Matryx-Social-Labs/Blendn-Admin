@@ -282,6 +282,13 @@ unrevoked, unexpired refresh token) is left. The app's "sign out of every phone"
 is the same route and always does. While another phone is signed in they stay in
 the room.
 
+**Suspending somebody checks them out** of the event or venue they are in
+(SCRUM-1808), as `manual`, on the suspension's own transaction: the decision and
+the check-out are both made or neither is. That is why the batch the sweepers
+use (`performCheckouts`) is two functions: `writeCheckouts` is the row work, on
+the caller's transaction, and `tellCheckedOut` tells the room after the commit.
+Reinstating brings no check-in back; they check in again.
+
 **One open check-in per person** (SCRUM-705), in the database: the partial
 unique index `event_check_ins_one_open_per_user` (`WHERE status =
 'checked_in'`), venue days included. Before it, the switch

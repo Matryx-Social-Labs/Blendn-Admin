@@ -21,6 +21,8 @@ import { closeCrewBlendsLocked, dissolveCrewLocked } from "@/lib/crews/sweep"
 import { blockAccountNow } from "@/lib/account-blocklist"
 import { notifyReportActioned } from "@/lib/push-notifications"
 import { applySuspension, liftSuspension, suspensionCategory } from "@/lib/suspension"
+import { tellCheckedOut, type WrittenCheckouts } from "@/lib/checkout"
+import { logger } from "@/lib/logger"
 import { clipCharacters } from "@/lib/utils"
 
 /**
@@ -633,6 +635,8 @@ export async function resolveReport(
   let tookPostDown = false
   // A dissolved crew's room and its Blends' rooms, or a hidden crew's Blends, for their sockets after the commit.
   let crewRoomIds: string[] = []
+  // The check-in a suspension closed, for the room to hear of after the commit.
+  let checkedOut = null as WrittenCheckouts | null
   // A delisted event as it was reported, for the audit row: its organizer can still edit the text (SCRUM-1394).
   let delisted: { eventId: string; title: string; description: string } | null = null
 
@@ -755,7 +759,7 @@ export async function resolveReport(
 
     if (decision === "suspend" && subjectId) {
       // The report's reason as a fixed category: what the person is told (SCRUM-1174).
-      await applySuspension(tx, subjectId, admin.id, suspensionCategory((report as { reason: string }).reason))
+      checkedOut = await applySuspension(tx, subjectId, admin.id, suspensionCategory((report as { reason: string }).reason))
     }
 
     if (decision === "reinstate" && subjectId) {
@@ -796,6 +800,19 @@ export async function resolveReport(
   // A dissolved crew's chat, a closed Blend: out with anyone still in it.
   for (const id of crewRoomIds) closeRoomSockets(id)
 
+  // After the commit, never inside it: see SUSPENSION_WRITE_CHANNELS. Their access first: the room and the reporter
+  // are told over the network, and neither may hold it up.
+  if (decision === "suspend" && subjectId) {
+    evictUserSockets(subjectId)
+    // Their access token stops working now, not one lifetime from now.
+    blockAccountNow(subjectId)
+  }
+  if (checkedOut) {
+    await tellCheckedOut(checkedOut).catch((error: unknown) =>
+      logger.error("Telling the room after a suspension failed", { reportId, error: error instanceof Error ? error.message : String(error) })
+    )
+  }
+
   /*
    * Tell the person who reported it, when it led to action. After the commit, and
    * only for a report this call decided as resolved (a dismissal is "no action",
@@ -806,13 +823,6 @@ export async function resolveReport(
     const reporterId =
       kind === "event" ? (report as { user_id: string }).user_id : (report as { reporter_id: string }).reporter_id
     await notifyReportActioned(reporterId).catch(() => false)
-  }
-
-  // After the commit, never inside it: see SUSPENSION_WRITE_CHANNELS.
-  if (decision === "suspend" && subjectId) {
-    evictUserSockets(subjectId)
-    // Their access token stops working now, not one lifetime from now.
-    blockAccountNow(subjectId)
   }
 
   revalidatePath("/dashboard/moderation/reports")
