@@ -7,6 +7,7 @@
  */
 import { db as appDb } from "@/lib/db"
 import { returnPhotos } from "@/lib/under-18-photos"
+import { correctRun } from "@/scripts/under-18-accounts"
 
 import { PRIVATE, PUBLIC, refusal, twoBuckets, type StorageCall } from "../support/two-buckets"
 import { cleanup, closeDb, db, makeUser, onboard } from "./helpers"
@@ -17,6 +18,7 @@ beforeEach(() => store.reset())
 // A locked account of one test is not the next one's.
 afterEach(() => db.profiles.updateMany({ where: { id: { in: users } }, data: { under_18_since: null } }))
 afterAll(async () => {
+  await db.audit_logs.deleteMany({ where: { resource_id: { in: users } } })
   await db.photo_checks.deleteMany({ where: { user_id: { in: users } } })
   await cleanup(users, [])
   await closeDb()
@@ -119,6 +121,53 @@ describe("the way back, for an account that is not locked any more", () => {
     } finally {
       spy.mockRestore()
     }
+    expect(p.filesIn(PRIVATE)).toEqual(p.names)
+  })
+})
+
+describe("--correct, a birth date put right by staff", () => {
+  const correction = async (userId: string, dateOfBirth = "1995-06-15") => {
+    const id = await makeUser("photos-admin", "app_admin")
+    users.push(id)
+    const by = `${id}@matrixsociallabs.com`
+    await db.user.update({ where: { id }, data: { email: by } })
+    return { userId, dateOfBirth, by }
+  }
+
+  it("moves no file before the lifted lock has committed, then brings the photos back", async () => {
+    const p = await person("correct", PRIVATE, HOUR_AGO)
+    // Read on another connection, so what it sees is what has committed.
+    const stamps: Array<Date | null> = []
+    store.on = async () => {
+      stamps.push((await db.profiles.findUniqueOrThrow({ where: { id: p.id }, select: { under_18_since: true } })).under_18_since)
+    }
+
+    const back = await correctRun(db, await correction(p.id), new Date())
+
+    expect(back.failed).toEqual([])
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+    expect(stamps.length).toBeGreaterThan(0)
+    expect(stamps.every((stamp) => stamp === null)).toBe(true)
+  })
+
+  it("finishes what the first run left when the same command is run again", async () => {
+    const p = await person("correct-again", PRIVATE, HOUR_AGO)
+    const command = await correction(p.id)
+    store.on = failing("Delete", PRIVATE, p.key("main"))
+    expect((await correctRun(db, command, new Date())).failed).toEqual([expect.stringContaining(p.key("main"))])
+
+    store.on = () => undefined
+    expect(await correctRun(db, command, new Date())).toEqual({ returned: [p.key("main")], failed: [] })
+    expect(bytesOf(p, PUBLIC)).toEqual(p.names.map(file))
+    expect(p.filesIn(PRIVATE)).toEqual([])
+  })
+
+  it("touches no file when the correction is refused", async () => {
+    const p = await person("correct-refused", PRIVATE, HOUR_AGO)
+
+    await expect(correctRun(db, await correction(p.id, "1995-02-30"), new Date())).rejects.toThrow(/real date/)
+
+    expect(store.calls).toEqual([])
     expect(p.filesIn(PRIVATE)).toEqual(p.names)
   })
 })
