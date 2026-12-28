@@ -400,7 +400,7 @@ describe("a push token is registered only for a session that is still good (SCRU
     expect(await holders(token)).toEqual([])
   })
 
-  it("makes an ending wait for the row it is storing, which the ending then deletes", async () => {
+  it.each(ENDINGS)("makes %s wait for the row it is storing, which the ending then deletes", async (_ending, end) => {
     const [a, other] = [await person("pt-first"), await person("pt-first-o")]
     const token = newToken()
     let answered = false
@@ -413,7 +413,7 @@ describe("a push token is registered only for a session that is still good (SCRU
         await third.push_tokens.create({ data: { user_id: other.id, token, platform: "ios" } })
         answer = a.register(token).finally(() => (answered = true))
         await untilWaiting(1, () => answered)
-        ending = signOutEverywhere(a.id).finally(() => (ended = true))
+        ending = end(a.id).finally(() => (ended = true))
         await untilWaiting(2, () => ended)
         await third.push_tokens.deleteMany({ where: { token } })
       },
