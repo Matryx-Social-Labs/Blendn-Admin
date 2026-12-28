@@ -279,7 +279,7 @@ registry.registerPath({
     CREW_404 +
     "Any active member marks the event's next night not yet over (`{ eventId }`). Once per crew per night: one crew-chat line (type `system`, " +
     "metadata `{ kind: \"crew_plan\", eventId, occurrenceId }`) and one push (kind `crew_here` with `data.kind: \"crew_plan\"`, never titled as an arrival on the bell; \"{first name} wants to go together. Open the crew " +
-    "to see the night.\" — never the place) to every other member who has not muted the crew chat or blocked the planner. A second mark: " +
+    "to see the night.\" — never the place; the bell's line: \"Someone in your crew wants to go together. Open the crew to see the night.\") to every other member who has not muted the crew chat or blocked the planner. A second mark: " +
     "`repeated: true`, nobody told. 404 for an event you may not take part in (the RSVP door: private and not let in, under its age " +
     "line, a closed city), a draft or a venue day; 403 crews off; 400 no night left; 429 after " +
     "3 nights told by the crew in 24 hours (counted on the crew-chat lines: taking a plan back refunds nothing, and a night planned " +
