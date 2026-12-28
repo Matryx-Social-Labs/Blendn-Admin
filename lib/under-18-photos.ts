@@ -1,10 +1,13 @@
 // Relative imports: scripts/under-18-accounts.ts runs this under tsx, and server.ts reaches it through the photo sweeper.
 import { db } from "./db"
+import { logger } from "./logger"
 import { retainedProfilePhotoKeys } from "./retained-media"
-import { movePhotoToPublic, objectPresence, ownedPhotoKey, withdrawFromPublic } from "./tigris"
+import { listPublicObjects, movePhotoToPrivate, movePhotoToPublic, objectPresence, ownedPhotoKey, withdrawFromPublic } from "./tigris"
 
 /**
- * An account's photo files follow its age lock (`lib/under-18-lock.ts`).
+ * An account's photo files follow its age lock (`lib/under-18-lock.ts`): none
+ * is at a public address while the account is locked, and they are back at the
+ * same addresses once the lock is lifted.
  *
  * The rows are never changed: a photo comes back at the address it had, and
  * what moderation decided about it, kept by address, still stands.
@@ -103,4 +106,64 @@ export async function returnPhotos(userId: string): Promise<{ returned: string[]
     failed.push(`${userId}: its photos could not be read: ${reason(error)}`)
   }
   return { returned, failed }
+}
+
+/** Every key under the account's own prefix in the public bucket. */
+async function publicKeys(userId: string): Promise<string[]> {
+  const keys: string[] = []
+  let next: string | undefined
+  do {
+    const page = await listPublicObjects(`profile/${userId}/`, next)
+    keys.push(...page.objects.map((o) => o.key))
+    next = page.next
+  } while (next)
+  return keys
+}
+
+/**
+ * Take a locked account's photo files out of the public bucket: its whole
+ * prefix, named by the row or not, judged or not. Waiting for a verdict would
+ * leave the photo public for as long as the vendor is down, and erasing it
+ * unseen would lose one we may have to report, so an unjudged one moves too and
+ * is judged from the private copy (`lib/photo-sweeper.ts`).
+ *
+ * A file that did not move is logged and counted, and the next pass tries it
+ * again. A lock lifted before or during this ends with the photos back. Never
+ * throws.
+ */
+export async function withdrawPhotos(userId: string): Promise<{ moved: number; failed: number }> {
+  let moved = 0
+  let failed = 0
+  const notMoved = (error: unknown, key?: string) => {
+    failed++
+    logger.error("A locked account's photo is still in the public bucket; the next pass tries again", { userId, key, error: reason(error) })
+  }
+  try {
+    const { live, locked, named } = await photosOf(db, userId)
+    if (live && locked) {
+      // Before any file moves: one with no check on record is on no list to be judged from.
+      await db.photo_checks.createMany({
+        data: [...named.values()].map((url) => ({ url, user_id: userId, checked: false })),
+        skipDuplicates: true,
+      })
+      for (const key of await publicKeys(userId)) {
+        try {
+          const gone = await alone(key, async (tx) => {
+            const now = await photosOf(tx, userId)
+            return now.live && now.locked && (await movePhotoToPrivate(key))
+          })
+          if (gone) moved++
+        } catch (error) {
+          notMoved(error, key)
+        }
+      }
+    }
+    if (!(await photosOf(db, userId)).locked) {
+      const { failed: notBack } = await returnPhotos(userId)
+      if (notBack.length > 0) logger.error("Photos are not back after an age lock was lifted", { userId, notBack })
+    }
+  } catch (error) {
+    notMoved(error)
+  }
+  return { moved, failed }
 }

@@ -27,6 +27,7 @@ import { accountRefusal } from "@/lib/account-refusal"
 import { blockAccountNow } from "@/lib/account-blocklist"
 import { evictUserSockets } from "@/lib/socket-server"
 import { endStampedCheckIns, stampUnder18 } from "@/lib/under-18-lock"
+import { withdrawPhotos } from "@/lib/under-18-photos"
 import { userIdFromRef } from "@/lib/room-handle"
 import { rateLimit, userLimit } from "@/lib/rate-limit"
 import { changesTierB, normaliseLanguages, TIER_B_REFUSAL, writeTierB } from "@/lib/tier-b"
@@ -312,6 +313,8 @@ async function lockUnder18(userId: string) {
     throw error
   }
   blockAccountNow(userId)
+  // After the answer: storage can take seconds or be down, and the photo sweeper's pass finishes what is left.
+  after(() => withdrawPhotos(userId))
   // Locked from here: what follows is logged when it fails, and the answer is still the lock's.
   try {
     evictUserSockets(userId)

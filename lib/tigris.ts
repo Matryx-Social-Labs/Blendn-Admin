@@ -419,6 +419,11 @@ async function moveObject(key: string, from: string, to: string): Promise<boolea
   return true
 }
 
+/** Out of public reach under the same key, read back before the public copy goes. False when no public copy is there. */
+export async function movePhotoToPrivate(key: string): Promise<boolean> {
+  return moveObject(key, TIGRIS_BUCKET, TIGRIS_PRIVATE_BUCKET)
+}
+
 /** The way back from `movePhotoToPrivate`: the photo answers at the address it had. False when no private copy is there. */
 export async function movePhotoToPublic(key: string): Promise<boolean> {
   // The private bucket holds claim documents and chat images too, and those are nobody's to publish.
