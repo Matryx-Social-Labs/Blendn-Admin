@@ -201,8 +201,8 @@ describe("the spec can be copied out of the repo (SCRUM-1856)", () => {
   })
 
   it("holds no host but the public site, WhatsApp and an example", () => {
-    // `blendn.app` alone is the grievance address's.
-    expect(distinct(/\b(?:[a-z0-9-]+\.)+(?:app|com|dev|in|internal|io|net|org)\b/gi)).toEqual([
+    // Whatever follows `://`, and a bare name with an ending we use. `blendn.app` alone is the grievance address's.
+    expect(distinct(/(?<=:\/\/)[\w.:[\]-]+|\b(?:[a-z0-9-]+\.)+(?:app|com|dev|in|internal|io|net|org)\b/gi)).toEqual([
       "blendn.app",
       "dashboard.example.com",
       "whatsapp.com",
