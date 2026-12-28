@@ -24,6 +24,7 @@ jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }
 let session: { user: { id: string; role: "app_admin" } } | null = null
 jest.mock("@/lib/auth", () => ({ getAuth: async () => { const s = await session; return s?.user ? { ...s, user: { signedInAt: Date.now(), ...s.user } } : s } }))
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }))
+jest.mock("expo-server-sdk", () => jest.requireActual("./pushes"))
 process.env.NEXTAUTH_SECRET ??= "itest-crews-secret-of-32-characters-xxxxx"
 process.env.MOBILE_JWT_SECRET ??= "itest-mobile-secret-0123456789abcdefghij"
 
@@ -42,6 +43,7 @@ import { crewsToRepair, repairCrews, settleCrew } from "@/lib/crews/sweep"
 import { applySuspension, liftSuspension } from "@/lib/suspension"
 import { resolveReport } from "@/app/dashboard/moderation/reports/actions"
 import { cleanup, closeDb, db, makeEvent, makeUser, occurrenceOf, onboard, putInRoom, testId } from "./helpers"
+import { phone, pushed } from "./pushes"
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const crewsRoute = require("@/app/api/mobile/crews/route") as typeof import("@/app/api/mobile/crews/route")
@@ -570,6 +572,7 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
       data: { notification_preferences: { muted: true, muted_until: null } },
     })
     const { eventId, occurrenceId } = await liveEvent(owner.id)
+    await db.push_tokens.create({ data: phone(a.id) })
 
     // Not checked in: nothing sent.
     expect(await api.here(owner, crewId, eventId)).toBe(false)
@@ -580,9 +583,11 @@ describe("\"We’re here\" and presence at an event (CR-I04, CR-I05)", () => {
     expect(await api.here(owner, crewId, eventId)).toBe(true)
     const told = await db.notifications.findMany({ where: { kind: "crew_here", user_id: { in: [owner.id, a.id, muted.id] } }, select: { user_id: true, body: true } })
     expect(told.map((t) => t.user_id)).toEqual([a.id])
-    // The push names who is in by first name only, and no place (S3, owner 1a).
-    expect(told[0].body).toBe("Asha is in. Hold to Blend’n when you get there.")
-    expect(told[0].body).not.toMatch(/here-owner|Rao|Test/)
+    // The push names who is in by first name only, and no place (S3, owner 1a); the bell says how many (SCRUM-1816).
+    const [push] = pushed(a.id, "crew_here")
+    expect(push.body).toBe("Asha is in. Hold to Blend’n when you get there.")
+    expect(push.body).not.toMatch(/here-owner|Rao|Test/)
+    expect(told[0].body).toBe("1 of your crew is in. Hold to Blend’n when you get there.")
     // Nobody else was checked in by it.
     expect(await db.event_check_ins.count({ where: { user_id: { in: [a.id, muted.id] } } })).toBe(checkInsBefore)
     // The line in the crew chat, by the tapper, with the event for the crew.

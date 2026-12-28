@@ -51,17 +51,17 @@ const DAY = 24 * 60 * 60 * 1000
 
 describe("the stored row does not keep what somebody wrote", () => {
   it("redacts a private message", () => {
-    expect(storedBodyFor("private_message", "meet me by the bar in 5")).toBe("Sent you a message")
+    expect(storedBodyFor({ type: "private_message" }, "meet me by the bar in 5")).toBe("Sent you a message")
   })
 
   it("redacts a room message, sender prefix and all", () => {
-    expect(storedBodyFor("group_message", "Cosmic Panda: anyone near the door?")).toBe(
+    expect(storedBodyFor({ type: "group_message" }, "Cosmic Panda: anyone near the door?")).toBe(
       "New message in the room"
     )
   })
 
   it("redacts an announcement", () => {
-    expect(storedBodyFor("announcement", "Last orders in 20 minutes")).toBe(
+    expect(storedBodyFor({ type: "announcement" }, "Last orders in 20 minutes")).toBe(
       "Posted an announcement"
     )
   })
@@ -72,21 +72,56 @@ describe("the stored row does not keep what somebody wrote", () => {
      * real information from the bell and gain nothing — there is nobody's
      * writing in them to protect.
      */
-    expect(storedBodyFor("match", "Someone you liked has liked you back.")).toBe(
+    expect(storedBodyFor({ type: "match" }, "Someone you liked has liked you back.")).toBe(
       "Someone you liked has liked you back."
     )
-    expect(storedBodyFor("event_update", "This event has been cancelled")).toBe(
+    expect(storedBodyFor({ type: "event_update" }, "This event has been cancelled")).toBe(
       "This event has been cancelled"
     )
-    expect(storedBodyFor("reveal_request", "A match wants to see who you are.")).toBe(
+    expect(storedBodyFor({ type: "reveal_request" }, "A match wants to see who you are.")).toBe(
       "A match wants to see who you are."
     )
   })
 
   it("never returns the original text for a content-bearing kind", () => {
     const secret = "my address is 12 Church St"
-    for (const kind of ["private_message", "group_message", "announcement"]) {
-      expect(storedBodyFor(kind, secret)).not.toContain("Church")
+    for (const type of ["private_message", "group_message", "announcement"] as const) {
+      expect(storedBodyFor({ type }, secret)).not.toContain("Church")
+    }
+  })
+})
+
+describe("a crew's line in the bell says how many, the push says who (SCRUM-1816)", () => {
+  const HOLD = " Hold to Blend’n when you get there."
+  const PLAN = "Someone in your crew wants to go together. Open the crew to see the night."
+  const line = (body: string, data: Record<string, string | undefined> = {}) => storedBodyFor({ type: "crew_here", ...data }, body)
+
+  it.each([
+    ["a plan", "Priya wants to go together. Open the crew to see the night.", { kind: "crew_plan" }, PLAN],
+    ["one in", `Priya is in.${HOLD}`, { count: "1" }, `1 of your crew is in.${HOLD}`],
+    ["two in", `Priya and Arjun are in.${HOLD}`, { count: "2" }, `2 of your crew are in.${HOLD}`],
+    ["two in, for a reader who is in already", "Priya and Arjun are in.", { count: "2" }, "2 of your crew are in."],
+    ["a whole crew in", `Priya, Arjun and 22 others are in.${HOLD}`, { count: "24" }, `24 of your crew are in.${HOLD}`],
+  ])("%s", (_, body, data, stored) => {
+    expect(line(body, data)).toBe(stored)
+  })
+
+  it.each(["", "0", "-1", "1.5", "2e3", "0x2", "many", "10000"])("says one is in when the count is %j", (count) => {
+    expect(line(`Priya and Arjun are in.${HOLD}`, { count })).toBe(`1 of your crew is in.${HOLD}`)
+  })
+
+  it("says one is in when there is no count", () => {
+    expect(line("Priya is in.")).toBe("1 of your crew is in.")
+  })
+
+  it("is one of the lines the migration of the stored ones knows, whatever the count", () => {
+    const sql = readFileSync(join(__dirname, "..", "prisma", "migrations", "20261225120000_crew_bell_lines_say_how_many", "migration.sql"), "utf8")
+    const known = new RegExp(/!~ '([^']+)'/.exec(sql)![1])
+    // Control: the push's own words are not.
+    expect("Priya is in.").not.toMatch(known)
+    for (const data of [{ kind: "crew_plan" }, {}, { count: "many" }, { count: "1" }, { count: "2" }, { count: "9999" }]) {
+      expect(line("Priya is in.", data)).toMatch(known)
+      expect(line(`Priya is in.${HOLD}`, data)).toMatch(known)
     }
   })
 })

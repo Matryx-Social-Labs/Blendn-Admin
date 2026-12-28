@@ -1477,7 +1477,9 @@ enum notification_kind {
 ///
 /// ## No body-level identity
 ///
-/// `title` and `body` are stored as sent. The reveal gate already applies to
+/// `title` is stored as sent, and so is `body`, but for a message, an
+/// announcement and a crew's line: theirs are the words `storedBodyFor` writes
+/// (`lib/push-notifications.ts`). The reveal gate already applies to
 /// push titles (`maySeeIdentity` — see `lib/push-notifications.ts`), so a
 /// pseudonymous match is pseudonymous here too. This table must never be given
 /// a "richer" copy of the same event, because that would route around a gate

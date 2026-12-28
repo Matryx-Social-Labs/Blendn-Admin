@@ -235,7 +235,7 @@ describe("named asks (Flow 9 A)", () => {
 
     // More than one in: the count, as the approved Flow 9 board draws it.
     await sendPushNotification({ userId: me, title: crew.name, body: "Priya and Arjun are in.", data: { type: "crew_here", crewId: crew.id, count: "2" } })
-    const two = (await feedOf(me)).notifications.find((n) => n.kind === "crew_here" && n.body.startsWith("Priya and"))!
+    const two = (await feedOf(me)).notifications.find((n) => n.kind === "crew_here" && n.body === "2 of your crew are in.")!
     expect(two.display?.title).toBe("2 from Saint-Jean-sur-Richelieu Riso are here")
 
     // A plan is not an arrival (SCRUM-1098): its row keeps the stored words, with the crew's emblem.
@@ -245,7 +245,7 @@ describe("named asks (Flow 9 A)", () => {
       body: "Arjun wants to go together. Open the crew to see the night.",
       data: { type: "crew_here", kind: "crew_plan", crewId: crew.id },
     })
-    const planned = (await feedOf(me)).notifications.find((n) => n.kind === "crew_here" && n.body.startsWith("Arjun wants"))!
+    const planned = (await feedOf(me)).notifications.find((n) => n.kind === "crew_here" && n.body.startsWith("Someone in your crew"))!
     expect(planned.display?.title).toBeUndefined()
     expect(planned.display?.visual).toEqual({ type: "emblem", seed: "s2" })
 

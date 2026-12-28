@@ -1425,7 +1425,7 @@ async function main() {
         kind: spec.kind,
         title: spec.title,
         // Through the product's own redaction, not around it.
-        body: storedBodyFor(spec.kind, spec.body),
+        body: storedBodyFor({ type: spec.kind }, spec.body),
         read_at: i % 2 === 0 ? null : hoursFromNow(-3),
       },
     })
