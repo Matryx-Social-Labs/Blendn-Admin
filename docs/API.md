@@ -185,7 +185,7 @@ expired, whose stored row was revoked at or after the account's `suspended_at`
 gets the 403 above; nothing is issued. So does a token a refresh replaced in the
 last 20 minutes, and there a staff or under-18 account gets its own 403 as well.
 Every other refused token gets `401` and
-learns nothing about the account: one revoked earlier (sign-out, a killed token
+learns nothing about the account's standing: one revoked earlier (sign-out, a killed token
 family), a staff or deleted account's revoked token, a forged or expired one.
 Before this (SCRUM-290) the revocation was checked first, so a suspended phone got
 `401` and could only say "You were signed out".
