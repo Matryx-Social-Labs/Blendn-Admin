@@ -278,6 +278,15 @@ describe("the per-account sign-in limit on one network", () => {
     await expectAccountLimited(await signin(email, newPassword, elsewhere), 5)
   })
 
+  it("answers a phone that signed in before the same once its account is not an attendee's, and keeps the try counted", async () => {
+    const email = await account()
+    const proof = await proofFor(email)
+    await db.user.update({ where: { email }, data: { role: "organizer" } })
+    const ip = nextIp()
+    for (let i = 0; i < 5; i++) expect((await signin(email, PASSWORD, ip, proof!)).status).toBe(401)
+    await expectAccountLimited(await signin(email, PASSWORD, ip, proof!), 5)
+  })
+
   it("counts a phone that signed in before in its own window", async () => {
     const [email, ip] = [await account(), `${net}.2.7`]
     const proof = (await proofFor(email))!

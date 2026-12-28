@@ -188,8 +188,10 @@ describe("account codes: errorCode and sentence stay, the reason is added beside
     it("sign-in", async () => {
       const a = await account(`sg-${state}`, state)
       const res = await signinRoute.POST(post("/api/mobile/auth/signin", { email: a.email, password: PASSWORD }))
-      expect(res.status).toBe(status)
-      expect(await res.json()).toEqual({ success: false, error: sentence, errorCode: "FORBIDDEN", reasonCode: code })
+      // A password sign-in tells an attendee why, and nobody else (docs/API.md, A staff account).
+      const why = { success: false, error: sentence, errorCode: "FORBIDDEN", reasonCode: code }
+      const generic = { success: false, error: "Invalid email or password", errorCode: "UNAUTHORIZED" }
+      expect([res.status, await res.json()]).toEqual(state === "staff" ? [401, generic] : [status, why])
     })
 
     it("Google", async () => {
