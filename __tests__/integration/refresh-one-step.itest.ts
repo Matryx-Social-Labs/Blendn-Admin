@@ -26,6 +26,15 @@ const route = require("@/app/api/mobile/auth/refresh/route") as typeof import("@
 
 const UNFINISHED = { status: 500, body: { success: false, error: "Failed to refresh token", errorCode: "SERVER_ERROR" } }
 const REFUSED = { status: 401, body: { success: false, error: "Invalid or expired refresh token", errorCode: "UNAUTHORIZED" } }
+const ENDED = {
+  status: 401,
+  body: {
+    success: false,
+    error: "Invalid or expired refresh token",
+    errorCode: "SESSION_REVOKED_ELSEWHERE",
+    reasonCode: "SESSION_REVOKED_ELSEWHERE",
+  },
+}
 const forbidden = (error: string, reasonCode: string) => ({ status: 403, body: { success: false, error, errorCode: "FORBIDDEN", reasonCode } })
 const REUSED = "[ERROR] Refresh token replayed after its successor was used, revoking all refresh tokens"
 
@@ -183,7 +192,7 @@ it("a refresh that failed, and the successor used since: the next try is refused
   await whileAccountIsHeld(me, async () => expect(await answerTo(token)).toEqual(UNFINISHED))
   await rotate(successor)
 
-  expect(await answerTo(token)).toEqual(REFUSED)
+  expect(await answerTo(token)).toEqual(ENDED)
   expect(await live(me)).toEqual([])
 })
 
@@ -215,7 +224,7 @@ it.each([
     async () => rotate(successor ?? (await rotate(token)))
   )
 
-  expect(answer).toEqual(REFUSED)
+  expect(answer).toEqual(ENDED)
   const after = await rows(me)
   expect(after.filter((row) => !row.revoked_at)).toEqual([])
   expect(naming(me, lines())).toEqual([REUSED])
@@ -238,11 +247,11 @@ it("two phones' tokens at once, the successor of each used: both refused, and ev
 })
 
 type Phones = { me: string; first: string; token: string; other: string }
-it.each<[name: string, meanwhile: (phones: Phones) => Promise<string[]>]>([
-  ["every session of the account ends", ({ me }) => revokeUserRefreshTokens(me).then(() => [])],
-  ["its phone signs out", ({ me, token, other }) => revokeRefreshToken(token, undefined, me).then(() => [other])],
-  ["the token before it is presented again", async ({ first, other }) => [other, await rotate(first)]],
-])("a refresh under way when %s stores nothing", async (_name, meanwhile) => {
+it.each<[name: string, meanwhile: (phones: Phones) => Promise<string[]>, expected: typeof REFUSED]>([
+  ["every session of the account ends", ({ me }) => revokeUserRefreshTokens(me).then(() => []), ENDED],
+  ["its phone signs out", ({ me, token, other }) => revokeRefreshToken(token, undefined, me).then(() => [other]), REFUSED],
+  ["the token before it is presented again", async ({ first, other }) => [other, await rotate(first)], REFUSED],
+])("a refresh under way when %s stores nothing", async (_name, meanwhile, expected) => {
   const { me, token: first, other } = await twoPhones()
   const token = await rotate(first)
   let left: string[] = []
@@ -254,7 +263,7 @@ it.each<[name: string, meanwhile: (phones: Phones) => Promise<string[]>]>([
     }
   )
 
-  expect(answer).toEqual(REFUSED)
+  expect(answer).toEqual(expected)
   expect(await live(me)).toEqual(ids(...left))
 })
 
@@ -278,7 +287,7 @@ it("a refresh about to store when every session of the account ends: its new tok
 
 it.each([
   [19, forbidden(suspendedMessageFor("guidelines"), "ACCOUNT_SUSPENDED")],
-  [21, REFUSED],
+  [21, ENDED],
 ])("a token replaced %i minutes ago, its account suspended since: what it answers, and nothing changes", async (minutes, expected) => {
   const { me, token } = await twoPhones()
   await rotate(token)
