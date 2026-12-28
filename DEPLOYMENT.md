@@ -168,7 +168,9 @@ there, and they set their own through "Forgot password".
 - **Staging only.** It writes nothing when `SEED_PASSWORD` is unset, and nothing
   on any Railway environment but `staging` even when it is set — production and
   PR environments deploy untouched. The check is an allow-list inside the shared
-  function, so `seed:qa` and `db:seed` refuse the same way.
+  function, so `seed:qa` and `db:seed` refuse the same way. Staging's
+  `DATABASE_URL` is Railway's private host (`*.railway.internal`); on any other
+  address the step writes nothing, says "skipped", and the deploy goes on.
 - **`STAFF_ACCOUNT_EMAILS` missing, or with a piece that is not a staff address,
   fails staging's deploy** (`staffAccounts`), whether or not `SEED_PASSWORD` is
   set. The log says which piece and what is wrong with it, never what it holds. On
@@ -176,8 +178,10 @@ there, and they set their own through "Forgot password".
   without the list refuses too when `RAILWAY_ENVIRONMENT_NAME` is set or `environmentRefusal`
   refuses the database; only on a local database with no environment name is it one
   reported line, and the staff accounts are left alone.
-- **From a laptop**, only a `localhost` database passes. To seed staging through
-  its public URL, say so with `RAILWAY_ENVIRONMENT_NAME=staging`, and take
+- **From a laptop**, a `localhost` database passes. To seed staging through
+  its public URL, say so with `RAILWAY_ENVIRONMENT_NAME=staging` and the
+  `DATABASE_URL` that `npm run -s qa bootstrap` saved (any other is refused; a
+  deploy uses Railway's private host instead), and take
   `SEED_PASSWORD` and `STAFF_ACCOUNT_EMAILS` from the staging service for that one
   command: the recipes are in `docs/agents/TEST-PLAN.md` § 4.
 - **Rotation is changing the variable.** Railway redeploys and the step rehashes.
@@ -367,7 +371,8 @@ moves from `no_signal` to `ok` with a `rankableShare` around 0.8.
 
 **Two guards.** The script refuses any database that is not staging or on this
 machine, `--clean` included, and it requires `SEED_ROOM=yes`. It needs
-`RAILWAY_ENVIRONMENT_NAME=staging`, or that name unset and a `DATABASE_URL` that
+`RAILWAY_ENVIRONMENT_NAME=staging` and the `DATABASE_URL` that
+`npm run -s qa bootstrap` saved, or that name unset and a `DATABASE_URL` that
 names this machine and no other host. Either way the URL starts with
 `postgres://` or `postgresql://`. `seed-volume.ts` asks the same question.
 

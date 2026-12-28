@@ -5,7 +5,8 @@
  *   SEED_ROOM=yes SEED_ROOM_PASSWORD=... DATABASE_URL=... npx tsx scripts/seed-room.ts --clean
  *   npm run seed:room
  *
- * From a laptop, staging needs RAILWAY_ENVIRONMENT_NAME=staging as well.
+ * From a laptop, staging needs RAILWAY_ENVIRONMENT_NAME=staging and the
+ * DATABASE_URL that `npm run -s qa bootstrap` saved.
  *
  * Matching, the roster, the small-room floor and the work-field
  * suppression all need a *populated* room to be visible at all, and production

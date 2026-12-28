@@ -1,5 +1,6 @@
+import fs from "node:fs"
 import type { Socket } from "socket.io-client"
-import { apiRefusal, logProbe, memoryRefusal, probeArgs, secondsLeft, STAGING_API } from "../scripts/qa"
+import { apiRefusal, logProbe, memoryRefusal, probeArgs, savedStagingUrl, secondsLeft, STAGING_API } from "../scripts/qa"
 
 /*
  * The testing programme's tool (docs/agents/TEST-PLAN.md) signs in, reads and
@@ -102,5 +103,34 @@ describe("the simulator lock's memory floor", () => {
 
   it("refuses when memory_pressure's output cannot be read, rather than booting blind", () => {
     expect(memoryRefusal("")).toMatch(/could not read/)
+  })
+})
+
+/*
+ * The seeds compare a staging DATABASE_URL with the address `bootstrap` saved (`environmentRefusal`).
+ * Every read of the file is answered here: no case opens the machine's own.
+ */
+describe("the saved staging address", () => {
+  const read = fs.readFileSync
+  const answer = (contents: () => string) =>
+    jest.spyOn(fs, "readFileSync").mockImplementation(((path: string, options: "utf8") =>
+      String(path).endsWith("pgurl") ? contents() : read(path, options)) as typeof fs.readFileSync)
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it("is the file's one line", () => {
+    answer(() => "postgresql://u:p@db.example.com:5432/x\n")
+    expect(savedStagingUrl()).toBe("postgresql://u:p@db.example.com:5432/x")
+  })
+
+  it("is null when the file is empty, missing or unreadable, and the reader prints nothing", () => {
+    const printed = [jest.spyOn(console, "log"), jest.spyOn(console, "warn"), jest.spyOn(console, "error")]
+    answer(() => "\n")
+    expect(savedStagingUrl()).toBeNull()
+    answer(() => {
+      throw new Error("ENOENT: no such file or directory")
+    })
+    expect(savedStagingUrl()).toBeNull()
+    for (const spy of printed) expect(spy).not.toHaveBeenCalled()
   })
 })
