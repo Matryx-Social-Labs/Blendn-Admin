@@ -15,11 +15,13 @@ import { after, NextRequest } from "next/server"
 
 import { eraseAccount } from "@/lib/account-erasure"
 import { db as appDb } from "@/lib/db"
+import * as heartbeat from "@/lib/heartbeat"
 import { logger } from "@/lib/logger"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { checkImageContent } from "@/lib/moderation/openai-moderation"
 import { startPhotoModerationSweeper, stopPhotoModerationSweeper, sweepUnmoderatedPhotos } from "@/lib/photo-sweeper"
 import { pullPhoto } from "@/lib/photos"
+import * as retained from "@/lib/retained-media"
 import { returnPhotos, withdrawLockedPhotos, withdrawPhotos } from "@/lib/under-18-photos"
 import { correctRun } from "@/scripts/under-18-accounts"
 
@@ -134,26 +136,73 @@ describe("the way back, for an account that is not locked any more", () => {
   })
 
   it.each([
-    ["", false],
-    [", also when the public copy cannot be read back", true],
-  ])("leaves a photo private that moderation pulls while it is on its way%s", async (_, unreadable) => {
+    ["before its public copy is there", "Copy", PUBLIC],
+    ["when its private copy is about to go", "Delete", PRIVATE],
+  ])("keeps the private copy of a photo moderation pulls while it is on its way, %s", async (_, op, bucket) => {
     const p = await person("back-pulled", PRIVATE)
-    let pulled = false
+    let pull: Promise<void> | undefined
     store.on = async (call) => {
-      if (pulled && unreadable) failing("Head", PUBLIC, p.key("second"))(call)
-      if (pulled || call.op !== "Copy" || call.key !== p.key("second")) return
-      pulled = true
-      // The whole pull, which finds nothing public to withdraw yet.
-      await pullPhoto(p.url("second"), p.id)
+      if (pull || call.op !== op || call.bucket !== bucket || call.key !== p.key("second")) return
+      // As much of the pull as can happen here; it is not over until the photo has arrived.
+      pull = pullPhoto(p.url("second"), p.id)
+      await Promise.race([pull, sleep(1_000)])
+    }
+
+    await returnPhotos(p.id)
+    expect(pull).toBeDefined()
+    await pull
+
+    expect(store.get(PRIVATE, p.key("second"))).toEqual(file("second"))
+    expect(p.filesIn(PUBLIC)).not.toContain("second")
+    expect(await db.photo_checks.findUnique({ where: { url: p.url("second") }, select: { hidden: true } })).toEqual({ hidden: true })
+  })
+
+  it.each([
+    ["", false],
+    [", also when the public copy could not be read back", true],
+  ])("leaves a photo private when the account is locked again while it is on its way%s", async (_, unreadable) => {
+    const p = await person("back-relocked-midway", PRIVATE)
+    let locked = false
+    let refused = !unreadable
+    store.on = async (call) => {
+      if (call.key !== p.key("second") || call.bucket !== PUBLIC) return
+      if (call.op === "Copy" && !locked) {
+        locked = true
+        await db.profiles.update({ where: { id: p.id }, data: { under_18_since: new Date() } })
+      } else if (call.op === "Head" && !refused) {
+        refused = true
+        throw refusal("SlowDown", 503)
+      }
     }
 
     const back = await returnPhotos(p.id)
 
-    expect(pulled).toBe(true)
-    // A pull makes the main photo the avatar, so the avatar's old file is named by nothing and stays too.
-    expect(back.failed).toEqual(["second", "avatar"].map((n) => expect.stringContaining(p.key(n))))
-    expect(p.filesIn(PUBLIC)).toEqual(["blur", "main", "third"])
-    expect(bytesOf(p, PRIVATE)).toEqual(["avatar", "second"].map(file))
+    expect([locked, refused]).toEqual([true, true])
+    expect(back.returned).toEqual([p.key("main")])
+    expect(back.failed).toEqual(["second", "third", "blur", "avatar"].map((n) => expect.stringContaining(p.key(n))))
+    expect(p.filesIn(PUBLIC)).toEqual(["main"])
+    expect(bytesOf(p, PRIVATE)).toEqual(["avatar", "blur", "second", "third"].map(file))
+  })
+
+  it("leaves a photo private when it cannot be asked, after the move, whether it may be public", async () => {
+    const p = await person("back-doubt", PRIVATE)
+    let copied = false
+    store.on = (call) => {
+      if (call.op === "Copy" && call.bucket === PUBLIC && call.key === p.key("second")) copied = true
+    }
+    const read = retained.retainedProfilePhotoKeys
+    const spy = jest.spyOn(retained, "retainedProfilePhotoKeys").mockImplementation(async (...args) => {
+      if (!copied) return read(...args)
+      copied = false
+      throw new Error("database went away")
+    })
+    try {
+      expect((await returnPhotos(p.id)).failed).toEqual([expect.stringContaining(p.key("second"))])
+    } finally {
+      spy.mockRestore()
+    }
+    expect(p.filesIn(PUBLIC)).toEqual(["avatar", "blur", "main", "third"])
+    expect(bytesOf(p, PRIVATE)).toEqual([file("second")])
   })
 
   it("publishes nothing of an account that is deleted while it runs", async () => {
@@ -231,6 +280,20 @@ describe("--correct, a birth date put right by staff", () => {
     expect(store.calls).toEqual([])
     expect(p.filesIn(PRIVATE)).toEqual(p.names)
   })
+
+  it("changes nothing where the storage variables are not set, and says so", async () => {
+    const p = await person("correct-nostorage", PRIVATE, HOUR_AGO)
+    const command = await correction(p.id)
+    const endpoint = process.env.TIGRIS_ENDPOINT
+    delete process.env.TIGRIS_ENDPOINT
+    try {
+      await expect(correctRun(db, command, new Date())).rejects.toThrow(/TIGRIS_/)
+    } finally {
+      process.env.TIGRIS_ENDPOINT = endpoint
+    }
+
+    expect(await db.profiles.findUniqueOrThrow({ where: { id: p.id }, select: { under_18_since: true } })).toEqual({ under_18_since: HOUR_AGO })
+  })
 })
 
 describe("the withdrawal, for a locked account", () => {
@@ -242,8 +305,14 @@ describe("the withdrawal, for a locked account", () => {
     await db.photo_checks.delete({ where: { url: p.url("third") } })
     store.put(PUBLIC, p.key("upload"), file("upload"))
     const everything = [...p.names, "upload"]
+    // Whether the third was on the list to be judged when the first file moved.
+    let listed: number | undefined
+    store.on = async (call) => {
+      if (call.op === "Copy") listed ??= await db.photo_checks.count({ where: { url: p.url("third"), checked: false } })
+    }
 
     expect(await withdrawPhotos(p.id)).toEqual({ moved: everything.length, failed: 0 })
+    expect(listed).toBe(1)
 
     expect(p.filesIn(PUBLIC)).toEqual([])
     expect(p.filesIn(PRIVATE)).toEqual(everything)
@@ -413,6 +482,23 @@ describe("the pass over every locked account", () => {
     expect(third.filesIn(PRIVATE)).toEqual(third.names)
     // Not locked; and a deleted account's files are the deletion's to erase.
     expect([adult, gone].map((p) => p.filesIn(PRIVATE))).toEqual([[], []])
+
+    // Once a pass has reached the last one, the next starts from the first again.
+    await withdrawLockedPhotos(1_000)
+    store.put(PUBLIC, first.key("upload"), file("upload"))
+    await withdrawLockedPhotos(1)
+    expect(first.filesIn(PUBLIC)).toEqual([])
+  })
+
+  it("stops after the account in hand when its time is up, and the next one goes on from there", async () => {
+    const first = await person("pass-slow-1", PUBLIC, new Date(LONG_AGO))
+    const second = await person("pass-slow-2", PUBLIC, new Date(LONG_AGO + DAY))
+
+    await withdrawLockedPhotos(2, 0)
+    expect([first, second].map((p) => p.filesIn(PUBLIC).length)).toEqual([0, second.names.length])
+
+    await withdrawLockedPhotos(2, 0)
+    expect(second.filesIn(PUBLIC)).toEqual([])
   })
 
   it("says what it did in one line of counts, with nobody's id or file in it", async () => {
@@ -446,6 +532,18 @@ describe("a photo still to be judged when its account was locked", () => {
   const waiting = (p: Person, ...names: string[]) =>
     db.photo_checks.updateMany({ where: { url: { in: names.map(p.url) } }, data: { checked: false } })
   const checkOf = (p: Person, name: string) => db.photo_checks.findUniqueOrThrow({ where: { url: p.url(name) } })
+  /** One run of the sweeper's loop, to its end: the loop beats when it starts, and after a run that worked. */
+  const oneRun = async () => {
+    const beats = jest.spyOn(heartbeat, "beat")
+    startPhotoModerationSweeper()
+    try {
+      for (let i = 0; i < 100 && beats.mock.calls.length < 2; i++) await sleep(100)
+      expect(beats).toHaveBeenCalledTimes(2)
+    } finally {
+      stopPhotoModerationSweeper()
+      beats.mockRestore()
+    }
+  }
   /** What the vendor was asked to look at for this person. */
   const shown = (p: Person) => vendor.mock.calls.map(([url]) => String(url)).filter((url) => url.includes(p.id))
 
@@ -472,12 +570,7 @@ describe("a photo still to be judged when its account was locked", () => {
     await waiting(p, "second")
     vendor.mockResolvedValue(NO_ANSWER)
 
-    startPhotoModerationSweeper()
-    try {
-      for (let i = 0; i < 100 && (await checkOf(p, "second")).attempts === 0; i++) await sleep(100)
-    } finally {
-      stopPhotoModerationSweeper()
-    }
+    await oneRun()
     expect(p.filesIn(PUBLIC)).toEqual([])
     expect(bytesOf(p, PRIVATE)).toEqual(p.names.map(file))
     expect(await checkOf(p, "second")).toMatchObject({ checked: false, attempts: 1 })
@@ -487,6 +580,34 @@ describe("a photo still to be judged when its account was locked", () => {
     expect(await checkOf(p, "second")).toMatchObject({ checked: true, hidden: false })
     expect(shown(p)).toHaveLength(2)
     expect(shown(p)).not.toContain(p.url("second"))
+  })
+
+  it("leaves the public bucket where no vendor is set up at all, and stays on the list to be judged", async () => {
+    const p = await person("judge-nokey", PUBLIC, new Date(Date.UTC(2001, 0, 1)))
+    await waiting(p, "second")
+    const key = process.env.OPENAI_API_KEY
+    delete process.env.OPENAI_API_KEY
+    try {
+      await oneRun()
+    } finally {
+      process.env.OPENAI_API_KEY = key
+    }
+
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    expect(await checkOf(p, "second")).toMatchObject({ checked: false, attempts: 0 })
+  })
+
+  it("does not hold up anybody's verdict when the locked accounts cannot be read", async () => {
+    const p = await person("judge-nolist", PUBLIC)
+    await waiting(p, "second")
+    const list = jest.spyOn(appDb.profiles, "findMany").mockRejectedValueOnce(new Error("database went away"))
+    try {
+      await oneRun()
+    } finally {
+      list.mockRestore()
+    }
+
+    expect(await checkOf(p, "second")).toMatchObject({ checked: true, hidden: false })
   })
 
   it("is pulled where it is by a harmful verdict: held as any other, moved nowhere, and not brought back", async () => {
@@ -513,9 +634,39 @@ describe("a photo still to be judged when its account was locked", () => {
     expect(p.filesIn(PRIVATE)).toEqual(["avatar", "second"])
   })
 
+  it("is pulled the same when it is the avatar and not one of the photos: the first photo is the avatar now", async () => {
+    const p = await person("judge-avatar", PUBLIC, new Date())
+    await waiting(p, "avatar")
+    await withdrawPhotos(p.id)
+    vendor.mockResolvedValue(HARMFUL)
+
+    await sweepUnmoderatedPhotos()
+
+    expect(await checkOf(p, "avatar")).toMatchObject({ checked: true, hidden: true })
+    expect(await db.user.findUniqueOrThrow({ where: { id: p.id }, select: { image: true, profile: { select: { photos: true } } } })).toEqual({
+      image: p.url("main"),
+      profile: { photos: ["main", "second", "third"].map(p.url) },
+    })
+    await lift(p.id)
+    expect((await returnPhotos(p.id)).failed).toEqual([])
+    expect(p.filesIn(PRIVATE)).toEqual(["avatar"])
+  })
+
+  it("stays on the list when it is the avatar and its file is in neither bucket for a moment", async () => {
+    const p = await person("judge-avatar-away", PRIVATE)
+    await waiting(p, "avatar")
+    store.remove(PRIVATE, p.key("avatar"))
+
+    await sweepUnmoderatedPhotos()
+
+    expect(await checkOf(p, "avatar")).toMatchObject({ checked: false })
+  })
+
   it("waits for the next run when storage cannot say whether the private copy is there", async () => {
     const p = await person("judge-unknown", PRIVATE, new Date())
     await waiting(p, "second")
+    // Named by nothing any more, so only the storage's answer keeps it on the list.
+    await db.profiles.update({ where: { id: p.id }, data: { photos: ["main", "third"].map(p.url) } })
     store.on = (call) => {
       if (call.op === "Head" && call.bucket === PRIVATE) throw refusal("InternalError", 500)
     }

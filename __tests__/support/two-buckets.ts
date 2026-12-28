@@ -84,12 +84,13 @@ export function twoBuckets(): TwoBuckets {
       return { ContentLength: Buffer.byteLength(file.bytes), ContentType: file.type, CacheControl: file.cache }
     }
     if (command instanceof CopyObjectCommand) {
-      const { Bucket, Key = "", CopySource = "" } = command.input
+      const { Bucket, Key = "", CopySource = "", MetadataDirective, ContentType = "binary/octet-stream", CacheControl } = command.input
       await hear("Copy", Bucket, Key)
       const slash = CopySource.indexOf("/")
       const file = at(CopySource.slice(0, slash)).get(decodeURIComponent(CopySource.slice(slash + 1)))
       if (!file) throw refusal("NoSuchKey")
-      at(Bucket).set(Key, { ...file })
+      // As S3: a copy keeps the type and the cache header unless it is told to replace them.
+      at(Bucket).set(Key, MetadataDirective === "REPLACE" ? { bytes: file.bytes, type: ContentType, cache: CacheControl } : { ...file })
       return {}
     }
     if (command instanceof DeleteObjectCommand) {
