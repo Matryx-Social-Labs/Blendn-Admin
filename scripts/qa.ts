@@ -95,7 +95,7 @@ function databaseUrl(): string {
     return local
   }
   const saved = savedStagingUrl()
-  if (!saved) throw new Error("No staging DB URL yet — run `npm run -s qa bootstrap`")
+  if (!saved) throw new Error("No staging DB URL could be read from ~/.blendn-qa/pgurl — run `npm run -s qa bootstrap`")
   return saved
 }
 

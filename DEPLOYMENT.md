@@ -168,7 +168,9 @@ there, and they set their own through "Forgot password".
 - **Staging only.** It writes nothing when `SEED_PASSWORD` is unset, and nothing
   on any Railway environment but `staging` even when it is set — production and
   PR environments deploy untouched. The check is an allow-list inside the shared
-  function, so `seed:qa` and `db:seed` refuse the same way.
+  function, so `seed:qa` and `db:seed` refuse the same way. Staging's
+  `DATABASE_URL` is Railway's private host (`*.railway.internal`); on any other
+  address the step writes nothing, says "skipped", and the deploy goes on.
 - **`STAFF_ACCOUNT_EMAILS` missing, or with a piece that is not a staff address,
   fails staging's deploy** (`staffAccounts`), whether or not `SEED_PASSWORD` is
   set. The log says which piece and what is wrong with it, never what it holds. On

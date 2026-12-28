@@ -65,9 +65,10 @@ describe("in a deploy, under the name staging", () => {
     expect(environmentRefusal(staging(url))).toBe(refusalOf(host))
   })
 
-  it("takes the private host under that name only", () => {
+  it("takes the private host, and the saved address, under that name only", () => {
     for (const RAILWAY_ENVIRONMENT_NAME of [undefined, "production", "blendn-pr-42"]) {
       expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL: PRIVATE })).toContain("is neither staging nor a local database.")
+      expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME, DATABASE_URL: SAVED })).toContain("is neither staging nor a local database.")
     }
   })
 })
