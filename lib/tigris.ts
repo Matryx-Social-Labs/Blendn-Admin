@@ -710,13 +710,15 @@ export function ownedObjectKey(url: string, userId: string, folder: UploadFolder
 /**
  * A URL that can read a private object for the next `expiresIn` seconds.
  *
- * For anything outside `PUBLIC_FOLDERS`. The reviewer's queue is the one
- * consumer: it renders each claim's documents through this, so the link in
- * the page works for the sitting and the stored URL works for nobody.
+ * For anything outside `PUBLIC_FOLDERS`. The reviewer's queue renders each
+ * claim's documents through this, so the link in the page works for the sitting
+ * and the stored URL works for nobody. `Bucket` is for a key that is not in its
+ * folder's bucket: a withdrawn profile photo, shown to the vendor
+ * (`lib/photo-sweeper.ts`).
  */
-export async function getPresignedReadUrl(key: string, expiresIn = 900): Promise<string> {
+export async function getPresignedReadUrl(key: string, expiresIn = 900, Bucket = bucketForKey(key)): Promise<string> {
   const client = getS3Client()
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucketForKey(key), Key: key }), { expiresIn })
+  return getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key }), { expiresIn })
 }
 
 /**
@@ -961,11 +963,11 @@ export async function headObject(key: string): Promise<ObjectFacts | null> {
  * `headObject` folds "missing" and "permissions, network, 5xx" into one null
  * because its callers only need "cannot vouch for this". A caller about to
  * DELETE a record on the strength of "it is gone" needs the difference: only
- * a confirmed 404 is gone (SCRUM-732).
+ * a confirmed 404 is gone (SCRUM-732). The public bucket, unless one is named.
  */
-export async function objectPresence(key: string): Promise<"present" | "gone" | "unknown"> {
+export async function objectPresence(key: string, Bucket = TIGRIS_BUCKET): Promise<"present" | "gone" | "unknown"> {
   try {
-    await getS3Client().send(new HeadObjectCommand({ Bucket: TIGRIS_BUCKET, Key: key }))
+    await getS3Client().send(new HeadObjectCommand({ Bucket, Key: key }))
     return "present"
   } catch (error) {
     const e = error as { name?: string; $metadata?: { httpStatusCode?: number } }

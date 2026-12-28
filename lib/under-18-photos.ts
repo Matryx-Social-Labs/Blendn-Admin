@@ -2,7 +2,7 @@
 import { db } from "./db"
 import { logger } from "./logger"
 import { retainedProfilePhotoKeys } from "./retained-media"
-import { listPublicObjects, movePhotoToPrivate, movePhotoToPublic, objectPresence, ownedPhotoKey, withdrawFromPublic } from "./tigris"
+import { isConfigured, listPublicObjects, movePhotoToPrivate, movePhotoToPublic, objectPresence, ownedPhotoKey, withdrawFromPublic } from "./tigris"
 
 /**
  * An account's photo files follow its age lock (`lib/under-18-lock.ts`): none
@@ -61,18 +61,23 @@ async function keptPrivate(client: Reader, userId: string, key: string): Promise
  * Move one photo to its public address: true when it is there, false when there
  * is no private copy, or why it stays private.
  *
- * Asked again once it is public: a pull, a new lock or a deletion that came
- * while it was on its way found nothing public to take out, so it is taken out
- * here.
+ * Asked again after the move, finished or failed: a pull, a new lock or a
+ * deletion that came while the photo was on its way found nothing public to
+ * take out, so it is taken out here.
  */
 function publish(userId: string, key: string): Promise<boolean | string> {
   return alone(key, async (tx) => {
     const before = await keptPrivate(tx, userId, key)
     if (before) return before
-    if (!(await movePhotoToPublic(key))) return false
-    const after = await keptPrivate(tx, userId, key)
-    if (after) await withdrawFromPublic(key)
-    return after ?? true
+    let moved = false
+    let after: string | null = null
+    try {
+      moved = await movePhotoToPublic(key)
+    } finally {
+      after = await keptPrivate(tx, userId, key)
+      if (after) await withdrawFromPublic(key)
+    }
+    return after ?? moved
   })
 }
 
@@ -166,4 +171,40 @@ export async function withdrawPhotos(userId: string): Promise<{ moved: number; f
     notMoved(error)
   }
   return { moved, failed }
+}
+
+/** The lock withdraws its own account's files; a run only finishes what that left, so few accounts have anything to move. */
+const ACCOUNTS_PER_PASS = 25
+/**
+ * Where the next pass starts, so a locked account past the limit is reached.
+ * shortcut: in this process's memory, so a restart starts from the oldest
+ * again; keep it in a column once more accounts are locked than one day's
+ * passes reach.
+ */
+let offset = 0
+
+/**
+ * One pass over the locked accounts, longest locked first, at most `limit`: what
+ * `withdrawPhotos` could not finish, what was sent on an upload link from before
+ * the lock, and the accounts locked by `scripts/under-18-accounts.ts` or before
+ * this existed. An account with nothing public costs one listing.
+ */
+export async function withdrawLockedPhotos(limit = ACCOUNTS_PER_PASS): Promise<void> {
+  if (!isConfigured()) return
+  const accounts = await db.profiles.findMany({
+    where: { under_18_since: { not: null }, user: { deletedAt: null } },
+    select: { id: true },
+    orderBy: [{ under_18_since: "asc" }, { id: "asc" }],
+    skip: offset,
+    take: limit,
+  })
+  offset = accounts.length < limit ? 0 : offset + limit
+  let moved = 0
+  let failed = 0
+  for (const { id } of accounts) {
+    const result = await withdrawPhotos(id)
+    moved += result.moved
+    failed += result.failed
+  }
+  logger.info("Locked accounts' photo files checked", { accounts: accounts.length, moved, failed })
 }
