@@ -6,6 +6,7 @@ import { auditInTx } from "../lib/audit-log"
 import { isStaffEmail } from "../lib/company"
 import { closeDb, db as appDb } from "../lib/db"
 import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
+import { returnPhotos } from "../lib/under-18-photos"
 
 /**
  * Accounts known to be under 18 (SCRUM-1169, D-026).
@@ -41,9 +42,14 @@ import { endStampedCheckIns, stampUnder18 } from "../lib/under-18-lock"
  * that their birth date is wrong: it sets the birth date (18 or over, a real
  * date), the age that goes with it, and clears the stamp, in one transaction
  * with an audit row whose actor is the `app_admin` named by `--by`, carrying
- * when the account was stamped and never the date.
+ * when the account was stamped and never the date. Once that has committed,
+ * the account's photo files go back to their public addresses
+ * (`returnPhotos`, lib/under-18-photos.ts). A file that did not is printed and
+ * the run ends with exit code 1: the private copy is kept, and the same
+ * command again tries it again.
  *
- * Output is counts and user ids only: no name, email, phone or birth date.
+ * Output is counts, user ids and photo storage keys only: no name, email,
+ * phone or birth date.
  *
  * RUNBOOK
  * - A local database: no flags beyond the mode.
@@ -261,6 +267,16 @@ export async function correctBirthDate(
   })
 }
 
+/** `--correct`: the correction and, once it has committed, the account's photo files back at their public addresses. */
+export async function correctRun(
+  db: PrismaClient,
+  correction: Parameters<typeof correctBirthDate>[1],
+  now: Date
+): Promise<{ returned: string[]; failed: string[] }> {
+  await correctBirthDate(db, correction, now)
+  return returnPhotos(correction.userId)
+}
+
 function printIds(title: string, ids: string[]) {
   console.log(`${title}: ${ids.length}`)
   for (const id of ids) console.log(`  ${id}`)
@@ -278,8 +294,11 @@ async function main() {
   try {
     console.log(`database: ${command.environment ?? "local"} (${new URL(process.env.DATABASE_URL ?? "").hostname})  mode: ${command.mode}`)
     if (command.mode === "correct") {
-      await correctBirthDate(db, { ...command }, now)
+      const photos = await correctRun(db, { ...command }, now)
       console.log(`corrected: ${command.userId} (birth date set, stamp cleared, audit row written)`)
+      printIds("photo files back at their public address", photos.returned)
+      printIds("photo files NOT back (run the same command again)", photos.failed)
+      if (photos.failed.length > 0) process.exitCode = 1
       return
     }
     if (command.mode === "apply") {
