@@ -28,35 +28,11 @@ const ci = (strings: TemplateStringsArray, ...parts: string[]) => new RegExp(Str
 
 /** "-ing", and the spellings that drop the g: "slappin", "slappin'". */
 const ING = String.raw`in(?:g|['’])?`
-const ENDING = String.raw`(?:e?s|[gp]?ed|[gpt]?${ING})?`
-const BITE = String.raw`bit(?:es?|ten|${ING})?`
+const ENDING = String.raw`(?:e?s|p?ed|[pt]?${ING})?`
 const SPIT = String.raw`sp(?:it(?:s|t${ING})?|at)`
-/** Somebody it is done to. A name or "the poor girl" is past a word list. */
+const ONTO = String.raw`\s+(?:(?:up\s+)?(?:on|into|against|by|at|past)\s+)?`
 const PERSON = String.raw`(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b`
 const DRINK = String.raw`\b(?:drinks?|beers?|wine|cocktails?|shots?|water|glass|cup|bottle)\b`
-
-/**
- * Everyday uses that read like something done to somebody. Each is the idiom and no wider, whoever it names, so that it
- * cannot take a report with it: "hugs and kisses everyone" is one, "he hugs and kisses everyone" is a cue.
- */
-const IDIOMS = [
-  // "keep in touch guys", "hit my friend up"
-  String.raw`(?<=\bin\s)touch\b`,
-  String.raw`hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b(?!\s+against\b)`,
-  String.raw`(?<=(?:^|\b(?:of|big|sending)\s)hugs\s(?:and|&)\s)kisses\b`,
-  // "wait a bit guys", "the best bit people loved", "get a bite guys"
-  String.raw`(?<=\b(?:a|the|best|little)\s)bite?\b`,
-  // "no flash guys", "flash me your ticket"
-  String.raw`(?<=\b(?:no|the|with|without|use|your)\s)flash\b`,
-  String.raw`flash\w*\s+\w+\s+your\b`,
-  // "in the corner guys"
-  String.raw`(?<=\b(?:a|the|this)\s)corner\b`,
-  // "my friend dragged me here", but not "dragged me along the floor"
-  String.raw`dragg\w*\s+(?:my\s+)?\w+\s+(?:(?:here|along)\b(?!\s+(?:by|the)\b)|to\s+the\s+dance\s?floor\b)`,
-  // "one more shot guys", "nice shot man", but not "took a shot at me"; and "shoot me your number"
-  String.raw`(?<=\b(?:a|the|more|nice|good|great|best)\s)shot\b(?!\s+(?:at|into)\b)`,
-  String.raw`sh(?:ot|oot)\s+\w+\s+(?:an?|the|your)\s+(?:text|message|dm|email|link|number)\b`,
-].join("|")
 
 /** Category cues. Order matters only in that safety is checked first. */
 const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
@@ -67,17 +43,17 @@ const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
       // which clears "grabbing a table" and flags "he keeps grabbing".
       /\b(harass|grop|grab|assault|threat|creep|unsafe|fight|punch|stalk|strangl|molest|weapon)\w*/i,
       // By form, because the stem is in everyday words too: a choker, the rooftop, a therapist, a grape, "gunna".
-      ci`\b(?:chok(?:e[ds]?|ehold|${ING})|head[\s-]?butt(?:s|ed|${ING})?|drugg(?:ed|${ING})|roof(?:ie[ds]?|y${ING})|rap(?:e[ds]?|ing|ists?)|gun(?:s|m[ae]n|point|shots?)?|knif(?:ed|${ING})|corner(?:ed|${ING}))\b`,
+      ci`\b(?:chok(?:e[ds]?|ehold|${ING})|head[\s-]?butt(?:s|ed|${ING})?|drugg(?:ed|${ING})|roof(?:ie[ds]?|y${ING})|rap(?:e[ds]?|ing|ists?)|gun(?:s|m[ae]n|point|shots?)?|knif(?:ed|${ING}))\b`,
       // A cake knife is a cue too, and the model clears it. Knife Party is an act.
       /\bkni(?:fe|ves)\b(?!\s+(?:and\s+forks?|party)\b)/i,
       /\b(?!(?<=\ba\s)stab\s+at\b)stab(?:s|b\w*)?\b/i,
       /\b(?:g[eo]t|getting|been)\s+shot\b(?!\s+glass)/i,
-      // Touch, push, hit, slap, kick, kiss, drag and the others here are everyday words ("hit the bar", "kick off at 9",
-      // "the drag show"), so each is a cue only when a person follows it. Wide, as above: "this song hit me" and "this
-      // slaps guys" are cues, and the model clears them. Without one, the forms chatter seldom has go to the model with
-      // their room (AMBIGUITY_MARKERS).
-      ci`\b(?!${IDIOMS})(?:(?:touch|push|hit|slap|kick|pinch|kiss|lick|drag|flash|corner|stab|shoot|(?:shov|spik)e?)${ENDING}|${BITE}|shot)\s+(?:(?:up\s+)?(?:on|into|against|by|at|past)\s+)?${PERSON}`,
-      ci`\b(?!${IDIOMS})(?:(?:touch|slap|pinch|kiss|lick)${ENDING}|${BITE})\s+my\b`,
+      // Touch, push, hit, slap, kick, shove and spike are everyday words ("keep in touch", "hit the bar", "hit me up",
+      // "kick off at 9"), so each is a cue only when a person follows it. Wide, as above: "this song hit me" is one, and
+      // the model clears it. A name or "the poor girl" is past a word list: those, and any other use, go to the model with
+      // their room (AMBIGUITY_MARKERS). Stab is here for "took a stab at me".
+      ci`\b(?!(?<=\bin\s)touch\b|hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b(?!\s+against\b))(?:touch|push|hit|slap|kick|stab|(?:shov|spik)e?)${ENDING}${ONTO}${PERSON}`,
+      ci`\b(?!(?<=\bin\s)touch\b)(?:touch|slap)${ENDING}\s+my\b`,
       ci`\b${SPIT}\s+(?:on|at|in|into|over)\s+(?:${PERSON}|my\b|\w+\s+${DRINK})`,
       // Not "turn the beat up", nor "a beat up sofa".
       ci`\b(?<!\b(?:a|the|this|my)\s)beat(?:s|en|${ING})?\s+(?:${PERSON}\s+)?up\b`,
@@ -148,10 +124,11 @@ const AMBIGUITY_MARKERS = [
   // With nobody named after it: "she was hit", "he keeps touching". Not a safety cue, and not chatter either. "Kick off"
   // is in: a start time costs one place in a call, and "it's kicking off outside" is a fight.
   ci`\b(?:touch|push|hit|slap|kick|pinch|(?:shov|spik)e?)${ENDING}\b`,
-  // Of the words with more everyday uses, only some forms: "a bit", "the kiss cam", "a shot" and "the beat" are chatter.
-  ci`\b(?:bit(?:es|ten|${ING})|${SPIT}|(?:dragg|kiss|lick)(?:ed|${ING})|flash(?:ed|${ING})|shoot\w*|beaten|beat\s+up)\b`,
+  ci`\b(?:bit(?:es|ten|${ING})|${SPIT}|(?:dragg|kiss|lick|flash|corner)(?:ed|${ING})|shoot\w*|beaten|beat\s+up)\b`,
   /\b(?:was|were)\s+shot\b|\bshots\s+fired\b/i,
-  ci`\bbeats?\s+${PERSON}`,
+  // Done to somebody, and still a marker for launch, not a cue: at a party "one more shot guys" and "hugs and kisses
+  // everyone" are chatter, and a cue takes one of a pass's calls to itself. The other forms are above.
+  ci`\b(?:(?:kiss|lick|drag|flash|corner|beat)(?:e?s)?|bite?|shot)${ONTO}(?:${PERSON}|my\b)`,
 ]
 
 /**
