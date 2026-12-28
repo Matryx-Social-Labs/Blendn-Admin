@@ -25,6 +25,8 @@ import { NextRequest } from "next/server"
 import type { NextAuthOptions } from "next-auth"
 
 import { authOptions } from "@/lib/auth"
+import { emailKeysFor, mobileAccountKey } from "@/lib/dashboard-signin-limits"
+import { peek } from "@/lib/rate-limit-store"
 import { SIGNIN_ACCOUNT_LOCKED } from "@/lib/rbac"
 import { POST } from "@/app/api/mobile/auth/signin/route"
 import { mockSessionRows } from "./support/session-account"
@@ -40,11 +42,11 @@ const lone = () => {
   return `10.${50 + (c >> 16)}.${(c >> 8) & 255}.${c & 255}`
 }
 const staff = (email: string) => ({ id: "s1", email, name: "S", role: "organizer", password: PASSWORD, deletedAt: null, suspended_at: null, profile: null })
-const mobile = (email: string, password: string) =>
+const mobile = (email: string, password: string, ip = lone()) =>
   POST(
     new NextRequest("http://localhost/api/mobile/auth/signin", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": lone() },
+      headers: { "content-type": "application/json", "x-real-ip": ip },
       body: JSON.stringify({ email, password }),
     })
   )
@@ -83,10 +85,37 @@ it("counts the mobile route's wrong passwords against the same email as the dash
   await expect(authorize({ email, password: PASSWORD }, { headers: { "x-real-ip": lone() } })).rejects.toThrow(SIGNIN_ACCOUNT_LOCKED)
 })
 
-it("still tells a staff account's owner, with the right password under the cap, that the app is not for them", async () => {
-  const email = `staff-${run}-3@x.test`
-  mockFindUnique.mockResolvedValue(staff(email))
-  expect((await mobile(email, PASSWORD)).status).toBe(403)
+describe("one try at the app's password sign-in", () => {
+  /** What it answers, the work it does, and what stays counted: this network, any network, the email's 15 minutes and its day. */
+  const tried = async (name: string, role: string, password: string) => {
+    const [email, ip] = [`${name}-${run}@x.test`, lone()]
+    mockFindUnique.mockResolvedValue({ ...staff(email), role })
+    const res = await mobile(email, password, ip)
+    const [app, both] = [`rl:${mobileAccountKey(email)}`, emailKeysFor(email)]
+    return {
+      answer: [res.status, Object.fromEntries(res.headers), await res.json()],
+      work: { lookups: mockFindUnique.mock.calls.length, comparedWith: mockCompare.mock.calls.map(([, stored]) => stored) },
+      counted: await Promise.all([`${app}:${ip}`, app, both.account, both.accountDay].map((key) => peek(key))),
+    }
+  }
+  const REFUSED = {
+    answer: [401, { "content-type": "application/json" }, { success: false, error: "Invalid email or password", errorCode: "UNAUTHORIZED" }],
+    work: { lookups: 1, comparedWith: [PASSWORD] },
+    counted: [1, 1, 1, 1],
+  }
+
+  it.each([
+    ["the right", PASSWORD],
+    ["a wrong", "wrong"],
+  ])("on an account that is not an attendee's, with %s password, is refused, compared and counted the same", async (name, password) => {
+    expect(await tried(`host-${name.replace(" ", "-")}`, "organizer", password)).toEqual(REFUSED)
+  })
+
+  it("on an attendee's account is counted when the password is wrong and given back when it is right", async () => {
+    expect(await tried("guest-wrong", "attendee", "wrong")).toEqual(REFUSED)
+    const { answer, counted } = await tried("guest-right", "attendee", PASSWORD)
+    expect([answer[0], counted]).toEqual([200, [0, 0, 0, 0]])
+  })
 })
 
 it("pays for a password comparison when the email has no account", async () => {
