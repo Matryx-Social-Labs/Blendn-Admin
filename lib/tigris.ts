@@ -393,6 +393,40 @@ export async function withdrawFromPublic(key: string): Promise<void> {
 }
 
 /**
+ * Move an object to the other bucket under its own key; false when `from` has
+ * none. The copy left behind goes last, once the new one has been read back
+ * with the same length and type. Whatever fails throws with the object still in
+ * `from`, and a second call finishes. The copy keeps the type and cache header.
+ */
+async function moveObject(key: string, from: string, to: string): Promise<boolean> {
+  const client = getS3Client()
+  const deadline = () => ({ abortSignal: AbortSignal.timeout(DELETE_CALL_TIMEOUT_MS) })
+  const read = (Bucket: string) => client.send(new HeadObjectCommand({ Bucket, Key: key }), deadline())
+  const source = await read(from).catch((error: unknown) => {
+    if (isNotFound(error)) return null
+    throw error
+  })
+  if (!source) return false
+  await client.send(
+    new CopyObjectCommand({ Bucket: to, Key: key, CopySource: `${from}/${key.split("/").map(encodeURIComponent).join("/")}` }),
+    deadline()
+  )
+  const copy = await read(to)
+  if (copy.ContentLength !== source.ContentLength || copy.ContentType !== source.ContentType) {
+    throw new Error("The copy is not the same as the original; the original stays")
+  }
+  await deleteFile(key, from)
+  return true
+}
+
+/** The way back from `movePhotoToPrivate`: the photo answers at the address it had. False when no private copy is there. */
+export async function movePhotoToPublic(key: string): Promise<boolean> {
+  // The private bucket holds claim documents and chat images too, and those are nobody's to publish.
+  if (bucketForKey(key) !== TIGRIS_BUCKET) throw new Error("Not a file of a public folder")
+  return moveObject(key, TIGRIS_PRIVATE_BUCKET, TIGRIS_BUCKET)
+}
+
+/**
  * Delete every object under a prefix, except the keys in `keep`. Returns how many went.
  *
  * Account deletion nulled `profiles.photos` and left the objects in a
