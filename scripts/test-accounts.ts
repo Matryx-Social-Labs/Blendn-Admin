@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { checkPassword } from "../lib/password"
 import { realEventsWhere } from "../lib/event-kind"
+import { savedStagingUrl } from "./qa"
 import { CROWD_DOMAIN } from "./seed-blr-crowd"
 
 /**
@@ -34,6 +35,8 @@ import { CROWD_DOMAIN } from "./seed-blr-crowd"
  *
  * `environmentRefusal` is an allow-list, checked inside `ensureTestAccounts`
  * so every caller gets it — the deploy step, `seed-qa` and `prisma/seed.ts`.
+ * Staging is Railway's private host in a deploy, and by hand the address
+ * `npm run -s qa bootstrap` saved on this machine.
  * A shared-password app_admin on production reads every real user's data, and
  * a deny-list of the name "production" let through both an environment renamed
  * out from under it and a production URL pasted into a laptop shell.
@@ -256,6 +259,8 @@ const HASH_COST = 12
 type Env = Record<string, string | undefined>
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
+/** One host on Railway's private network. Each environment has its own, so under the name `staging` it is staging's. */
+const RAILWAY_PRIVATE_HOST = /^[\w-]+\.railway\.internal$/
 
 /** Every host the URL names: its own and each `?host=`. */
 export function hostOf(url: string | undefined): string {
@@ -277,11 +282,15 @@ export function environmentRefusal(env: Env): string | null {
   const badUrl = urlRefusal(env.DATABASE_URL)
   if (badUrl) return badUrl
   const name = env.RAILWAY_ENVIRONMENT_NAME
-  if (name === "staging") return null
-  if (!name && LOCAL_HOSTS.has(hostOf(env.DATABASE_URL))) return null
+  const host = hostOf(env.DATABASE_URL)
+  if ((!name || name === "staging") && LOCAL_HOSTS.has(host)) return null
+  if (name === "staging") {
+    if (RAILWAY_PRIVATE_HOST.test(host) || env.DATABASE_URL === savedStagingUrl()) return null
+    return `${host} is not the staging database saved on this machine. Run \`npm run -s qa bootstrap\` again and take DATABASE_URL from the file it writes.`
+  }
   return (
-    `${name ? `Railway environment "${name}"` : hostOf(env.DATABASE_URL)} is neither staging nor a local database. ` +
-    "For staging, set RAILWAY_ENVIRONMENT_NAME=staging. For a local database, leave RAILWAY_ENVIRONMENT_NAME unset and set a DATABASE_URL that names this machine and no other host."
+    `${name ? `Railway environment "${name}"` : host} is neither staging nor a local database. ` +
+    "For staging, set RAILWAY_ENVIRONMENT_NAME=staging and the DATABASE_URL that `npm run -s qa bootstrap` saved. For a local database, leave RAILWAY_ENVIRONMENT_NAME unset and set a DATABASE_URL that names this machine and no other host."
   )
 }
 

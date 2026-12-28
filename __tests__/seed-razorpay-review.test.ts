@@ -9,6 +9,7 @@ import path from "node:path"
 
 import type { PrismaClient } from "@prisma/client"
 
+import { savedStagingUrl } from "../scripts/qa"
 import {
   REVIEW_ROLE,
   environmentRefusal,
@@ -19,13 +20,16 @@ import {
   WORLD,
 } from "../scripts/seed-razorpay-review"
 
+// The address `npm run -s qa bootstrap` saved: never this machine's own.
+jest.mock("../scripts/qa", () => ({ savedStagingUrl: jest.fn(() => null) }))
+
 const touched: string[] = []
 // Any property read on this "client" is a query that should never have run.
 const db = new Proxy({}, { get: (_t, prop) => (touched.push(String(prop)), () => Promise.resolve(null)) }) as unknown as PrismaClient
 
 const PRODUCTION = { RAILWAY_ENVIRONMENT_NAME: "production", DATABASE_URL: "postgresql://u:p@db.internal:5432/railway" }
 const LAPTOP_TO_PROD = { DATABASE_URL: "postgresql://u:p@shuttle.proxy.rlwy.net:41234/railway" }
-const STAGING = { RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: "postgresql://u:p@db.internal:5432/railway" }
+const STAGING = { RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: "postgresql://u:p@postgres.railway.internal:5432/railway" }
 const LOCAL = { DATABASE_URL: "postgresql://postgres:postgres@localhost:55433/blendn_test" }
 const PASSWORD = "Rzp-Review-Correct-Horse-26"
 const world = WORLD
@@ -43,6 +47,14 @@ describe("environmentRefusal", () => {
   it("refuses production, and a remote URL in a laptop shell, without --production", () => {
     expect(environmentRefusal(PRODUCTION, { production: false })).toMatch(/production.*--production/)
     expect(environmentRefusal(LAPTOP_TO_PROD, { production: false })).toMatch(/shuttle\.proxy\.rlwy\.net/)
+  })
+
+  it("asks the seeds' shared rule about staging: by hand, the saved address or --production", () => {
+    const byHand = { ...LAPTOP_TO_PROD, RAILWAY_ENVIRONMENT_NAME: "staging" }
+    expect(environmentRefusal(byHand, { production: false })).toMatch(/^shuttle\.proxy\.rlwy\.net is not the staging database saved on this machine\..*--production/)
+    expect(environmentRefusal(byHand, { production: true })).toBeNull()
+    jest.mocked(savedStagingUrl).mockReturnValueOnce(byHand.DATABASE_URL)
+    expect(environmentRefusal(byHand, { production: false })).toBeNull()
   })
 
   it("reads every host the URL names", () => {

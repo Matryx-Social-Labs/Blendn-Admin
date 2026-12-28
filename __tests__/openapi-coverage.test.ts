@@ -1,30 +1,10 @@
 import { readdirSync, statSync } from "fs"
 import { join } from "path"
 
-import { generateOpenApiDocument } from "@/lib/openapi/registry"
+import { generateOpenApiDocument } from "@/lib/openapi/document"
 import { updateProfileSchema } from "@/lib/validations/profile"
 import { signupSchema, signinSchema } from "@/lib/validations/auth"
 import { MIN_PASSWORD_LENGTH } from "@/lib/password"
-
-/*
- * The registry is populated as a side effect of importing the path modules —
- * same as app/api/docs/route.ts does. Without these the document builds empty
- * and every assertion below passes vacuously, which is the one way this file
- * could be worse than useless.
- */
-import "@/lib/openapi/paths/mobile-auth"
-import "@/lib/openapi/paths/mobile-events"
-import "@/lib/openapi/paths/mobile-lobby"
-import "@/lib/openapi/paths/mobile-chat"
-import "@/lib/openapi/paths/mobile-conversations"
-import "@/lib/openapi/paths/mobile-profiles"
-import "@/lib/openapi/paths/mobile-misc"
-import "@/lib/openapi/paths/mobile-friends"
-import "@/lib/openapi/paths/mobile-crews"
-import "@/lib/openapi/paths/mobile-offers"
-import "@/lib/openapi/paths/mobile-tickets"
-import "@/lib/openapi/paths/dashboard"
-import "@/lib/openapi/paths/system"
 
 /**
  * The spec is what the mobile developer codes against, and it is hand-authored
@@ -204,5 +184,29 @@ describe("every security requirement names a scheme the spec defines (SCRUM-654)
     }
     expect([...used].filter((name) => !defined.has(name))).toEqual([])
     expect(used.has("BearerAuth")).toBe(true)
+  })
+})
+
+describe("the spec can be copied out of the repo (SCRUM-1856)", () => {
+  // The copy in Postman is read by people outside it. Exact lists: one that came back empty would prove nothing.
+  const spec = JSON.stringify(generateOpenApiDocument())
+  const distinct = (pattern: RegExp) => [...new Set(spec.match(pattern))].sort()
+
+  it("holds one address, the public grievance contact", () => {
+    expect(distinct(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)).toEqual(["grievance@blendn.app"])
+  })
+
+  it("holds no real id", () => {
+    expect(distinct(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi)).toEqual(["00000000-0000-0000-0000-000000000000"])
+  })
+
+  it("holds no host but the public site, WhatsApp and an example", () => {
+    // Whatever follows `://`, and a bare name with an ending we use. `blendn.app` alone is the grievance address's.
+    expect(distinct(/(?<=:\/\/)[\w.:[\]-]+|\b(?:[a-z0-9-]+\.)+(?:app|com|dev|in|internal|io|net|org)\b/gi)).toEqual([
+      "blendn.app",
+      "dashboard.example.com",
+      "whatsapp.com",
+      "www.blendn.app",
+    ])
   })
 })

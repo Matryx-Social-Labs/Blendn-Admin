@@ -17,12 +17,14 @@ const REACHED = /Can't reach database server/
 const PASSWORD = "made-up-url-password"
 const path = (script: string) => join(__dirname, "..", "scripts", script)
 
-/** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. */
+/** Runs it against a port nothing listens on: a run that got as far as a query would say so instead. No saved staging address is there to read. */
 function run(script: string, email: string | undefined, environment = "staging", flag = "--apply", address = "127.0.0.1:1/none") {
   try {
     execFileSync("npx", ["tsx", path(script), flag], {
+      cwd: join(__dirname, ".."),
       env: {
         ...process.env,
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ./__tests__/support/saved-staging-url.mjs`,
         RAILWAY_ENVIRONMENT_NAME: environment,
         DATABASE_URL: `postgresql://u:${PASSWORD}@${address}`,
         SEED_ME_EMAIL: email,
@@ -100,7 +102,7 @@ describe.each(["seed-volume.ts", "seed-room.ts"])("%s", (script) => {
     const { status, stdout, stderr } = run(script, undefined, "staging", "--seed", "127.0.0.1:no-port/none")
     expect(status).toBe(1)
     expect(stdout + stderr).not.toContain(PASSWORD)
-    expect(stdout).toContain("target: (unparseable DATABASE_URL)")
+    expect(stderr).toContain("REFUSING: (unparseable DATABASE_URL) is not the staging database saved on this machine.")
   }, 70_000)
 })
 
@@ -125,7 +127,7 @@ describe("the shared environmentRefusal", () => {
 
   it("says what to set, for staging and for a local database", () => {
     const refusal = environmentRefusal({ DATABASE_URL: "postgresql://u:p@localhost:5432/x?host=localhost" })
-    expect(refusal).toContain("set RAILWAY_ENVIRONMENT_NAME=staging")
+    expect(refusal).toContain("set RAILWAY_ENVIRONMENT_NAME=staging and the DATABASE_URL that `npm run -s qa bootstrap` saved")
     expect(refusal).toContain("leave RAILWAY_ENVIRONMENT_NAME unset and set a DATABASE_URL that names this machine and no other host")
   })
 

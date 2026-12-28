@@ -63,7 +63,7 @@ import { realEventsWhere } from "../lib/event-kind"
 import { syncOccurrences } from "../lib/occurrences"
 import { checkPassword } from "../lib/password"
 import { RAZORPAY_REVIEW_REMOVED, RAZORPAY_REVIEW_SEEDED } from "../lib/review-demo-org"
-import { hostOf, urlRefusal } from "./test-accounts"
+import { environmentRefusal as seedRefusal, hostOf, urlRefusal } from "./test-accounts"
 
 export const REVIEW_EMAIL = "razorpay.review@blendn.app"
 export const REVIEW_ORG_NAME = "Demo Events Co (Razorpay review)"
@@ -87,7 +87,6 @@ const TIMEZONE = "Asia/Kolkata"
 
 type Env = Record<string, string | undefined>
 type Tx = Prisma.TransactionClient
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 export interface Flags {
   apply: boolean
@@ -99,18 +98,11 @@ export function parseFlags(argv: readonly string[]): Flags {
   return { apply: argv.includes("--apply"), remove: argv.includes("--remove"), production: argv.includes("--production") }
 }
 
-/** Why this database must not be touched, or null when it may. */
+/** Why this database must not be touched, or null when it may: the seeds' shared rule, or `--production` for any other postgres one. */
 export function environmentRefusal(env: Env, flags: Pick<Flags, "production">): string | null {
-  const badUrl = urlRefusal(env.DATABASE_URL)
-  if (badUrl) return badUrl
-  const name = env.RAILWAY_ENVIRONMENT_NAME
-  if (name === "staging") return null
-  if (!name && LOCAL_HOSTS.has(hostOf(env.DATABASE_URL))) return null
-  if (flags.production) return null
-  return (
-    `${name ? `Railway environment "${name}"` : hostOf(env.DATABASE_URL)} is neither staging nor a local database. ` +
-    "Production needs --production, which the owner passes."
-  )
+  const refusal = seedRefusal(env)
+  if (!refusal || urlRefusal(env.DATABASE_URL)) return refusal
+  return flags.production ? null : `${refusal} Production needs --production, which the owner passes.`
 }
 
 /** The address and the organisation's name. Fixed: tests pass their own, nothing else does. */

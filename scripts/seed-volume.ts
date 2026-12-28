@@ -19,7 +19,8 @@
  *
  * Staging or a database on this machine only, --clean included
  * (`environmentRefusal`). From a laptop, staging needs
- * RAILWAY_ENVIRONMENT_NAME=staging as well.
+ * RAILWAY_ENVIRONMENT_NAME=staging and the DATABASE_URL that
+ * `npm run -s qa bootstrap` saved.
  */
 import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
