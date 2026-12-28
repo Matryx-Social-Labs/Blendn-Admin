@@ -258,4 +258,6 @@ private bucket, moved there right after the lock and checked every ten minutes
 (at most 25 accounts a run, longest locked first); a photo not judged yet is
 judged there. A corrected birth date (`--correct`) moves back the photos the
 profile names, less those moderation pulled. Files the profile does not name
-stay private after that, until the account is deleted.
+stay private after that, until the account is deleted. While a photo is on its
+way back, deleting that account waits for it; a deletion that waits too long
+fails whole, with nothing erased, and can be sent again.
