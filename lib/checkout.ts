@@ -216,8 +216,14 @@ export async function performCheckouts(items: readonly CheckoutItem[], reason: C
 async function checkOutChunk(items: readonly CheckoutItem[], reason: CheckoutReason): Promise<CheckoutResult[]> {
   const ids = items.map((i) => i.id)
   const ats = items.map((i) => i.at.toISOString())
-  // See `performCheckout`: an expiry acts only on the window it read, to the millisecond.
-  const sameWindow = reason === "expired" ? Prisma.sql`AND c.expires_at < v.at + interval '1 millisecond'` : Prisma.empty
+  // Each acts only on what the sweep read, if it still holds. An expiry: the same window, to the millisecond (see
+  // `performCheckout`). A departure: still out, for a ping from inside or a new area may have cleared it since.
+  const stillHolds =
+    reason === "expired"
+      ? Prisma.sql`AND c.expires_at < v.at + interval '1 millisecond'`
+      : reason === "left_area"
+        ? Prisma.sql`AND c.left_area_at IS NOT NULL`
+        : Prisma.empty
   /*
    * The three writes commit together: a chunk is up to CHECKOUT_CHUNK people, and
    * a failure between them would leave every one of them checked out with their
@@ -231,7 +237,7 @@ async function checkOutChunk(items: readonly CheckoutItem[], reason: CheckoutRea
         UPDATE event_check_ins c
            SET status = 'checked_out', check_out_time = v.at, updated_at = v.at
           FROM unnest(${ids}::uuid[], ${ats}::timestamptz[]) AS v(id, at)
-         WHERE c.id = v.id AND c.status = 'checked_in' ${sameWindow}
+         WHERE c.id = v.id AND c.status = 'checked_in' ${stillHolds}
      RETURNING c.id, c.event_id, c.user_id, c.occurrence_id, c.kind::text AS kind, v.at
       )
       -- any-kind: the rows are already chosen by id; this only reads each one's kind (a venue day cuts chat access)

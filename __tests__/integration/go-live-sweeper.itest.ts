@@ -35,6 +35,7 @@ import {
   forgetCheckInPoints,
   MAX_EXPIRIES_PER_SWEEP,
   MAX_VENUE_DAYS_PER_SWEEP,
+  SWEEP_INTERVAL_MS,
   sweepPresence,
   sweepVenueDays,
   TAKEOVER_PUSH_BODY,
@@ -259,9 +260,14 @@ describe("expiry and the breaker (D-20)", () => {
   it("still trips the breaker on an out-of-fence burst at a venue day (PL-I05)", async () => {
     // 6 of 8 out of the fence for longer than the allowance, windows still open.
     const { dayId } = await crowd(8, { expiresInMin: 30, leftAreaMinAgo: 30, leftCount: 6, createdMinAgo: 10 })
-    const result = await sweepVenueDays()
+    const tripped = new Date()
+    const result = await sweepVenueDays(tripped)
     expect(result.rooms.guarded).toContain(dayId)
     expect(await db.event_check_ins.count({ where: { event_id: dayId, status: "checked_in" } })).toBe(8)
+
+    // Three passes later the six go, with their windows still open (SCRUM-1331).
+    await sweepVenueDays(new Date(tripped.getTime() + 3 * SWEEP_INTERVAL_MS))
+    expect(await db.event_check_ins.count({ where: { event_id: dayId, status: "checked_in" } })).toBe(2)
   })
 
   it("expires each window once when two sweepers run at once (two replicas)", async () => {

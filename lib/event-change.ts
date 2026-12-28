@@ -2,6 +2,8 @@ import { ticketTimesRefusal, type TimesRefusal } from "./ticket-times"
 import { Prisma, type event_status } from "@prisma/client"
 import { db } from "@/lib/db"
 import { auditInTx } from "@/lib/audit-log"
+import { fenceSelect, resolveFence } from "@/lib/geofence"
+import { occurrencesForSpan } from "@/lib/occurrences"
 
 /**
  * "Changed while you're going" (Flow 3 · 3.1): when the time, the venue or the
@@ -228,6 +230,42 @@ export class EventDelistedError extends Error {
   }
 }
 
+/** The two ways an edit would check out people who are in the room now (SCRUM-1329): the host's toast. */
+export const LIVE_DAY_ENDED_SENTENCE = "People are checked in right now. Set an end time later than now."
+export const LIVE_DAY_MOVED_SENTENCE = "People are checked in right now. The day they are at has to stay in the schedule."
+
+/** An edit that would end, or take away, a day somebody is checked in to: refused under the row lock. */
+export class EventLiveDayError extends Error {}
+
+const MINUTE_MS = 60_000
+
+/**
+ * Whether the edited schedule checks out people who are inside, by the days
+ * `syncOccurrences` will write after the commit. For every day with an open
+ * check-in: the day has to be among them, and its end may not move earlier to
+ * a time already past, because the sweeper closes everybody an hour after it.
+ * An end that stays where it is, or moves later, is always allowed.
+ */
+async function liveDayRefusal(
+  tx: Prisma.TransactionClient,
+  next: { id: string; start_time: Date; end_time: Date; timezone: string },
+  now: Date = new Date()
+): Promise<string | null> {
+  const occupied = await tx.event_occurrences.findMany({
+    where: { event_id: next.id, check_ins: { some: { status: "checked_in" } } },
+    select: { occurs_on: true, end_time: true },
+  })
+  const endOf = new Map(occurrencesForSpan(next.start_time, next.end_time, next.timezone).map((d) => [d.occursOn.getTime(), d.endTime]))
+  for (const day of occupied) {
+    const end = endOf.get(day.occurs_on.getTime())
+    if (!end) return LIVE_DAY_MOVED_SENTENCE
+    // The editor sends whole minutes, so a stored end with seconds comes back up to a minute earlier: not a move.
+    const movedEarlier = day.end_time.getTime() - end.getTime() >= MINUTE_MS
+    if (movedEarlier && end <= now) return LIVE_DAY_ENDED_SENTENCE
+  }
+  return null
+}
+
 /**
  * `relistBy`: the admin's user id, passed only by a caller that knows the
  * person is `app_admin`. Without it, a write that changes a delisted event's
@@ -254,6 +292,8 @@ export async function updateEventTracked(
         changed_from: true,
         visibility: true,
         delisted_at: true,
+        timezone: true,
+        ...fenceSelect,
       },
     })
     if (opts.fromStatus !== undefined && before.status !== opts.fromStatus) throw new EventStatusMovedError(before.status)
@@ -271,6 +311,18 @@ export async function updateEventTracked(
     // Every writer through here: a sold event's times only move later, decided under the row lock (security review 7).
     const timesRefusal = await ticketTimesRefusal(tx, { id: updated.id, start_time: before.start_time, end_time: before.end_time }, updated)
     if (timesRefusal) throw new EventTimesRefusedError(timesRefusal)
+    const startMoved = before.start_time.getTime() !== updated.start_time.getTime()
+    const daysMoved = startMoved || before.end_time.getTime() !== updated.end_time.getTime() || before.timezone !== updated.timezone
+    // Not a cancel: it ends everybody's check-in itself, and tells them (`cancelEventCheckIns`).
+    const liveRefusal = daysMoved && updated.status !== "cancelled" ? await liveDayRefusal(tx, updated) : null
+    if (liveRefusal) throw new EventLiveDayError(liveRefusal)
+    // "Outside" was read against the old area: with a new one it is forgotten, and the next ping judges afresh.
+    if (JSON.stringify(resolveFence(before)) !== JSON.stringify(resolveFence(updated))) {
+      await tx.event_check_ins.updateMany({
+        where: { event_id: eventId, status: "checked_in", left_area_at: { not: null } },
+        data: { left_area_at: null, departure_prompted_at: null },
+      })
+    }
     const next = nextChange(before.changed_from, before, updated)
     /*
      * A reminder is claimed once, by `reminded_at IS NULL`
@@ -280,7 +332,6 @@ export async function updateEventTracked(
      * published again is reminded too. This is the one door that writes
      * `start_time` on an existing event.
      */
-    const startMoved = before.start_time.getTime() !== updated.start_time.getTime()
     if (!next && !startMoved && !relisted) return updated
     return tx.events.update({
       where: { id: eventId },
