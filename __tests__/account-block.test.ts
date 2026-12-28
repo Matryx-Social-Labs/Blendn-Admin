@@ -150,16 +150,12 @@ describe("POST /auth/signin — a suspended account", () => {
     expect((await signin(req(PASSWORD))).status).toBe(200)
   })
 
-  it("refuses an organiser with the right password, and sends them to the dashboard", async () => {
-    // SCRUM-198: the app is for attendees. After the password, like suspension.
+  it("gives an organiser no token, and one answer whatever the password", async () => {
+    // SCRUM-198: the app is for attendees.
     mockDb.user.findUnique.mockResolvedValue(user({ role: "organizer" }))
-    const res = await signin(req(PASSWORD))
-    expect(res.status).toBe(403)
-    expect((await res.json()).error).toMatch(/for attendees.*dashboard/i)
+    const [right, wrong] = [await signin(req(PASSWORD)), await signin(req("wrong password entirely"))]
+    expect([right.status, wrong.status]).toEqual([401, 401])
+    expect(await right.json()).toEqual(await wrong.json())
     expect(mockDb.mobile_refresh_tokens.create).not.toHaveBeenCalled()
-
-    const wrong = await signin(req("wrong password entirely"))
-    expect(wrong.status).toBe(401)
-    expect((await wrong.json()).error).not.toMatch(/dashboard/i)
   })
 })
