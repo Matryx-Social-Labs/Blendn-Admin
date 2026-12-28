@@ -150,5 +150,9 @@ describe("with every connection let in, over https", () => {
       const origin = ownHost().replace("http", page)
       expect(await signIn(transport, origin, { ...COOKIE, headers: { "x-forwarded-proto": "https" } })).toBe(said)
     })
+    // The connection refuses this origin wherever its question is on: that it is off here is what the rows above rest on.
+    it.each([UNREADABLE[0]])("a token signs in even from %s", async (_name, origin) => {
+      expect(await signIn(transport, origin(), TOKEN)).toBe("guest")
+    })
   })
 })
