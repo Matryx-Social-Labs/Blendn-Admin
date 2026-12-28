@@ -58,7 +58,7 @@ the route's catch-all called the caller's mistake an outage.
 | POST | `/auth/apple` | Apple Sign In | 100/10min per network address |
 | POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
-| POST | `/auth/signout` | Revoke refresh token (none given: every phone session) | - |
+| POST | `/auth/signout` | Revoke refresh token (none given: every phone session). When no phone session is left, the open check-in ends too (SCRUM-1330) | - |
 
 Password reset is **not** under `/api/mobile`. See [Password reset](#password-reset) below.
 
