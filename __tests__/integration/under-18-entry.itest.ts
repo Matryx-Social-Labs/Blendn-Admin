@@ -10,6 +10,8 @@
  * rows, the real profile, session and refresh routes.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+// No request scope here for `after` to run in.
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }))
 import { createServer } from "http"
 import type { AddressInfo } from "net"
 import { NextRequest } from "next/server"

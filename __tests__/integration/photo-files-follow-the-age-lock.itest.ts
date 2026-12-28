@@ -5,13 +5,22 @@
  * Real rows, and the storage code as it is over two buckets in memory
  * (`support/two-buckets.ts`), so what a test reads back is where a file is.
  */
+jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }))
+import { after, NextRequest } from "next/server"
+
+import { eraseAccount } from "@/lib/account-erasure"
 import { db as appDb } from "@/lib/db"
+import { signAccessToken } from "@/lib/mobile-auth"
 import { pullPhoto } from "@/lib/photos"
-import { returnPhotos } from "@/lib/under-18-photos"
+import { returnPhotos, withdrawPhotos } from "@/lib/under-18-photos"
 import { correctRun } from "@/scripts/under-18-accounts"
 
 import { PRIVATE, PUBLIC, refusal, twoBuckets, type StorageCall } from "../support/two-buckets"
 import { cleanup, closeDb, db, makeUser, onboard } from "./helpers"
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const profileRoute = require("@/app/api/mobile/profiles/[userId]/route") as typeof import("@/app/api/mobile/profiles/[userId]/route")
 
 const users: string[] = []
 const store = twoBuckets()
@@ -20,6 +29,7 @@ beforeEach(() => store.reset())
 afterEach(() => db.profiles.updateMany({ where: { id: { in: users } }, data: { under_18_since: null } }))
 afterAll(async () => {
   await db.audit_logs.deleteMany({ where: { resource_id: { in: users } } })
+  await db.deleted_account_records.deleteMany({ where: { user_id: { in: users } } })
   await db.photo_checks.deleteMany({ where: { user_id: { in: users } } })
   await cleanup(users, [])
   await closeDb()
@@ -53,6 +63,8 @@ type Person = Awaited<ReturnType<typeof person>>
 const failing = (op: StorageCall["op"], bucket: string, key: string) => (call: StorageCall) => {
   if (call.op === op && call.bucket === bucket && call.key === key) throw refusal("SlowDown", 503)
 }
+const lift = (id: string) => db.profiles.update({ where: { id }, data: { under_18_since: null } })
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const bytesOf = (p: Person, bucket: string) => p.filesIn(bucket).map((name) => store.get(bucket, p.key(name)))
 
 describe("the way back, for an account that is not locked any more", () => {
@@ -206,5 +218,161 @@ describe("--correct, a birth date put right by staff", () => {
 
     expect(store.calls).toEqual([])
     expect(p.filesIn(PRIVATE)).toEqual(p.names)
+  })
+})
+
+describe("the withdrawal, for a locked account", () => {
+  it("takes every file under the account's own prefix out of the public bucket at once, judged or not, named or not", async () => {
+    const p = await person("out", PUBLIC, new Date())
+    const other = await person("out-other", PUBLIC)
+    // One the vendor could not look at yet, one no check was ever recorded for, and an upload no row names.
+    await db.photo_checks.update({ where: { url: p.url("second") }, data: { checked: false } })
+    await db.photo_checks.delete({ where: { url: p.url("third") } })
+    store.put(PUBLIC, p.key("upload"), file("upload"))
+    const everything = [...p.names, "upload"]
+
+    expect(await withdrawPhotos(p.id)).toEqual({ moved: everything.length, failed: 0 })
+
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    expect(p.filesIn(PRIVATE)).toEqual(everything)
+    expect(bytesOf(p, PRIVATE)).toEqual(everything.map(file))
+    expect(other.filesIn(PUBLIC)).toEqual(other.names)
+    // Still to be judged, both of them, and the row still names what it named.
+    const unjudged = await db.photo_checks.findMany({ where: { user_id: p.id, checked: false }, orderBy: { url: "asc" }, select: { url: true } })
+    expect(unjudged.map((c) => c.url)).toEqual([p.url("second"), p.url("third")])
+    expect(await db.profiles.findUniqueOrThrow({ where: { id: p.id }, select: { photos: true, blur_photo: true } })).toEqual({
+      photos: ["main", "second", "third"].map(p.url),
+      blur_photo: p.url("blur"),
+    })
+  })
+
+  it("counts the one that did not move, takes the others, and finishes on a second try", async () => {
+    const p = await person("out-half", PUBLIC, new Date())
+    store.on = failing("Copy", PRIVATE, p.key("main"))
+
+    expect(await withdrawPhotos(p.id)).toEqual({ moved: p.names.length - 1, failed: 1 })
+    expect(bytesOf(p, PUBLIC)).toEqual([file("main")])
+
+    store.on = () => undefined
+    expect(await withdrawPhotos(p.id)).toEqual({ moved: 1, failed: 0 })
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    expect(p.filesIn(PRIVATE)).toEqual(p.names)
+  })
+
+  it("leaves an account that is not locked alone", async () => {
+    const p = await person("out-adult", PUBLIC)
+
+    expect(await withdrawPhotos(p.id)).toEqual({ moved: 0, failed: 0 })
+
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+    expect(store.calls.filter((c) => c.op === "Copy" || c.op === "Delete")).toEqual([])
+  })
+
+  it("ends with the photos public when the lock is lifted while it runs", async () => {
+    const p = await person("out-lifted", PUBLIC, new Date())
+    let lifted = false
+    store.on = async (call) => {
+      // Two files are private by now, and the rest are not.
+      if (lifted || call.op !== "Delete" || p.filesIn(PRIVATE).length < 2) return
+      lifted = true
+      await lift(p.id)
+    }
+
+    await withdrawPhotos(p.id)
+
+    expect(lifted).toBe(true)
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+    expect(bytesOf(p, PUBLIC)).toEqual(p.names.map(file))
+    expect(p.filesIn(PRIVATE)).toEqual([])
+  })
+
+  it("never loses a file to a way back that starts while it is being moved", async () => {
+    const p = await person("out-and-back", PUBLIC, new Date())
+    let goOn!: () => void
+    let reached!: () => void
+    const wait = new Promise<void>((resolve) => (goOn = resolve))
+    const beforeDelete = new Promise<void>((resolve) => (reached = resolve))
+    // The first file is copied and read back, and its public copy is about to go.
+    store.on = (call) => {
+      if (call.op !== "Delete" || call.bucket !== PUBLIC) return
+      reached()
+      return wait
+    }
+
+    const out = withdrawPhotos(p.id)
+    await beforeDelete
+    await lift(p.id)
+    const back = returnPhotos(p.id)
+    await Promise.race([back, sleep(1_000)])
+    goOn()
+    await Promise.all([out, back])
+
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+    expect(bytesOf(p, PUBLIC)).toEqual(p.names.map(file))
+  })
+
+  it("leaves nothing in either bucket but what moderation holds, once the account is erased", async () => {
+    const p = await person("out-erased", PUBLIC, new Date())
+    store.put(PRIVATE, p.key("pulled"), file("pulled"))
+    await db.photo_checks.create({ data: { url: p.url("pulled"), user_id: p.id, checked: true, hidden: true } })
+    await withdrawPhotos(p.id)
+
+    const deferred: Promise<void>[] = []
+    await eraseAccount(p.id, { ipAddress: "itest", defer: (task) => void deferred.push(task()) })
+    await Promise.all(deferred)
+
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    expect(p.filesIn(PRIVATE)).toEqual(["pulled"])
+  })
+})
+
+describe("an under-18 age entered on the profile", () => {
+  const enterAge = async (p: Person) => {
+    const { email } = await db.user.findUniqueOrThrow({ where: { id: p.id }, select: { email: true } })
+    return profileRoute.PUT(
+      new NextRequest(`http://localhost/api/mobile/profiles/${p.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${signAccessToken(p.id, email)}` },
+        body: JSON.stringify({ age: 16 }),
+      }),
+      { params: Promise.resolve({ userId: p.id }) }
+    )
+  }
+  const stampOf = async (id: string) =>
+    (await db.profiles.findUniqueOrThrow({ where: { id }, select: { under_18_since: true } })).under_18_since
+  /** What the route left to run after its answer. */
+  const afterTheAnswer = async () => {
+    for (const [task] of (after as jest.Mock).mock.calls) await task()
+  }
+  beforeEach(() => (after as jest.Mock).mockClear())
+
+  it("is answered without waiting for a storage that never answers, and the files go after the answer", async () => {
+    const p = await person("put", PUBLIC)
+    store.on = () => new Promise<void>(() => undefined)
+
+    const answer = await Promise.race([enterAge(p), sleep(3_000).then(() => null)])
+
+    expect(answer?.status).toBe(403)
+    expect(((await answer?.json()) as { reasonCode: string }).reasonCode).toBe("AGE_RESTRICTED")
+    expect(await stampOf(p.id)).not.toBeNull()
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
+
+    store.on = () => undefined
+    await afterTheAnswer()
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    expect(p.filesIn(PRIVATE)).toEqual(p.names)
+  })
+
+  it("stands when the storage is down: the account is locked, and nothing is thrown after the answer", async () => {
+    const p = await person("put-down", PUBLIC)
+    store.on = () => {
+      throw refusal("InternalError", 500)
+    }
+
+    expect((await enterAge(p)).status).toBe(403)
+    await expect(afterTheAnswer()).resolves.toBeUndefined()
+
+    expect(await stampOf(p.id)).not.toBeNull()
+    expect(p.filesIn(PUBLIC)).toEqual(p.names)
   })
 })

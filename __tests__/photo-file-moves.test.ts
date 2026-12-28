@@ -3,7 +3,7 @@
  * deleted last: after the new one has been read back and is the same length and
  * type. Whatever fails before that, the file is still where it was.
  */
-import { movePhotoToPublic } from "@/lib/tigris"
+import { movePhotoToPrivate, movePhotoToPublic } from "@/lib/tigris"
 import { PRIVATE, PUBLIC, refusal, twoBuckets, type StorageCall } from "./support/two-buckets"
 
 const KEY = "profile/u1/1790641297767-ab12cd-sealed"
@@ -12,7 +12,10 @@ const PHOTO = { bytes: "the bytes of the photo", type: "image/jpeg", cache: "no-
 const store = twoBuckets()
 beforeEach(() => store.reset())
 
-describe.each([{ to: "its public address", move: movePhotoToPublic, source: PRIVATE, target: PUBLIC }])(
+describe.each([
+  { to: "its public address", move: movePhotoToPublic, source: PRIVATE, target: PUBLIC },
+  { to: "the private bucket", move: movePhotoToPrivate, source: PUBLIC, target: PRIVATE },
+])(
   "a photo moved to $to",
   ({ move, source, target }) => {
     beforeEach(() => store.put(source, KEY, PHOTO))

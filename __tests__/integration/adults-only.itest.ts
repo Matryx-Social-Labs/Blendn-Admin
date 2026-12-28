@@ -11,6 +11,8 @@ import { NextRequest } from "next/server"
  * Real routes, real rows.
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
+// No request scope here for `after` to run in.
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }))
 jest.mock("@/lib/tigris", () => ({ deletePrefix: jest.fn().mockResolvedValue(0) }))
 import { signAccessToken } from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeUser, testId } from "./helpers"
