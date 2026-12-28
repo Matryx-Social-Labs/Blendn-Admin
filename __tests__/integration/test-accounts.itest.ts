@@ -72,10 +72,12 @@ afterAll(async () => {
 
 const LOCAL_DB = "postgresql://postgres:postgres@localhost:55433/blendn_test"
 const REMOTE_DB = "postgresql://postgres:x@shuttle.proxy.rlwy.net:41234/railway"
+/** As a deploy names it. By hand it is the saved address: `seed-names-its-database.test.ts`. */
+const STAGING_DB = "postgresql://postgres:x@postgres.railway.internal:5432/railway"
 
 describe("environmentRefusal — an allow-list, not a deny-list", () => {
   it("allows staging, and a database on this machine", () => {
-    expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB })).toBeNull()
+    expect(environmentRefusal({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: STAGING_DB })).toBeNull()
     expect(environmentRefusal({ DATABASE_URL: LOCAL_DB })).toBeNull()
     expect(environmentRefusal({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/db" })).toBeNull()
   })
@@ -96,7 +98,7 @@ describe("skipReason — when the pre-deploy step writes nothing", () => {
   const STAFF_ACCOUNT_EMAILS = "one@example.com"
 
   it("skips without a password, so an environment that never set one is untouched", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, STAFF_ACCOUNT_EMAILS })).toMatch(/SEED_PASSWORD/)
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: STAGING_DB, STAFF_ACCOUNT_EMAILS })).toMatch(/SEED_PASSWORD/)
     expect(skipReason({ DATABASE_URL: LOCAL_DB, SEED_PASSWORD: "   " })).toMatch(/SEED_PASSWORD/)
   })
 
@@ -106,7 +108,7 @@ describe("skipReason — when the pre-deploy step writes nothing", () => {
   })
 
   it("runs on staging with a password and the staff list", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD, STAFF_ACCOUNT_EMAILS })).toBeNull()
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: STAGING_DB, SEED_PASSWORD: PASSWORD, STAFF_ACCOUNT_EMAILS })).toBeNull()
   })
 
   it("skips staging with a password and no database URL, and says which is missing", () => {

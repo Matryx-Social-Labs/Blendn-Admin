@@ -288,15 +288,24 @@ describe("account codes: errorCode and sentence stay, the reason is added beside
     })
 
     it("refresh: a row that still exists says nothing about deletion (no 30-day oracle on a revoked token)", async () => {
-      const a = await account("rf-deleted-row", "deleted")
-      const token = signRefreshToken(a.id, a.email)
-      await storeRefreshToken(a.id, token)
-      await db.mobile_refresh_tokens.updateMany({ where: { user_id: a.id }, data: { revoked_at: new Date(Date.now() - 3_600_000) } })
-      const res = await refreshRoute.POST(post("/api/mobile/auth/refresh", { refreshToken: token }))
-      expect(res.status).toBe(401)
-      const body = await res.json()
-      expect(body.errorCode).toBe("UNAUTHORIZED")
-      expect(body).not.toHaveProperty("reasonCode")
+      const revokedAnHourAgo = async (state: "deleted" | "ok") => {
+        const a = await account(`rf-${state}-row`, state)
+        const token = signRefreshToken(a.id, a.email)
+        await storeRefreshToken(a.id, token)
+        await db.mobile_refresh_tokens.updateMany({ where: { user_id: a.id }, data: { revoked_at: new Date(Date.now() - 3_600_000) } })
+        const res = await refreshRoute.POST(post("/api/mobile/auth/refresh", { refreshToken: token }))
+        expect(res.status).toBe(401)
+        return res.json()
+      }
+      const deleted = await revokedAnHourAgo("deleted")
+      expect(deleted).toEqual({
+        success: false,
+        error: "Invalid or expired refresh token",
+        errorCode: "SESSION_REVOKED_ELSEWHERE",
+        reasonCode: "SESSION_REVOKED_ELSEWHERE",
+      })
+      // The same status and body for an account that is not deleted, so the answer does not say which it was.
+      expect(await revokedAnHourAgo("ok")).toEqual(deleted)
     })
 
     it("refresh: a forged token learns nothing", async () => {

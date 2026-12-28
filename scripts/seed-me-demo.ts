@@ -2,10 +2,12 @@
  * Gives one real account a believable history, so the Me tab can be judged
  * with data in it: Nights out dots, the Recent rail, rolling stats, a bio.
  *
- *   railway run --environment staging -- npx tsx scripts/seed-me-demo.ts            # dry run
- *   railway run --environment staging -- npx tsx scripts/seed-me-demo.ts --apply    # write
- *   railway run --environment staging -- npx tsx scripts/seed-me-demo.ts --undo     # remove the events again
+ *   npx tsx scripts/seed-me-demo.ts            # dry run
+ *   npx tsx scripts/seed-me-demo.ts --apply    # write
+ *   npx tsx scripts/seed-me-demo.ts --undo     # remove the events again
  *
+ * From a laptop, staging needs RAILWAY_ENVIRONMENT_NAME=staging and the
+ * DATABASE_URL that `npm run -s qa bootstrap` saved.
  * `SEED_ME_EMAIL` is the account to fill (`SEED_ME_EMAIL=you@example.com ...`); without it nothing runs.
  *
  * ## What it writes

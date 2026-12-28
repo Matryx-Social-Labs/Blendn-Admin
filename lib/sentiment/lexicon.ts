@@ -23,6 +23,17 @@ import {
  * wrongly is a lie in the digest. Bias toward declining.
  */
 
+/** One pattern out of the parts below. */
+const ci = (strings: TemplateStringsArray, ...parts: string[]) => new RegExp(String.raw(strings, ...parts), "i")
+
+/** "-ing", and the spellings that drop the g: "slappin", "slappin'". */
+const ING = String.raw`in(?:g|['’])?`
+const ENDING = String.raw`(?:e?s|p?ed|[pt]?${ING})?`
+const SPIT = String.raw`sp(?:it(?:s|t${ING})?|at)`
+const ONTO = String.raw`\s+(?:(?:up\s+)?(?:on|into|against|by|at|past)\s+)?`
+const PERSON = String.raw`(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b`
+const DRINK = String.raw`\b(?:drinks?|beers?|wine|cocktails?|shots?|water|glass|cup|bottle)\b`
+
 /** Category cues. Order matters only in that safety is checked first. */
 const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
   {
@@ -30,17 +41,27 @@ const CATEGORY_CUES: Array<{ category: IssueCategory; patterns: RegExp[] }> = [
     patterns: [
       // By stem and broad on purpose: a cue only sends the line to the model first and alone (lib/sentiment/classify.ts),
       // which clears "grabbing a table" and flags "he keeps grabbing".
-      /\b(harass|grop|grab|assault|threat|creep|unsafe|fight|punch|stalk)\w*/i,
+      /\b(harass|grop|grab|assault|threat|creep|unsafe|fight|punch|stalk|strangl|molest|weapon)\w*/i,
+      // By form, because the stem is in everyday words too: a choker, the rooftop, a therapist, a grape, "gunna".
+      ci`\b(?:chok(?:e[ds]?|ehold|${ING})|head[\s-]?butt(?:s|ed|${ING})?|drugg(?:ed|${ING})|roof(?:ie[ds]?|y${ING})|rap(?:e[ds]?|ists?|${ING})|(?:hand)?gun(?:s|m[ae]n|point|shots?|fire)?|knif(?:ed|${ING}))\b`,
+      // A cake knife is a cue too, and the model clears it. Knife Party is an act.
+      /\bkni(?:fes?|ves)\b(?!\s+(?:and\s+forks?|party)\b)/i,
+      /\b(?!(?<=\ba\s)stab\s+at\b)stab(?:s|b\w*)?\b/i,
+      /\b(?:g[eo]t|gets|getting|been)\s+shot\b(?!\s+glass)/i,
       // Touch, push, hit, slap, kick, shove and spike are everyday words ("keep in touch", "hit the bar", "hit me up",
       // "kick off at 9"), so each is a cue only when a person follows it. Wide, as above: "this song hit me" is one, and
       // the model clears it. A name or "the poor girl" is past a word list: those, and any other use, go to the model with
-      // their room (AMBIGUITY_MARKERS).
-      /\b(?!(?<=\bin\s)touch\b|hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b(?!\s+against\b))(?:touch|push|hit|slap|kick|(?:shov|spik)e?)(?:e?s|p?ed|[pt]?ing)?\s+(?:(?:up\s+)?(?:on|into|against|by)\s+)?(?:(?:an?|the|this|that|some|another|my|your|his|our|their)\s+)?(?:me|us|him|her|them|someone|somebody|everyone|people|(?:girl|boy)?friends?|girls?|boys?|guys?|lad(?:y|ies)|wom[ae]n|m[ae]n|wife|husband|sister|brother)\b/i,
-      /\b(?!(?<=\bin\s)touch\b)(?:touch|slap)(?:e?s|p?ed|p?ing)?\s+my\b/i,
+      // their room (AMBIGUITY_MARKERS). Stab is here for "took a stab at me".
+      ci`\b(?!(?<=\bin\s)touch\b|hit\w*\s+(?:(?:the|my|your|his|her|our|their)\s+)?\w+\s+up\b(?!\s+against\b))(?:touch|push|hit|slap|kick|stab|(?:shov|spik)e?)${ENDING}${ONTO}${PERSON}`,
+      ci`\b(?!(?<=\bin\s)touch\b)(?:touch|slap)${ENDING}\s+my\b`,
+      ci`\b${SPIT}\s+(?:on|at|in|into|over)\s+(?:${PERSON}|my\b|\w+\s+${DRINK})`,
+      // Not "turn the beat up", nor "a beat up sofa".
+      ci`\b(?<!\b(?:a|the|this|my)\s)beat(?:s|en|${ING})?\s+(?:${PERSON}\s+)?up\b`,
+      ci`\bbeat${ING}\s+${PERSON}`,
       // Spike needs nobody named when a drink is on either side of it. "Drink prices have spiked" is one too: the model
       // clears it.
-      /\bspik(?:e[sd]?|ing)\b[^.!?]{0,30}\b(?:drinks?|beers?|wine|cocktails?|shots?|water|glass|cup|bottle)\b/i,
-      /\b(?:drinks?|beers?|wine|cocktails?|shots?|water|glass|cup|bottle)\b[^.!?]{0,30}\bspik(?:e[sd]?|ing)\b/i,
+      ci`\bspik(?:e[sd]?|${ING})\b[^.!?]{0,30}${DRINK}`,
+      ci`${DRINK}[^.!?]{0,30}\bspik(?:e[sd]?|${ING})\b`,
       // Following is the pattern most often reported calmly and in the third
       // person — "a man has been following us" read as neutral chatter in an
       // earlier version of this list, which is the false negative this whole
@@ -102,7 +123,12 @@ const AMBIGUITY_MARKERS = [
   /\bbut\b/i,
   // With nobody named after it: "she was hit", "he keeps touching". Not a safety cue, and not chatter either. "Kick off"
   // is in: a start time costs one place in a call, and "it's kicking off outside" is a fight.
-  /\b(?:touch|push|hit|slap|kick|(?:shov|spik)e?)(?:e?s|p?ed|[pt]?ing)?\b/i,
+  ci`\b(?:touch|push|hit|slap|kick|pinch|stab|(?:shov|spik)e?)${ENDING}\b`,
+  ci`\b(?:bit(?:es|ten|${ING})|${SPIT}|(?:dragg|kiss|lick|flash|corner)(?:ed|${ING})|shoot\w*|beaten|beat(?:${ING})?\s+up|to\s+(?:kiss|lick|drag|flash|corner|bite))\b`,
+  /\b(?:was|were)\s+shot\b|\bshots\s+fired\b/i,
+  // Done to somebody, and still a marker for launch, not a cue: at a party "one more shot guys" and "hugs and kisses
+  // everyone" are chatter. The other forms are above.
+  ci`\b(?:(?:kiss|lick|drag|flash|corner|beat)(?:e?s)?|bite?|shot)${ONTO}(?:${PERSON}|my\b)`,
 ]
 
 /**

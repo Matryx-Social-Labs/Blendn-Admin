@@ -525,27 +525,19 @@ export async function verifyRefreshToken(
 }
 
 /**
- * Revoke all refresh tokens for a user. The line a caller writes before this
- * says "revoking", so a failed write is logged under its own message and thrown.
+ * End every phone session of an account whose refresh token was reused, as every
+ * other "all phones" caller does (lib/session-end.ts). The line a caller writes
+ * before this says "revoking", so a failed ending is logged under its own
+ * message and thrown.
  *
- * The account's row is locked first, as `endPhoneSessions` does: a refresh under
- * way has stored its new token, which ends here too, or finds its own ended.
- * So never call it inside a transaction that holds that row.
+ * `endPhoneSessions` locks the account's row first: a refresh under way has
+ * stored its new token, which ends here too, or finds its own ended. So never
+ * call it inside a transaction that holds that row.
  */
 export async function revokeUserRefreshTokens(userId: string): Promise<void> {
+  let at: Date
   try {
-    await db.$transaction([
-      db.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`,
-      db.mobile_refresh_tokens.updateMany({
-        where: {
-          user_id: userId,
-          revoked_at: null,
-        },
-        data: {
-          revoked_at: new Date(),
-        },
-      }),
-    ])
+    ;({ at } = await db.$transaction((tx) => endPhoneSessions(tx, userId, "signout_all")))
   } catch (error) {
     logger.error("Revoking every refresh token of an account failed", {
       userId,
@@ -553,6 +545,7 @@ export async function revokeUserRefreshTokens(userId: string): Promise<void> {
     })
     throw error
   }
+  phoneSessionsEnded(userId, at)
 }
 
 /**

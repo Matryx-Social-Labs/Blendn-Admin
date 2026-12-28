@@ -411,7 +411,7 @@ export const EventDetailSchema = z
     claim: z
       .object({
         url: z.string().url().openapi({
-          example: "https://dashboard.blendn.app/claim/3f0b6d1e-8a52-4c1f-9e1a-2b7c4d5e6f70",
+          example: "https://dashboard.example.com/claim/00000000-0000-0000-0000-000000000000",
         }),
       })
       .nullable()
