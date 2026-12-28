@@ -85,7 +85,7 @@ it("whether two are linked, and who is no stranger to whom", async () => {
     })
   )
   const known = new Set([ben.id, cam.id])
-  expect(answers).toEqual([[true, false], known, new Map([[ana.id, known], [dan.id, new Set()]]), [true, true, false]])
+  expect(answers).toEqual([[true, false], known, new Map([[ana.id, known], [dan.id, new Set<string>()]]), [true, true, false]])
   expect(early).toEqual([])
 })
 
