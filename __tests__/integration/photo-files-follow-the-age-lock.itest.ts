@@ -293,6 +293,8 @@ describe("the withdrawal, for a locked account", () => {
     await withdrawPhotos(p.id)
 
     expect(lifted).toBe(true)
+    // Nothing more left once the lock was gone.
+    expect(store.calls.filter((c) => c.op === "Copy" && c.bucket === PRIVATE)).toHaveLength(2)
     expect(p.filesIn(PUBLIC)).toEqual(p.names)
     expect(bytesOf(p, PUBLIC)).toEqual(p.names.map(file))
     expect(p.filesIn(PRIVATE)).toEqual([])

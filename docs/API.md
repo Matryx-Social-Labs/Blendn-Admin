@@ -4395,8 +4395,10 @@ Five consequences worth knowing about:
   request carried is written. `profiles.under_18_since` is set (a stamp already
   set is kept), no birth date or stored age is kept, and the orientation, `interested_in`,
   `show_orientation` and the account's push tokens are cleared; the account's
-  next request is refused at once, its open sockets close and its open
-  check-ins end. From then on it is a stamped account (below): an adult date
+  next request is refused at once, its open sockets close, its open
+  check-ins end and its photo files leave their public addresses just after the
+  answer (back, at the same addresses, once staff correct the date). From then
+  on it is a stamped account (below): an adult date
   sent after it is a bare 401, as every route is, and an account stamped before
   this server has read the stamp gets the same 403 for any `age` or
   `dateOfBirth`. Clearing the age (`age: null`, no birth date on file) makes it

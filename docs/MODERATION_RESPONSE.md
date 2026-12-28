@@ -114,7 +114,11 @@ on call to run, as the script's RUNBOOK says (inside `railway run -e production`
 
 `npx tsx scripts/under-18-accounts.ts --correct <userId> <YYYY-MM-DD> --by <your app_admin address, on the company domain> --environment production`
 
-It refuses a date under 18. Record each run on SCRUM-1169.
+It refuses a date under 18. It also moves the account's photos back to their
+addresses and lists any "NOT back", with why: run the same command again for
+those, unless it says the account is locked again. That is a new entry under 18
+since the correction, and running it again would lift that lock too, so look at
+the account first. Record each run on SCRUM-1169.
 
 A person looks at each account a run lists as "staff role or organisation
 member" (is a host under 18?) and decides.
