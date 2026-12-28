@@ -9,7 +9,9 @@ jest.mock("jose", () => ({
 
 const mockDb = {
   $queryRaw: jest.fn(),
-  $transaction: jest.fn((work: unknown[]) => Promise.all(work)),
+  $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(mockDb)),
+  user: { update: jest.fn() },
+  push_tokens: { deleteMany: jest.fn() },
   mobile_refresh_tokens: {
     count: jest.fn(),
     create: jest.fn(),
@@ -38,6 +40,7 @@ import {
   storeRefreshToken,
   extractBearerToken,
 } from "@/lib/mobile-auth"
+import * as sessionEnd from "@/lib/session-end"
 
 const USER = "user_abc"
 const EMAIL = "user@example.com"
@@ -231,9 +234,31 @@ describe("verifyRefreshToken — reuse handling", () => {
     expect(mockDb.mobile_refresh_tokens.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { user_id: USER, revoked_at: null },
-        data: { revoked_at: expect.any(Date) },
+        data: { revoked_at: expect.any(Date), revoked_reason: "signout_all" },
       })
     )
+  })
+
+  it("tells the phones once the ending is committed, and only then", async () => {
+    const order: string[] = []
+    const told = jest.spyOn(sessionEnd, "phoneSessionsEnded").mockImplementation(() => void order.push("told"))
+    const token = withStoredToken({ revoked_at: new Date(Date.now() - 25 * 60_000) })
+
+    mockDb.$transaction.mockImplementationOnce(async (work) => {
+      const ended = await work(mockDb)
+      order.push("committed")
+      return ended
+    })
+    await expect(verifyRefreshToken(token)).resolves.toBeNull()
+    expect(order).toEqual(["committed", "told"])
+
+    mockDb.$transaction.mockImplementationOnce(async (work) => {
+      await work(mockDb)
+      throw new Error("connection lost")
+    })
+    await expect(verifyRefreshToken(token)).rejects.toThrow("connection lost")
+    expect(order).toEqual(["committed", "told"])
+    told.mockRestore()
   })
 
   it("rejects a DB-expired token", async () => {

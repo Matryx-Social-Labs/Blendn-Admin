@@ -9,7 +9,7 @@ import jwt from "jsonwebtoken"
 import * as mobileAuth from "@/lib/mobile-auth"
 import { cleanup, closeDb, db, makeUser } from "./helpers"
 
-const { signRefreshToken, storeRefreshToken, verifyRefreshToken } = mobileAuth
+const { getAuthenticatedUser, signAccessToken, signRefreshToken, storeRefreshToken, verifyRefreshToken } = mobileAuth
 
 /*
  * What a refresh answers when the database could not finish it, on real rows
@@ -73,6 +73,19 @@ async function rotate(token: string, installationId?: string) {
 const rows = (userId: string) =>
   db.mobile_refresh_tokens.findMany({ where: { user_id: userId }, select: { id: true, revoked_at: true } })
 const live = async (userId: string) => (await rows(userId)).filter((r) => !r.revoked_at).map((r) => r.id)
+
+/** A push token and an access token of theirs; what it returns reads where the two stand, and when their phones were signed out. */
+async function phoneOf(userId: string) {
+  const access = signAccessToken(userId, `${userId}@itest.invalid`)
+  await db.push_tokens.create({ data: { user_id: userId, token: `ExponentPushToken[${userId}]`, platform: "ios" } })
+  return async () => ({
+    accepted: (await getAuthenticatedUser(new Request("http://localhost", { headers: { authorization: `Bearer ${access}` } }))) !== null,
+    ...(await db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { mobile_sessions_revoked_at: true, _count: { select: { push_tokens: true } } },
+    })),
+  })
+}
 
 /** Reads the error lines written from here to the end of the test. */
 function errorLines() {
@@ -150,12 +163,16 @@ it.each<[name: string, signal: string, present: (userId: string) => Promise<Pres
   const me = await person()
   const presented = await present(me)
   const before = await live(me)
+  const phone = await phoneOf(me)
+  const asItWas = { accepted: true, mobile_sessions_revoked_at: null, _count: { push_tokens: 1 } }
+  expect(await phone()).toEqual(asItWas)
 
   const { answer, lines } = await refreshWhileHeld(me, presented)
 
   expect(answer).toEqual(UNFINISHED)
   expect(before).toHaveLength(1)
   expect(await live(me)).toEqual(before)
+  expect(await phone()).toEqual(asItWas)
   // What was seen, that it could not be finished, and the route's own line: each names the account.
   expect(naming(me, lines)).toEqual([
     `[ERROR] ${signal}`,
@@ -168,6 +185,7 @@ it.each<[name: string, signal: string, present: (userId: string) => Promise<Pres
 
   expect((await refresh(presented)).status).toBe(401)
   expect(await live(me)).toEqual([])
+  expect(await phone()).toEqual({ accepted: false, mobile_sessions_revoked_at: expect.any(Date), _count: { push_tokens: 0 } })
 })
 
 it.each<[name: string, end: (userId: string, token: string) => Promise<unknown>]>([
