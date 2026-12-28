@@ -56,7 +56,7 @@ the route's catch-all called the caller's mistake an outage.
 | POST | `/auth/signin` | Login with email/password | Per email, every try but an attendee's right password: 5/15min on one network address and 10/15min from any. A password reset clears the second, and the first for the network it was done from. Per network address, every try: 30/min and 300/15min |
 | POST | `/auth/google` | Google OAuth login | 100/10min per network address |
 | POST | `/auth/apple` | Apple Sign In | 100/10min per network address |
-| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
+| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter`. A 500 does not end the session: keep both tokens and try again. |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
 | POST | `/auth/signout` | Revoke refresh token (none given: every phone session). When no phone session is left, the open check-in ends too (SCRUM-1330). `500`: the session was not confirmed ended | - |
 
