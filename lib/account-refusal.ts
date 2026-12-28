@@ -18,7 +18,8 @@ export function suspendedMessageFor(suspensionReason: string | null): string {
 /**
  * The 403 an account that may not hold a session gets, at every entry point
  * (sign-in, Google, Apple, refresh, session): suspended, staff, or locked as
- * known to be under 18 (`AGE_RESTRICTED`, the sentence 07 shows at each entry). `errorCode` stays `FORBIDDEN` and
+ * known to be under 18 (`AGE_RESTRICTED`, the sentence 07 shows at each entry). The password sign-in answers a staff
+ * account its generic 401 instead, before it asks here. `errorCode` stays `FORBIDDEN` and
  * the reason is `reasonCode`: installed builds show the sentence on that pair.
  *
  * `owner` is the suspended account itself, passed only where the caller has

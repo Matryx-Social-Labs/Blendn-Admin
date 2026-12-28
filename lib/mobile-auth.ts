@@ -169,7 +169,7 @@ export type AccountBlock = "deleted" | "suspended" | "staff" | "under_18"
 export const SUSPENDED_MESSAGE =
   "This account has been suspended. Contact support@blendn.app if you think that’s a mistake."
 
-/** What a staff account is told, in the app, at every entry point. */
+/** What a staff account is told, in the app, at every entry point but the password sign-in (a generic 401 there). */
 export const STAFF_MESSAGE =
   "This app is for attendees. Organizers, venue owners and sponsors sign in at the dashboard."
 
