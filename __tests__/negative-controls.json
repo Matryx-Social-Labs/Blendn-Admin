@@ -328,10 +328,10 @@
       "date": "2026-11-01"
     },
     "markets-admin.itest.ts": {
-      "guards": "SCRUM-709 P5 lost update: setCityState / setMarketState take `from`, the state the screen showed, refuse when the row is no longer in it (checked at once, and again by updateMany on `from`), so an admin whose page loaded before another admin's save never writes over it, and no audit row records a `from` the row was not in. Both windows are tested: the page loaded before the other save, and the other save committing between the action's read and its write (made deterministic by another connection's write after the read).",
-      "mutation": "C1 (the review's HIGH): the at-once check removed and updateMany filtered on the state re-read at click time. C2: both removed, the write by key only.",
-      "observed": "C1: 2 of 42 failing (the city and the country stale screen; the in-transaction race still refused). C2: 3 of 42 failing (both city cases and the country). The no-race control stays green under both. Restored; 42 green.",
-      "date": "2026-11-02"
+      "guards": "SCRUM-709 P5 lost update: setCityState / setMarketState take `from`, the state the screen showed, refuse when the row is no longer in it (checked at once, and again by updateMany on `from`), so an admin whose page loaded before another admin's save never writes over it, and no audit row records a `from` the row was not in. Both windows are tested: the page loaded before the other save, and the other save committing between the action's read and its write (made deterministic by another connection's write after the read). SCRUM-1712: setCityState and createCity start no read on their transaction before the last one was answered (readAll, lib/db-reads.ts).",
+      "mutation": "C1 (the review's HIGH): the at-once check removed and updateMany filtered on the state re-read at click time. C2: both removed, the write by key only. SCRUM-1712: put back to Promise.all, one at a time: M1712h catalogueIn (lib/market-actions.ts), M1712i supplyBySlug (lib/market-actions.ts), M1712j createCity (lib/market-actions.ts).",
+      "observed": "C1: 2 of 42 failing (the city and the country stale screen; the in-transaction race still refused). C2: 3 of 42 failing (both city cases and the country). The no-race control stays green under both. Restored; 42 green. SCRUM-1712: one local job. Red first (lib as on dev before the change) 1 of 43 failing; M1712h 1 of 1 failing (client only), M1712i 1 of 1 failing (client only), M1712j 1 of 1 failing (client only). Restored; 43/43.",
+      "date": "2026-12-28"
     },
     "city-catalogue.test.ts": {
       "guards": "SCRUM-709 P1: the catalogue path (lib/cities.ts, lib/browse-scope.ts, GET /events/cities) names no seeded country or city, the names read out of M1's seed so a new row is covered without editing the test; beside the behavioural rules of cityFor, min(market, city), the city rule and the picker answer. travel-catalogue.itest.ts drives the routes on a migrate-deploy database.",
@@ -2772,11 +2772,11 @@
       "date": "2026-12-22"
     },
     "one-query-on-a-transaction.itest.ts": {
-      "guards": "SCRUM-1631: what decides whether two people may meet, asked under a lock (a crew's invite, its accept and its link, a friend request), starts no query on a transaction's connection before the last one was answered (readAll, lib/db-reads.ts)",
-      "mutation": "The tests on the code before: readPair and requestFriend (lib/friends.ts) and acceptCrewInvite (lib/crews/crews.ts) start their reads with Promise.all. The first case is the counter's own check: two findUnique of different shapes, started together, are seen",
-      "observed": "CI run 51153562942: 3 of 4 failing, the counter's own check passing. The invite's own two reads, strangersApartBetween, crewApartBetween and connectablePairs do not turn it red: Prisma 7.10 runs what one transaction starts in one tick in turn, findUnique aside. All passing with the change, run 51153562878",
+      "guards": "SCRUM-1631: what decides whether two people may meet, asked under a lock (a crew's invite, its accept and its link, a friend request), starts no query on a transaction's connection before the last one was answered (readAll, lib/db-reads.ts). SCRUM-1712: the same for whether two are linked, who is no stranger to whom, a wave's cap and the wave that meets it, a Mix's people, a member taken out and a crew still waiting. And no operation starts on a transaction of the app's client while another there has no answer (one-query.ts), which also sees what Prisma puts in order itself before pg would.",
+      "mutation": "The tests on the code before: readPair and requestFriend (lib/friends.ts) and acceptCrewInvite (lib/crews/crews.ts) start their reads with Promise.all. The first case is the counter's own check: two findUnique of different shapes, started together, are seen. SCRUM-1712: put back to Promise.all, one at a time: M1712a pairIsLinked (lib/friends.ts), M1712b openIfMutual (lib/matches.ts), M1712c waveCapFor (lib/waves.ts), M1712e the Mix's snapshot (lib/crews/like.ts), M1712f removeFromCrew (lib/crews/crews.ts), M1712g waitingOnInvites (lib/crews/sweep.ts), M1712k notStrangersTo (lib/room-people.ts), M1712l notStrangersToMany (lib/room-people.ts), M1712m knownToEachOther (lib/room-people.ts).",
+      "observed": "CI run 51153562942: 3 of 4 failing, the counter's own check passing. The invite's own two reads, strangersApartBetween, crewApartBetween and connectablePairs do not turn it red: Prisma 7.10 runs what one transaction starts in one tick in turn, findUnique aside. All passing with the change, run 51153562878. SCRUM-1712: one local job. Red first (lib as on dev before the change) 4 of 8 failing; M1712a 2 of 8 failing (pg and client), M1712b 1 of 8 failing (pg and client), M1712c 1 of 8 failing (pg and client), M1712e 1 of 8 failing (client only), M1712f 1 of 8 failing (client only), M1712g 1 of 8 failing (client only), M1712k 1 of 8 failing (client only), M1712l 1 of 8 failing (client only), M1712m 1 of 8 failing (client only). Restored; 8/8.",
       "reverted": true,
-      "date": "2026-12-22"
+      "date": "2026-12-28"
     },
     "friends-in-room.itest.ts": {
       "guards": "B1 (friends in the room, owner's rule 2026-10-22): a friend, whatever their switch, is absent from the deck, the room preview's taste count, an event room's participants (which now honour Show online status off); a wave at a friend is the show-online-off 403, a message request the synthetic 201 even with no DM; becoming friends deletes their likes; arrivals are not sent to the arriver's friends and a friend's event:checkin/checkout copy has no userId. B4 (migration 20261023120000_ended_friendships): an unfriend writes ended_friendships and for 24 h the pair stay off each other's deck and participants list, and the wave/message-request refusals; past 24 h they are strangers again; re-friending deletes the row; a block writes none. Final review: the counter-room event:checkin / event:checkout names the arriver (their handle) ONLY to the arriver and to a viewer whose roster would show them (listed, not a friend, no block): a hidden friend's copy is byte-equal to a show-online-off stranger's.",
@@ -3762,6 +3762,12 @@
       "mutation": "M1657a the join writes active whatever the row holds. M1657b the join writes muted whatever the row holds, a first join too. M1657c leaving the crew clears muted_at.",
       "observed": "One local job, a migrate-deploy database: M1657a 2 of 4 failing, M1657b 4 of 4 failing, M1657c 2 of 4 failing. Restored; 4/4.",
       "date": "2026-12-24"
+    },
+    "ticket-payments.itest.ts": {
+      "guards": "SCRUM-1712: a captured payment is settled with no read started on the transaction before the last one was answered (readAll, lib/db-reads.ts).",
+      "mutation": "SCRUM-1712: put back to Promise.all, one at a time: M1712d the settlement's context (lib/ticket-payments.ts).",
+      "observed": "SCRUM-1712: one local job. Red first (lib as on dev before the change) 1 of 36 failing; M1712d 1 of 1 failing (pg and client). Restored; 36/36.",
+      "date": "2026-12-28"
     }
   },
   "grandfathered": [
