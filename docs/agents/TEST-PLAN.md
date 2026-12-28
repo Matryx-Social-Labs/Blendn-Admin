@@ -174,6 +174,12 @@ RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
   npx tsx scripts/seed-blr-scenarios.ts --refresh-times; unset RV
 ```
 
+**By hand, every seed that asks `environmentRefusal` (`scripts/test-accounts.ts`)
+takes, under `RAILWAY_ENVIRONMENT_NAME=staging`, the `DATABASE_URL` that
+`npm run -s qa bootstrap` saved** in `~/.blendn-qa/pgurl`, and compares the two. Any other
+address is refused, and so is a run with no saved file: run `bootstrap` again,
+also after staging's address changes. The path is fixed; no variable moves it.
+
 **Three seeds read `STAFF_ACCOUNT_EMAILS`: `scripts/seed-blr-scenarios.ts` in every
 mode, `scripts/seed-qa.ts` with `--apply` or `--refresh-times`, and
 `prisma/seed.ts`**, and so do the helpers they load (`seed-reset.ts` among them). For
