@@ -115,7 +115,7 @@ account; it is returned only when the sign-in sent `deviceInfo.installationId`, 
 with the next sign-in to the same address from the same installation: that sign-in is counted in the phone's own window
 (5 in 15 minutes on one network address, 10 from any, and 50 a day) instead of the account's and the per-email windows, so strangers' wrong guesses cannot
 lock its owner out while the phone's own still count, and each one is logged against the account. The per-IP limits still apply and the password is still checked. The proof dies
-with a password change and with "sign out of every device"; one for another address or installation, or a forged one,
+with a password change and whenever every phone is signed out; one for another address or installation, or a forged one,
 is ignored.
 
 **Installation (A-18 (2)).** `deviceInfo.installationId` is a UUID the app makes once per install. The refresh session
@@ -221,7 +221,7 @@ the new code in `errorCode` as well, and `reasonCode` repeats it.
 | `session` | 404 | `NOT_FOUND` | `ACCOUNT_DELETED` | "User not found" |
 | `refresh`, a signed unexpired token of a deleted account | 401 | `ACCOUNT_DELETED` | `ACCOUNT_DELETED` | "Invalid or expired refresh token" |
 | `refresh`, a session a password reset or change ended | 401 | `PASSWORD_RESET` | `PASSWORD_RESET` | "Invalid or expired refresh token" |
-| `refresh`, a session `signout` with no token ended (every phone) | 401 | `SESSION_REVOKED_ELSEWHERE` | `SESSION_REVOKED_ELSEWHERE` | "Invalid or expired refresh token" |
+| `refresh`, a session ended with every phone (Settings, `signout` with no token, a reuse) | 401 | `SESSION_REVOKED_ELSEWHERE` | `SESSION_REVOKED_ELSEWHERE` | "Invalid or expired refresh token" |
 
 **One `errorCode` did change.** The deleted-account 401s (`google` / `apple`
 "Account not found", `refresh` for a deleted account) used to carry the default
@@ -232,17 +232,17 @@ app in the field: it matches `FORBIDDEN`, `AGE_RESTRICTED`, `NOT_FOUND` elsewher
 
 `signin` with a password never says `ACCOUNT_DELETED` or `ACCOUNT_STAFF`: it is the
 generic 401 `UNAUTHORIZED` "Invalid email or password", so it still confirms nothing. A
-forged or expired refresh token learns no reason: `UNAUTHORIZED`, no `reasonCode`. Signing
-out **one** device, a rotation and an old token with no recorded reason are also
-plain `UNAUTHORIZED`.
+forged or expired refresh token learns no reason: `UNAUTHORIZED`, no `reasonCode`. A token
+refused with no recorded reason, such as one whose device alone signed out a moment
+ago, is also plain `UNAUTHORIZED`.
 
 The reason is stored on the revoked `mobile_refresh_tokens` row
 (`revoked_reason`: `password_reset` | `signout_all`), written by
 `endPhoneSessions` (`lib/session-end.ts`) for a password reset or change and for
 Settings' sign-out of every phone. `POST /auth/signout` with **no**
-`refreshToken` takes that same path, which means it now also refuses the
-account's earlier access tokens and closes its live sockets, as the other
-"all phones" callers always did. A token revoked that way and presented again
+`refreshToken` takes that same path, and so does a reuse that ends every session:
+each also refuses the account's earlier access tokens, deletes its push tokens
+and closes its live sockets. A token revoked that way and presented again
 after the reuse grace is **not** read as theft (it used to revoke every session
 opened since).
 

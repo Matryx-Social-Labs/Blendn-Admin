@@ -123,8 +123,8 @@ registry.registerPath({
     "and for all three, also for a token a refresh replaced in the last 20 minutes. " +
     "Any other refused token is a 401 whose `errorCode` and `reasonCode` are the reason when we know it, always with the sentence " +
     "\"Invalid or expired refresh token\": `ACCOUNT_DELETED` (a signed, unexpired token of a deleted account), " +
-    "`PASSWORD_RESET` (its session was ended by a password reset or change), `SESSION_REVOKED_ELSEWHERE` (ended by " +
-    "sign-out-everywhere), else `UNAUTHORIZED`. A forged or expired token learns nothing.",
+    "`PASSWORD_RESET` (its session was ended by a password reset or change), `SESSION_REVOKED_ELSEWHERE` (ended with " +
+    "every phone of the account: sign-out-everywhere, or a refresh token refused as reuse), else `UNAUTHORIZED`. A forged or expired token learns nothing.",
   request: {
     body: {
       content: { "application/json": { schema: RefreshTokenRequestSchema } },
