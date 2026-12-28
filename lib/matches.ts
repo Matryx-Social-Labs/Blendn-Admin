@@ -4,6 +4,7 @@ import { lockPair, pairIsLinked } from "@/lib/friends"
 import { hiddenInRooms, REACHABLE } from "@/lib/room-people"
 import { exposuresFor, recordImpressions } from "./exposure"
 import { db } from "@/lib/db"
+import { readAll } from "@/lib/db-reads"
 import { inRoomWhere } from "@/lib/event-kind"
 import { isHereNow } from "@/lib/presence"
 import { notifyMatch } from "@/lib/push-notifications"
@@ -818,12 +819,12 @@ export async function openIfMutual(eventId: string, actorId: string, otherId: st
     const opened = await db.$transaction(async (tx) => {
       await lockPair(tx, likerId, likedId)
       const linked = await pairIsLinked(tx, likerId, likedId)
-      const [likedBack, wavedBack] = await Promise.all([
-        tx.event_likes.findUnique({
+      const [likedBack, wavedBack] = await readAll(tx, [
+        () => tx.event_likes.findUnique({
           where: { event_id_liker_id_liked_id: { event_id: eventId, liker_id: likedId, liked_id: likerId } },
           select: { id: true },
         }),
-        tx.event_waves.findUnique({
+        () => tx.event_waves.findUnique({
           where: { event_id_from_id_to_id: { event_id: eventId, from_id: likedId, to_id: likerId } },
           select: { id: true },
         }),

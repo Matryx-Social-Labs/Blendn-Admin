@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client"
 
 // Relative imports: lib/ticket-reconcile.ts reaches this from server.ts (`build:server`, plain tsc).
+import { readAll } from "./db-reads"
 import { payoutsConnected } from "./payout-status"
 import { lateSeatRefusal } from "./ticket-holds"
 import { organizerShare } from "./ticket-refund-policy"
@@ -119,8 +120,8 @@ export async function moveSeats(tx: Prisma.TransactionClient, lines: Line[], d: 
 }
 
 async function context(tx: Prisma.TransactionClient, order: LockedOrder) {
-  const [event, buyer] = await Promise.all([
-    tx.events.findUnique({
+  const [event, buyer] = await readAll(tx, [
+    () => tx.events.findUnique({
       where: { id: order.event_id },
       select: {
         status: true,
@@ -131,7 +132,7 @@ async function context(tx: Prisma.TransactionClient, order: LockedOrder) {
         organizer_org: { select: { razorpay_account_id: true, razorpay_account_status: true } },
       },
     }),
-    tx.user.findUnique({ where: { id: order.buyer_id }, select: { deletedAt: true } }),
+    () => tx.user.findUnique({ where: { id: order.buyer_id }, select: { deletedAt: true } }),
   ])
   return {
     on: event !== null && event.status === "published" && event.deleted_at === null,
