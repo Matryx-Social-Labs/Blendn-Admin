@@ -217,8 +217,21 @@ describe("verifyRefreshToken — reuse handling", () => {
 
   it("still rejects a graced replay whose hash does not match", async () => {
     const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
+    mockDb.mobile_refresh_tokens.updateMany.mockResolvedValue({ count: 1 })
     mockBcryptCompare.mockResolvedValue(false)
     await expect(verifyRefreshToken(token)).resolves.toBeNull()
+  })
+
+  it("passes on an error while it reads why a successor ended", async () => {
+    const { findUnique, updateMany } = mockDb.mobile_refresh_tokens
+    const token = withStoredToken({ revoked_at: new Date(Date.now() - 5_000), replaced_by: "succ-1" })
+    // The first read is the token's own row; the second, of its successor, fails.
+    findUnique.mockResolvedValueOnce(await findUnique()).mockRejectedValueOnce(new Error("connection lost"))
+    updateMany.mockResolvedValueOnce({ count: 0 })
+
+    await expect(verifyRefreshToken(token)).rejects.toThrow("connection lost")
+    // Only the try at the successor: nothing is ended on a reason that could not be read.
+    expect(updateMany).toHaveBeenCalledTimes(1)
   })
 
   it("revokes the whole family when a token is replayed long after rotation", async () => {
