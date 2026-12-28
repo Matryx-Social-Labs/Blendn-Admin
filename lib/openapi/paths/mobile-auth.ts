@@ -51,10 +51,11 @@ registry.registerPath({
   tags: ["Mobile Auth"],
   summary: "Sign in with email and password",
   description:
-    "Authenticate with credentials. Rate limited per email address, wrong passwords only: 5 per 15 minutes on one " +
-    "network address and 10 from any. And per network address, every try: 30 a minute and 300 per 15 minutes. 403 `FORBIDDEN` with `reasonCode` `ACCOUNT_SUSPENDED`, `ACCOUNT_STAFF` or `AGE_RESTRICTED` (stamped as known to be under 18; and the sentence " +
+    "Authenticate with credentials. Rate limited per email address, every try but an attendee's right password: 5 per 15 minutes on one " +
+    "network address and 10 from any. And per network address, every try: 30 a minute and 300 per 15 minutes. 403 `FORBIDDEN` with `reasonCode` `ACCOUNT_SUSPENDED` or `AGE_RESTRICTED` (stamped as known to be under 18; and the sentence " +
     "to show), checked after the password. A deleted account is the generic 401 `UNAUTHORIZED`: a password " +
-    "sign-in never confirms an account existed.",
+    "sign-in never confirms an account existed. So is any account whose role is not `attendee`, whatever the password, and " +
+    "that try stays counted: it signs in at the dashboard.",
   request: {
     body: {
       content: { "application/json": { schema: SigninRequestSchema } },
@@ -116,8 +117,10 @@ registry.registerPath({
   description:
     "Exchange a refresh token for a new access/refresh token pair. Rate limited per 15 minutes: 20 requests per account on one network address, " +
     "10,000 per network address. A 429 (`RATE_LIMITED`) does not end the session: keep both tokens and try again after `retryAfter` seconds. " +
+    "A 500 does not end the session: keep both tokens and try again. " +
     "403 `FORBIDDEN` with a sentence to show when the account is suspended (`reasonCode` `ACCOUNT_SUSPENDED`) or is a staff account " +
-    "(`ACCOUNT_STAFF`) or stamped as known to be under 18 (`AGE_RESTRICTED`) — for a suspension, also for the token the suspension revoked (signed by us, unexpired). " +
+    "(`ACCOUNT_STAFF`) or stamped as known to be under 18 (`AGE_RESTRICTED`) — for a suspension, also for the token the suspension revoked (signed by us, unexpired), " +
+    "and for all three, also for a token a refresh replaced in the last 20 minutes. " +
     "Any other refused token is a 401 whose `errorCode` and `reasonCode` are the reason when we know it, always with the sentence " +
     "\"Invalid or expired refresh token\": `ACCOUNT_DELETED` (a signed, unexpired token of a deleted account), " +
     "`PASSWORD_RESET` (its session was ended by a password reset or change), `SESSION_REVOKED_ELSEWHERE` (ended by " +
@@ -172,7 +175,8 @@ registry.registerPath({
   description:
     "Revoke the current refresh token. Optionally pass a specific refresh token to revoke. With none, every phone " +
     "session of the account ends (refresh tokens, push tokens, earlier access tokens, live sockets) and the other " +
-    "phones' next refresh answers 401 `SESSION_REVOKED_ELSEWHERE`. When no phone session is left, the open check-in ends too.",
+    "phones' next refresh answers 401 `SESSION_REVOKED_ELSEWHERE`. When no phone session is left, the open check-in ends too. " +
+    "`500`: the session was not confirmed ended.",
   security: [{ BearerAuth: [] }],
   request: {
     body: {

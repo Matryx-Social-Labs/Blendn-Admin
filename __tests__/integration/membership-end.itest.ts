@@ -32,7 +32,7 @@ import bcrypt from "bcryptjs"
 import { NextRequest } from "next/server"
 
 import { endMembership } from "@/lib/membership-end"
-import { signRefreshToken, STAFF_MESSAGE, storeRefreshToken } from "@/lib/mobile-auth"
+import { signRefreshToken, storeRefreshToken } from "@/lib/mobile-auth"
 import { removeMember } from "@/lib/org-actions"
 import { hashInviteToken } from "@/lib/org-invites"
 import { evictUserSockets } from "@/lib/socket-server"
@@ -146,7 +146,7 @@ describe("the last membership goes, and the role it gave goes with it", () => {
     expect((await acceptInvite(org, who)).status).toBe(200)
     expect(await standing(who.id)).toEqual({ role: "organizer", orgs: [org.id] })
     const asHost = await appSignin(who.email)
-    expect([asHost.status, (await asHost.json()).error]).toEqual([403, STAFF_MESSAGE])
+    expect([asHost.status, (await asHost.json()).error]).toEqual([401, "Invalid email or password"])
 
     await removeMember(org.id, await memberRow(org.id, who.id))
 
@@ -242,7 +242,7 @@ describe("the role stays", () => {
 
     expect(await standing(who.id)).toEqual({ role: "organizer", orgs: [other.id] })
     expect((await records(who.id)).map((r) => r.action)).toEqual(["org.member.removed"])
-    expect((await appSignin(who.email)).status).toBe(403)
+    expect((await appSignin(who.email)).status).toBe(401)
     expect((await refresh.POST(appPost("/api/mobile/auth/refresh", { refreshToken }))).status).toBe(403)
   })
 

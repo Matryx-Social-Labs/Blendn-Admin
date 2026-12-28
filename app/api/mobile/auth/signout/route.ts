@@ -37,6 +37,9 @@ import { readOptionalJson } from "@/lib/api-input"
  *                    either way, no session left ─> check out of the room they are in
  * ```
  *
+ * 500 means the session was not confirmed ended. One device's push token goes
+ * all the same; signing out everywhere ends all of it or none.
+ *
  * Signing out everywhere means everywhere. A device still holding a token after
  * "signed out from all devices" is the same bug with a longer name.
  *
@@ -64,8 +67,14 @@ export async function POST(request: NextRequest) {
     }
 
     let revokedAll = false
+    let sessionEnded = true
     if (body.refreshToken) {
-      await revokeRefreshToken(body.refreshToken, undefined, authUser.userId)
+      try {
+        await revokeRefreshToken(body.refreshToken, undefined, authUser.userId)
+      } catch {
+        // Logged there. The push token still goes before the answer.
+        sessionEnded = false
+      }
     } else {
       // The same end every other "all phones" caller gives (lib/session-end.ts):
       // the other phones are told why, their old access tokens stop, their
@@ -103,6 +112,7 @@ export async function POST(request: NextRequest) {
       pushTokensCleared,
       scope: scopeToOneDevice ? "device" : "all",
     })
+    if (!sessionEnded) return serverErrorResponse("Failed to sign out")
 
     await checkOutWithTheLastPhone(authUser.userId)
 

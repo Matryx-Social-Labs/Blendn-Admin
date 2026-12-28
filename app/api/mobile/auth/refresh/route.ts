@@ -9,6 +9,8 @@ import {
   hashRefreshToken,
   refreshTokenAccount,
   refusedRefreshReason,
+  retireSuccessor,
+  revokeUserRefreshTokens,
   signAccessToken,
   signRefreshToken,
   storeRefreshToken,
@@ -29,7 +31,8 @@ import { readJson } from "@/lib/api-input"
 /**
  * A refused refresh token, with the reason when its holder may be told one
  * (`refusedRefreshReason`). A token the suspension ended is that account's own,
- * so its holder is told the category and where to appeal.
+ * so its holder is told the category and where to appeal. Awaited where it is
+ * returned: a read that fails in here is the route's 500.
  */
 async function refusedRefresh(token: string) {
   const refused = await refusedRefreshReason(token)
@@ -51,6 +54,7 @@ export async function POST(request: NextRequest) {
     return rateLimitResult
   }
 
+  let accountId: string | null = null
   try {
     const body = await readJson(request)
 
@@ -68,7 +72,7 @@ export async function POST(request: NextRequest) {
      * stands between the owner's phone and the reuse check below.
      * Only a token we signed names an account, so a made-up one opens no counter.
      */
-    const accountId = refreshTokenAccount(oldRefreshToken)
+    accountId = refreshTokenAccount(oldRefreshToken)
     const accountLimited =
       accountId &&
       (await rateLimit(
@@ -79,7 +83,7 @@ export async function POST(request: NextRequest) {
 
     // Verify the refresh token
     const decoded = await verifyRefreshToken(oldRefreshToken, installationId)
-    if (!decoded) return refusedRefresh(oldRefreshToken)
+    if (!decoded) return await refusedRefresh(oldRefreshToken)
 
     // Check if user still exists
     const user = await db.user.findUnique({
@@ -144,7 +148,8 @@ export async function POST(request: NextRequest) {
        * Ended since the check above, or before it by a path that left this row
        * alone? Two ways to know, both under the lock:
        *
-       * - the row says so: gone (erasure), or carrying a reason;
+       * - the row says so: gone (erasure), carrying a reason, or revoked with
+       *   nothing in its place (its phone signed out, every session was ended);
        * - the account's stamp is **at or after the row's `created_at`**: the
        *   session was opened before the sign-out or reset. A token already
        *   rotated out (revoked, no reason, still inside the reuse grace) is the
@@ -160,20 +165,24 @@ export async function POST(request: NextRequest) {
       await tx.$queryRaw`SELECT 1 FROM mobile_refresh_tokens WHERE id = ${decoded.jti} FOR UPDATE`
       const own = await tx.mobile_refresh_tokens.findUnique({
         where: { id: decoded.jti },
-        select: { created_at: true, revoked_reason: true, replaced_by: true, device_info: true },
+        select: { created_at: true, revoked_at: true, revoked_reason: true, replaced_by: true, device_info: true },
       })
       const stamp = current?.mobile_sessions_revoked_at
-      if (!own || own.revoked_reason || (stamp && stamp.getTime() >= own.created_at.getTime())) {
+      if (
+        !own ||
+        own.revoked_reason ||
+        (own.revoked_at && !own.replaced_by) ||
+        (stamp && stamp.getTime() >= own.created_at.getTime())
+      ) {
         return { kind: "ended" } as const
       }
 
-      // Rotated while we waited for the lock: the winner's successor is live and nobody else holds it. Retire it,
-      // as the grace replay does, so one live token per device holds; its holder trips reuse detection next time.
+      // Replaced already: before the check above (a lost response), or while we waited for the lock. Its successor is
+      // retired in this transaction, so one live token per device holds and a refresh that fails changes nothing.
+      const sinceRevokedMs = own.revoked_at && Date.now() - own.revoked_at.getTime()
       if (own.replaced_by) {
-        await tx.mobile_refresh_tokens.updateMany({
-          where: { id: own.replaced_by, revoked_at: null },
-          data: { revoked_at: new Date() },
-        })
+        const successor = await retireSuccessor(tx, own.replaced_by)
+        if (successor !== "retired") return { kind: successor, sinceRevokedMs } as const
       }
       // The device the session came from goes with it, so the next refresh still knows its installation (A-18 (2)).
       await storeRefreshToken(user.id, refreshToken, own.device_info ?? undefined, { client: tx, tokenHash })
@@ -181,17 +190,35 @@ export async function POST(request: NextRequest) {
         where: { id: decoded.jti },
         data: { revoked_at: new Date(), ...(newJti ? { replaced_by: newJti } : {}) },
       })
-      return { kind: "ok" } as const
+      return { kind: "ok", sinceRevokedMs } as const
     })
     if (outcome.kind === "blocked") return accountBlockedResponse(outcome.reason, outcome.owner)
-    if (outcome.kind === "ended") return refusedRefresh(oldRefreshToken)
+    if (outcome.kind === "used") {
+      logger.error("Refresh token replayed after its successor was used, revoking all refresh tokens", {
+        userId: user.id,
+        sinceRevokedMs: outcome.sinceRevokedMs,
+      })
+      // After the commit, never inside: it waits for the account's row, which the transaction holds. The 401 only once
+      // every session has ended; when that fails, the 500 below, and the next try is judged the same.
+      await revokeUserRefreshTokens(user.id)
+    }
+    if (outcome.kind === "ended" || outcome.kind === "used") return await refusedRefresh(oldRefreshToken)
+    if (outcome.sinceRevokedMs !== null) {
+      logger.info("Refresh token replayed after a lost rotation, re-issuing", {
+        userId: user.id,
+        sinceRevokedMs: outcome.sinceRevokedMs,
+      })
+    }
 
     return successResponse({
       accessToken,
       refreshToken,
     })
   } catch (error) {
-    logger.error("Token refresh error", { error: error instanceof Error ? error.message : String(error) })
+    logger.error("Token refresh error", {
+      userId: accountId,
+      error: error instanceof Error ? error.message : String(error),
+    })
     return serverErrorResponse("Failed to refresh token")
   }
 }

@@ -188,8 +188,10 @@ describe("account codes: errorCode and sentence stay, the reason is added beside
     it("sign-in", async () => {
       const a = await account(`sg-${state}`, state)
       const res = await signinRoute.POST(post("/api/mobile/auth/signin", { email: a.email, password: PASSWORD }))
-      expect(res.status).toBe(status)
-      expect(await res.json()).toEqual({ success: false, error: sentence, errorCode: "FORBIDDEN", reasonCode: code })
+      // A password sign-in tells an attendee why, and nobody else (docs/API.md, A staff account).
+      const why = { success: false, error: sentence, errorCode: "FORBIDDEN", reasonCode: code }
+      const generic = { success: false, error: "Invalid email or password", errorCode: "UNAUTHORIZED" }
+      expect([res.status, await res.json()]).toEqual(state === "staff" ? [401, generic] : [status, why])
     })
 
     it("Google", async () => {
@@ -743,7 +745,7 @@ describe("refresh against sign-out-everywhere, interleaved: no session survives"
       const replaying = refresh(a.old)
       await atTheLock
       beforeLock = null
-      // The grace path has already accepted the replay and retired the successor: nothing is live to revoke.
+      // The grace path has already accepted the replay; the successor is live until this ends it.
       await end(how, a)
       go()
       const replay = await replaying
@@ -770,7 +772,8 @@ describe("refresh against sign-out-everywhere, interleaved: no session survives"
     go()
     const replay = await replaying
     expect(replay.status).toBe(401)
-    expect(await live(a.id)).toBe(0)
+    // Nothing is stored: the token and its successor, and no third row.
+    expect(await db.mobile_refresh_tokens.count({ where: { user_id: a.id } })).toBe(2)
   })
 
   it.each([

@@ -6,6 +6,7 @@ jest.mock("@/lib/db", () => ({ db: mockDb }))
 
 import jwt from "jsonwebtoken"
 import { NextRequest } from "next/server"
+import { logger } from "@/lib/logger"
 import { revokeRefreshToken } from "@/lib/mobile-auth"
 import { GET as probe } from "@/app/api/health/sentry-probe/route"
 
@@ -29,6 +30,31 @@ describe("revokeRefreshToken", () => {
   it("does nothing for a jti that is not a string", async () => {
     for (const jti of [{ not: "x" }, ["a"], 7, true]) await revokeRefreshToken(unsigned(jti), undefined, "u1")
     expect(mockDb.mobile_refresh_tokens.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("does nothing for an id that cannot be a row", async () => {
+    for (const jti of ["", "not-a-row", "11111111-1111-4111-8111-1111111111110"]) await revokeRefreshToken(unsigned(jti), undefined, "u1")
+    expect(mockDb.mobile_refresh_tokens.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("does nothing for a string with no readable claims", async () => {
+    const part = (text: string) => Buffer.from(text).toString("base64url")
+    // The second is the shape `jwt.decode` throws on: it says JWT, and its claims are not JSON.
+    for (const token of ["not a token", `${part('{"alg":"HS256","typ":"JWT"}')}.${part("not json")}.c2ln`]) {
+      await expect(revokeRefreshToken(token, undefined, "u1")).resolves.toBeUndefined()
+    }
+    expect(mockDb.mobile_refresh_tokens.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("gives a failed write to its caller, and logs whose session it was and no token", async () => {
+    const logged = jest.spyOn(logger, "error").mockImplementation(() => undefined)
+    const jti = "11111111-1111-4111-8111-111111111111"
+    mockDb.mobile_refresh_tokens.updateMany.mockRejectedValueOnce(new Error("connection lost"))
+
+    await expect(revokeRefreshToken(unsigned(jti), undefined, "u1")).rejects.toThrow("connection lost")
+
+    expect(logged.mock.calls).toEqual([["Revoking a refresh token failed", { userId: "u1", refreshTokenId: jti, error: "connection lost" }]])
+    logged.mockRestore()
   })
 })
 

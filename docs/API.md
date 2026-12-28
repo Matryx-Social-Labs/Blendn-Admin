@@ -53,12 +53,12 @@ the route's catch-all called the caller's mistake an outage.
 | Method | Endpoint | Description | Rate Limit |
 |--------|----------|-------------|------------|
 | POST | `/auth/signup` | Register with email/password | 20/10min per network address |
-| POST | `/auth/signin` | Login with email/password | Per email, wrong passwords only: 5/15min on one network address and 10/15min from any. A password reset clears the second, and the first for the network it was done from. Per network address, every try: 30/min and 300/15min |
+| POST | `/auth/signin` | Login with email/password | Per email, every try but an attendee's right password: 5/15min on one network address and 10/15min from any. A password reset clears the second, and the first for the network it was done from. Per network address, every try: 30/min and 300/15min |
 | POST | `/auth/google` | Google OAuth login | 100/10min per network address |
 | POST | `/auth/apple` | Apple Sign In | 100/10min per network address |
-| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter` |
+| POST | `/auth/refresh` | Refresh access token | 20/15min per account on one network address; 10,000/15min per network address. A 429 does not end the session: keep both tokens and try again after `retryAfter`. A 500 does not end the session: keep both tokens and try again. |
 | GET | `/auth/session` | Get current session info, with `signInMethod` | - |
-| POST | `/auth/signout` | Revoke refresh token (none given: every phone session). When no phone session is left, the open check-in ends too (SCRUM-1330) | - |
+| POST | `/auth/signout` | Revoke refresh token (none given: every phone session). When no phone session is left, the open check-in ends too (SCRUM-1330). `500`: the session was not confirmed ended | - |
 
 Password reset is **not** under `/api/mobile`. See [Password reset](#password-reset) below.
 
@@ -134,13 +134,18 @@ account-existence oracle.
 ### A staff account
 
 The app is for attendees. Organizers, venue owners, sponsors and admins sign in
-at the dashboard; an operator app is planned for after the launch. `signin`,
-`google`, `apple`, `refresh` and `session` return **403** for any account whose role is
-not `attendee`, checked after the password so the route is not an oracle:
+at the dashboard; an operator app is planned for after the launch. `google`, `apple`,
+`refresh` and `session` return **403** for any account whose role is not `attendee`:
 
 ```json
 { "success": false, "error": "This app is for attendees. Organizers, venue owners and sponsors sign in at the dashboard." }
 ```
+
+The password `signin` does not say it. It answers any account whose role is not
+`attendee` the generic **401** of a wrong password, whatever the password was and
+also when the account is suspended or stamped as under 18, and the try stays
+counted. A client's password form should say, to everybody, where organizers and
+venues sign in.
 
 A staff session that existed before this rule ends at its next refresh — at
 most one access-token lifetime (15 minutes) after deploy.
@@ -148,13 +153,13 @@ most one access-token lifetime (15 minutes) after deploy.
 A removal that takes somebody's last organisation membership makes them an
 `attendee` again (an admin stays an admin), and these routes then answer them as
 one. A membership of any other organisation, a suspended one too, keeps the role
-and the 403.
+and these answers.
 
 ### A suspended account
 
 Every route that issues a token — `signin`, `google`, `apple`, `refresh` and
 `session` — returns **403** with a message naming the suspension, its category
-and the address to appeal to. The client should show it rather than treating 403
+and the address to appeal to (`signin` to an attendee's account only, see above). The client should show it rather than treating 403
 as a generic failure: a silent refusal to sign in is indistinguishable from a bug.
 
 ```json
@@ -177,7 +182,9 @@ when they would create an account for the same inbox as a suspended one (see
 On `refresh` it is answered even for the token the suspension **revoked** — which
 is every live token, since suspending revokes them all. A token we signed, not
 expired, whose stored row was revoked at or after the account's `suspended_at`
-gets the 403 above; nothing is issued. Every other refused token gets `401` and
+gets the 403 above; nothing is issued. So does a token a refresh replaced in the
+last 20 minutes, and there a staff or under-18 account gets its own 403 as well.
+Every other refused token gets `401` and
 learns nothing about the account: one revoked earlier (sign-out, a killed token
 family), a staff or deleted account's revoked token, a forged or expired one.
 Before this (SCRUM-290) the revocation was checked first, so a suspended phone got
@@ -207,9 +214,9 @@ the new code in `errorCode` as well, and `reasonCode` repeats it.
 
 | Where | Status | `errorCode` | `reasonCode` | Sentence (unchanged) |
 |---|---|---|---|---|
-| `signin`, `google`, `apple`, `refresh`, `session` | 403 | `FORBIDDEN` | `ACCOUNT_SUSPENDED` | "This account has been suspended. Reason: <category>. To appeal, write to grievance@blendn.app." (starts as before) |
-| the same five | 403 | `FORBIDDEN` | `ACCOUNT_STAFF` | "This app is for attendees. Organizers, venue owners and sponsors sign in at the dashboard." |
-| the same five, an account stamped as known to be under 18 | 403 | `FORBIDDEN` | `AGE_RESTRICTED` | "Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app." |
+| `signin` (an attendee's account), `google`, `apple`, `refresh`, `session` | 403 | `FORBIDDEN` | `ACCOUNT_SUSPENDED` | "This account has been suspended. Reason: <category>. To appeal, write to grievance@blendn.app." (starts as before) |
+| `google`, `apple`, `refresh`, `session` | 403 | `FORBIDDEN` | `ACCOUNT_STAFF` | "This app is for attendees. Organizers, venue owners and sponsors sign in at the dashboard." |
+| the five of the first row, an account stamped as known to be under 18 | 403 | `FORBIDDEN` | `AGE_RESTRICTED` | "Blend’n is for people 18 and over. If your date of birth is wrong, write to grievance@blendn.app." |
 | `google`, `apple` | 401 | `ACCOUNT_DELETED` | `ACCOUNT_DELETED` | "Account not found" |
 | `session` | 404 | `NOT_FOUND` | `ACCOUNT_DELETED` | "User not found" |
 | `refresh`, a signed unexpired token of a deleted account | 401 | `ACCOUNT_DELETED` | `ACCOUNT_DELETED` | "Invalid or expired refresh token" |
@@ -223,8 +230,8 @@ the new code in `errorCode` as well, and `reasonCode` repeats it.
 app in the field: it matches `FORBIDDEN`, `AGE_RESTRICTED`, `NOT_FOUND` elsewhere,
 `RATE_LIMITED` and a few room codes), so nothing it does depends on the old value.
 
-`signin` with a password never says `ACCOUNT_DELETED`: it is the generic 401
-`UNAUTHORIZED` "Invalid email or password", so it still confirms nothing. A
+`signin` with a password never says `ACCOUNT_DELETED` or `ACCOUNT_STAFF`: it is the
+generic 401 `UNAUTHORIZED` "Invalid email or password", so it still confirms nothing. A
 forged or expired refresh token learns no reason: `UNAUTHORIZED`, no `reasonCode`. Signing
 out **one** device, a rotation and an old token with no recorded reason are also
 plain `UNAUTHORIZED`.
@@ -245,7 +252,9 @@ later is still told why. `revoked_reason` is limited by a CHECK to those two
 values. A refresh and a sign-out-everywhere are serialised on the account's row
 (`FOR SHARE` against `FOR NO KEY UPDATE`): a refresh in flight can never leave a
 live session behind a sign-out, and sign-out reads its stamp only once it holds
-the lock, so no access token issued before the commit outlives it.
+the lock, so no access token issued before the commit outlives it. A reuse that
+ends every session takes the same lock, so the session a refresh is storing at
+that moment ends too.
 
 A token that was already rotated out (revoked, no reason, still inside the reuse
 grace) is ended too: `endPhoneSessions` also stamps the reason on revoked,
