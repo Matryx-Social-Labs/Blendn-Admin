@@ -6,6 +6,7 @@
  * (`support/two-buckets.ts`), so what a test reads back is where a file is.
  */
 import { db as appDb } from "@/lib/db"
+import { pullPhoto } from "@/lib/photos"
 import { returnPhotos } from "@/lib/under-18-photos"
 import { correctRun } from "@/scripts/under-18-accounts"
 
@@ -111,6 +112,42 @@ describe("the way back, for an account that is not locked any more", () => {
     expect(back.failed).toHaveLength(p.names.length)
     expect(p.filesIn(PRIVATE)).toEqual(p.names)
     expect(p.filesIn(PUBLIC)).toEqual([])
+  })
+
+  it("leaves a photo private that moderation pulls while it is on its way", async () => {
+    const p = await person("back-pulled", PRIVATE)
+    let pulled = false
+    store.on = async (call) => {
+      if (pulled || call.op !== "Copy" || call.key !== p.key("second")) return
+      pulled = true
+      // The whole pull, which finds nothing public to withdraw yet.
+      await pullPhoto(p.url("second"), p.id)
+    }
+
+    const back = await returnPhotos(p.id)
+
+    expect(pulled).toBe(true)
+    expect(back.failed).toEqual([expect.stringContaining(p.key("second"))])
+    expect(p.filesIn(PUBLIC)).toEqual(["avatar", "blur", "main", "third"])
+    expect(bytesOf(p, PRIVATE)).toEqual([file("second")])
+  })
+
+  it("publishes nothing of an account that is deleted while it runs", async () => {
+    const p = await person("back-deleted", PRIVATE)
+    let deleted = false
+    store.on = async (call) => {
+      if (deleted || call.op !== "Copy") return
+      deleted = true
+      await db.user.update({ where: { id: p.id }, data: { deletedAt: new Date() } })
+    }
+
+    const back = await returnPhotos(p.id)
+
+    expect(deleted).toBe(true)
+    expect(back.returned).toEqual([])
+    expect(p.filesIn(PUBLIC)).toEqual([])
+    // The one on its way came back; the others were never copied.
+    expect(store.calls.filter((c) => c.op === "Copy" && c.bucket === PUBLIC)).toHaveLength(1)
   })
 
   it("answers with the account's id, and does not throw, when its row cannot be read", async () => {
