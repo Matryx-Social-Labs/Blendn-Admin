@@ -29,7 +29,8 @@ import { readJson } from "@/lib/api-input"
 /**
  * A refused refresh token, with the reason when its holder may be told one
  * (`refusedRefreshReason`). A token the suspension ended is that account's own,
- * so its holder is told the category and where to appeal.
+ * so its holder is told the category and where to appeal. Awaited where it is
+ * returned: a read that fails in here is the route's 500.
  */
 async function refusedRefresh(token: string) {
   const refused = await refusedRefreshReason(token)
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
     return rateLimitResult
   }
 
+  let accountId: string | null = null
   try {
     const body = await readJson(request)
 
@@ -68,7 +70,7 @@ export async function POST(request: NextRequest) {
      * stands between the owner's phone and the reuse check below.
      * Only a token we signed names an account, so a made-up one opens no counter.
      */
-    const accountId = refreshTokenAccount(oldRefreshToken)
+    accountId = refreshTokenAccount(oldRefreshToken)
     const accountLimited =
       accountId &&
       (await rateLimit(
@@ -79,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     // Verify the refresh token
     const decoded = await verifyRefreshToken(oldRefreshToken, installationId)
-    if (!decoded) return refusedRefresh(oldRefreshToken)
+    if (!decoded) return await refusedRefresh(oldRefreshToken)
 
     // Check if user still exists
     const user = await db.user.findUnique({
@@ -184,14 +186,17 @@ export async function POST(request: NextRequest) {
       return { kind: "ok" } as const
     })
     if (outcome.kind === "blocked") return accountBlockedResponse(outcome.reason, outcome.owner)
-    if (outcome.kind === "ended") return refusedRefresh(oldRefreshToken)
+    if (outcome.kind === "ended") return await refusedRefresh(oldRefreshToken)
 
     return successResponse({
       accessToken,
       refreshToken,
     })
   } catch (error) {
-    logger.error("Token refresh error", { error: error instanceof Error ? error.message : String(error) })
+    logger.error("Token refresh error", {
+      userId: accountId,
+      error: error instanceof Error ? error.message : String(error),
+    })
     return serverErrorResponse("Failed to refresh token")
   }
 }
