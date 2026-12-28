@@ -290,7 +290,7 @@ describe("touch, push, hit, slap, shove, kick and spike are cues when done to so
     // One line for each form of slap, shove, kick and spike.
     "don't let him slap her",
     "he slaps people for fun",
-    "some guy slapped my friend",
+    "some guy slapped a girl",
     "he keeps slapping girls",
     "they shove people to get past",
     "he shoves everyone near the stage",
