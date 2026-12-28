@@ -12,7 +12,7 @@ import bcrypt from "bcryptjs"
  */
 jest.mock("jose", () => ({ jwtVerify: jest.fn(), createRemoteJWKSet: jest.fn() }))
 import { signRefreshToken, storeRefreshToken, STAFF_MESSAGE } from "@/lib/mobile-auth"
-import { cleanup, closeDb, db, makeUser } from "./helpers"
+import { cleanup, closeDb, db, makeUser, testId } from "./helpers"
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const signinRoute = require("@/app/api/mobile/auth/signin/route") as typeof import("@/app/api/mobile/auth/signin/route")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -20,7 +20,10 @@ const refreshRoute = require("@/app/api/mobile/auth/refresh/route") as typeof im
 
 const PASSWORD = "orchard-lantern-quiet-42"
 const users: string[] = []
+const orgs: string[] = []
 afterAll(async () => {
+  await db.organisation_members.deleteMany({ where: { org_id: { in: orgs } } })
+  await db.organisations.deleteMany({ where: { id: { in: orgs } } })
   await cleanup(users, [])
   await closeDb()
 })
@@ -44,15 +47,34 @@ async function withPassword(label: string, role: "attendee" | "organizer" | "ven
 }
 
 describe("sign-in", () => {
-  it("refuses every staff role with the right password, and says where to go", async () => {
-    let n = 0
-    for (const role of ["organizer", "venue_owner", "sponsor", "app_admin"] as const) {
-      const { email } = await withPassword(`aoa-${role}`, role)
-      // A fresh address per call keeps the per-network limiter out of the way.
-      const res = await signinRoute.POST(post("/api/mobile/auth/signin", { email, password: PASSWORD }, `10.9.0.${++n}`))
-      expect(res.status).toBe(403)
-      expect((await res.json()).error).toBe(STAFF_MESSAGE)
-    }
+  let n = 0
+  const answer = async (email: string, password: string) => {
+    // A fresh address per call keeps the per-network limiter out of the way.
+    const res = await signinRoute.POST(post("/api/mobile/auth/signin", { email, password }, `10.9.1.${++n}`))
+    return [res.status, await res.json()]
+  }
+  const expectOneAnswer = async (email: string) => {
+    const generic = [401, { success: false, error: "Invalid email or password", errorCode: "UNAUTHORIZED" }]
+    expect([await answer(email, PASSWORD), await answer(email, "wrong-guess")]).toEqual([generic, generic])
+  }
+
+  it.each(["organizer", "venue_owner", "sponsor", "app_admin"] as const)("gives every %s account one answer, whatever the password", async (role) => {
+    await expectOneAnswer((await withPassword(`aoa-${role}`, role)).email)
+  })
+
+  it.each(["suspended", "stamped as under 18"])("gives an organizer's account that is also %s the same answer", async (state) => {
+    const { id, email } = await withPassword("aoa-also", "organizer")
+    if (state === "suspended") await db.user.update({ where: { id }, data: { suspended_at: new Date() } })
+    else await db.profiles.create({ data: { id, name: "Also", onboarded: true, age: 16, under_18_since: new Date() } })
+    await expectOneAnswer(email)
+  })
+
+  it("signs in an attendee who is a member of an organisation", async () => {
+    const { id, email } = await withPassword("aoa-member", "attendee")
+    const org = await db.organisations.create({ data: { display_name: testId("Aoa Org"), kind: "company", status: "verified" } })
+    orgs.push(org.id)
+    await db.organisation_members.create({ data: { org_id: org.id, user_id: id, role: "staff" } })
+    expect((await answer(email, PASSWORD))[0]).toBe(200)
   })
 
   it("still signs in an attendee", async () => {
