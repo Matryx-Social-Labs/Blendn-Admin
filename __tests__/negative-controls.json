@@ -869,7 +869,7 @@
     },
     "notification-content-retention.test.ts": {
       "guards": "notifications.body is redacted for content-bearing kinds, on both the single and bulk insert",
-      "mutation": "Replace both `body: storedBodyFor(data.type, body, data)` with `body,`",
+      "mutation": "Replace both `body: storedBodyFor(data, body)` with `body,`",
       "observed": "2 failing: 'both the single and the bulk insert redact' and 'neither insert passes the raw body through'. NOTE: before these two assertions existed the control passed green, which is what prompted adding them.",
       "date": "2026-08-20"
     },
@@ -3741,7 +3741,7 @@
     },
     "crew-bell-lines.itest.ts": {
       "guards": "SCRUM-1816: a crew's line in the bell (notifications.body of kind crew_here) says how many of the crew are in, or that somebody in it wants to go together, on both inserts and through GET /notifications, while the push says who. \"Hold to Blend’n when you get there.\" is on the line only where it is on the push. The lines read the same after a member deletes their account or is locked as known to be under 18. Migration 20261225120000_crew_bell_lines_say_how_many gives every line already stored the words storedBodyFor writes, keeps the rest of the row, touches no other kind, and changes 0 rows the second time.",
-      "mutation": "M1816a recordBulk stores the push's body as it is. M1816b recordNotification stores the push's body as it is. M1816c crewLine without its plan. M1816d crewLine never ends with HOLD_WHEN_THERE. M1816e the migration without `kind = 'crew_here'`. M1816f the migration's list of a crew's lines is '^$', so every line of a crew is written again. M1816g both inserts call storedBodyFor without the row's data.",
+      "mutation": "M1816a recordBulk stores the push's body as it is. M1816b recordNotification stores the push's body as it is. M1816c crewLine without its plan. M1816d crewLine never ends with HOLD_WHEN_THERE. M1816e the migration without `kind = 'crew_here'`. M1816f the migration's list of a crew's lines is '^$', so every line of a crew is written again. M1816g both inserts give storedBodyFor the row's type alone, not its data.",
       "observed": "Not run yet.",
       "date": "2026-12-25"
     }

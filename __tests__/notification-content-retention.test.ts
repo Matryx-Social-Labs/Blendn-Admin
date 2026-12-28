@@ -51,17 +51,17 @@ const DAY = 24 * 60 * 60 * 1000
 
 describe("the stored row does not keep what somebody wrote", () => {
   it("redacts a private message", () => {
-    expect(storedBodyFor("private_message", "meet me by the bar in 5")).toBe("Sent you a message")
+    expect(storedBodyFor({ type: "private_message" }, "meet me by the bar in 5")).toBe("Sent you a message")
   })
 
   it("redacts a room message, sender prefix and all", () => {
-    expect(storedBodyFor("group_message", "Cosmic Panda: anyone near the door?")).toBe(
+    expect(storedBodyFor({ type: "group_message" }, "Cosmic Panda: anyone near the door?")).toBe(
       "New message in the room"
     )
   })
 
   it("redacts an announcement", () => {
-    expect(storedBodyFor("announcement", "Last orders in 20 minutes")).toBe(
+    expect(storedBodyFor({ type: "announcement" }, "Last orders in 20 minutes")).toBe(
       "Posted an announcement"
     )
   })
@@ -72,21 +72,21 @@ describe("the stored row does not keep what somebody wrote", () => {
      * real information from the bell and gain nothing — there is nobody's
      * writing in them to protect.
      */
-    expect(storedBodyFor("match", "Someone you liked has liked you back.")).toBe(
+    expect(storedBodyFor({ type: "match" }, "Someone you liked has liked you back.")).toBe(
       "Someone you liked has liked you back."
     )
-    expect(storedBodyFor("event_update", "This event has been cancelled")).toBe(
+    expect(storedBodyFor({ type: "event_update" }, "This event has been cancelled")).toBe(
       "This event has been cancelled"
     )
-    expect(storedBodyFor("reveal_request", "A match wants to see who you are.")).toBe(
+    expect(storedBodyFor({ type: "reveal_request" }, "A match wants to see who you are.")).toBe(
       "A match wants to see who you are."
     )
   })
 
   it("never returns the original text for a content-bearing kind", () => {
     const secret = "my address is 12 Church St"
-    for (const kind of ["private_message", "group_message", "announcement"]) {
-      expect(storedBodyFor(kind, secret)).not.toContain("Church")
+    for (const type of ["private_message", "group_message", "announcement"] as const) {
+      expect(storedBodyFor({ type }, secret)).not.toContain("Church")
     }
   })
 })
@@ -94,7 +94,7 @@ describe("the stored row does not keep what somebody wrote", () => {
 describe("a crew's line in the bell says how many, the push says who (SCRUM-1816)", () => {
   const HOLD = " Hold to Blend’n when you get there."
   const PLAN = "Someone in your crew wants to go together. Open the crew to see the night."
-  const line = (body: string, data: Record<string, string | undefined> = {}) => storedBodyFor("crew_here", body, { type: "crew_here", ...data })
+  const line = (body: string, data: Record<string, string | undefined> = {}) => storedBodyFor({ type: "crew_here", ...data }, body)
 
   it.each([
     ["a plan", "Priya wants to go together. Open the crew to see the night.", { kind: "crew_plan" }, PLAN],
@@ -110,9 +110,8 @@ describe("a crew's line in the bell says how many, the push says who (SCRUM-1816
     expect(line(`Priya and Arjun are in.${HOLD}`, { count })).toBe(`1 of your crew is in.${HOLD}`)
   })
 
-  it("says one is in when there is no count, and with no data at all", () => {
+  it("says one is in when there is no count", () => {
     expect(line("Priya is in.")).toBe("1 of your crew is in.")
-    expect(storedBodyFor("crew_here", "Priya is in.")).toBe("1 of your crew is in.")
   })
 
   it("is one of the lines the migration of the stored ones knows, whatever the count", () => {

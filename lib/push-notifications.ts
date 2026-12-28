@@ -468,9 +468,9 @@ export const HOLD_WHEN_THERE = " Hold to Blend’n when you get there."
  * words here need a migration for the lines already stored, as
  * 20261225120000_crew_bell_lines_say_how_many was.
  */
-function crewLine(body: string, data?: NotificationData): string {
-  if (data?.kind === "crew_plan") return "Someone in your crew wants to go together. Open the crew to see the night."
-  const count = data?.count?.match(/^[1-9][0-9]{0,3}$/)?.[0] ?? "1"
+function crewLine(data: NotificationData, body: string): string {
+  if (data.kind === "crew_plan") return "Someone in your crew wants to go together. Open the crew to see the night."
+  const count = data.count?.match(/^[1-9][0-9]{0,3}$/)?.[0] ?? "1"
   return `${count} of your crew ${count === "1" ? "is" : "are"} in.${body.endsWith(HOLD_WHEN_THERE) ? HOLD_WHEN_THERE : ""}`
 }
 
@@ -491,15 +491,15 @@ function crewLine(body: string, data?: NotificationData): string {
  * Deliberately not applied to the push itself: changing what renders on a lock
  * screen is a product decision, and this is a storage bug.
  */
-export function storedBodyFor(kind: string, body: string, data?: NotificationData): string {
-  if (!CONTENT_BEARING.has(kind)) return body
-  switch (kind) {
+export function storedBodyFor(data: NotificationData, body: string): string {
+  if (!CONTENT_BEARING.has(data.type)) return body
+  switch (data.type) {
     case "private_message":
       return "Sent you a message"
     case "group_message":
       return "New message in the room"
     case "crew_here":
-      return crewLine(body, data)
+      return crewLine(data, body)
     default:
       return "Posted an announcement"
   }
@@ -548,7 +548,7 @@ async function recordNotification(
         user_id: userId,
         kind: data.type as never,
         title,
-        body: storedBodyFor(data.type, body, data),
+        body: storedBodyFor(data, body),
         data: data as object,
         held_until: heldUntil,
       },
@@ -690,7 +690,7 @@ async function recordBulk(
           user_id: userId,
           kind: payload.type as never,
           title,
-          body: storedBodyFor(payload.type, body, payload),
+          body: storedBodyFor(payload, body),
           data: payload as object,
           held_until: holds.get(userId) ?? null,
         })),

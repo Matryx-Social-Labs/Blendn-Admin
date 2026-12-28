@@ -195,7 +195,7 @@ it("the stored lines take the same words, and a second run changes nothing", asy
     expect(after.get(id)!.rest).toEqual(before.get(id)!.rest)
     // The same words as a line stored from now on.
     const said = becomes === PLAN ? { kind: "crew_plan" } : { count: becomes.split(" ")[0] }
-    expect(storedBodyFor("crew_here", was, { type: "crew_here", ...said })).toBe(becomes)
+    expect(storedBodyFor({ type: "crew_here", ...said }, was)).toBe(becomes)
   }
   for (const { id } of kept) expect(after.get(id)).toEqual(before.get(id))
   expect(await toChange()).toBe(0)
