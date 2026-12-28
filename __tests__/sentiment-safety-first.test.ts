@@ -148,6 +148,9 @@ describe("a cued line is read alone: nobody else's text is in its call", () => {
     "who's watching the fight tonight",
     "fighting with the wifi lol",
     "followed me back on insta",
+    "they kicked us out at 11",
+    "nice kicks man",
+    "drink prices have spiked",
   ])("writes what the model says for %s, alone, and no safety label", async (text) => {
     // Mutation control: a sticky cue overruled the model and made each a moderation flag.
     expect(hasSafetyCue(text)).toBe(true)
@@ -237,7 +240,7 @@ describe("the lexicon settles neutral only for English it can read (SCRUM-1069)"
   })
 })
 
-describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () => {
+describe("touch, push, hit, slap, shove, kick and spike are cues when done to somebody (SCRUM-1439, SCRUM-1662)", () => {
   // Negative control (origin/dev 9ed36c3e): none was a cue.
   it.each([
     "don't let him touch my friend",
@@ -284,6 +287,60 @@ describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () =
     "someone touched your sister",
     "he pushed our brother",
     "they hit their friends",
+    // One line for each form of slap, shove, kick and spike.
+    "don't let him slap her",
+    "he slaps people for fun",
+    "some guy slapped a girl",
+    "he keeps slapping girls",
+    "they shove people to get past",
+    "he shoves everyone near the stage",
+    "a man shoved me",
+    "they are shoving into us at the front",
+    "he will kick someone",
+    "he kicks his girlfriend when she talks",
+    "she got kicked by some guy",
+    "he keeps kicking my friend",
+    "they spike girls here",
+    "he spikes people",
+    "someone spiked her",
+    "a guy is spiking women",
+    // A slap, like a touch, is also a cue on what is mine.
+    "don't let him slap my leg",
+    "he slaps my leg",
+    "he slapped my bum",
+    "he keeps slapping my waist",
+    // With a drink on either side, "spiked" needs nobody named: one line for each word for one, on each side.
+    "someone spiked my drink",
+    "they are spiking the drinks",
+    "he tried to spike my drink",
+    "he spikes drinks",
+    "i think my drink was spiked",
+    "my drink tasted odd, i think it was spiked",
+    "someone is spiking beer",
+    "the beers were spiked",
+    "the wine was spiked",
+    "the cocktail was spiked",
+    "watch it, those cocktails are spiked",
+    "that shot was spiked",
+    "the shots are spiked",
+    "they spiked the water",
+    "he spiked a glass",
+    "the cup was spiked",
+    "that bottle is spiked",
+    "the drinks are spiked",
+    "the water was spiked",
+    "my glass got spiked",
+    "watch your drink, people are spiking",
+    "that's my drink, did he spike it",
+    "he spiked the birthday girl's drink",
+    "they spiked the beers",
+    "they spike wine here",
+    "he spiked the cocktail",
+    "they spiked the cocktails",
+    "someone spiked a shot",
+    "they spiked the shots",
+    "he spiked my cup",
+    "he spiked that bottle",
   ])("%s", (text) => {
     expect(hasSafetyCue(text)).toBe(true)
     expect(classifyWithLexicon(text)).toBeNull()
@@ -309,15 +366,47 @@ describe("touch, push and hit are cues when done to somebody (SCRUM-1439)", () =
     "this is shit guys",
     "this song hits different",
     "it was a hit",
+    "kick off at 9",
+    "it kicks off in ten minutes",
+    "the bass kicks so hard",
+    "lets kick back after this",
+    "get a kick out of this dj",
+    "free kick, come on",
+    "this song slaps",
+    "slap a sticker on it",
+    "slap on some sunscreen",
+    "shove your bag under the table",
+    "shove over a bit",
+    "prices spiked tonight",
+    "get me a beer. prices spiked again",
+    "love the spiked hair",
+    "get me a beer! prices spiked again",
+    "who wants a beer? prices spiked again",
+    "the drinks were fine until the temperature spiked",
+    "love the spiked hair. get a drink",
+    "love the spiked hair! drinks after",
+    "who has the spiked hair? my drink is there",
+    "love the spiked hair on that bartender pouring our drinks",
   ])("is not a cue in: %s", (text) => {
     expect(hasSafetyCue(text)).toBe(false)
     expect(lexiconFallback(text).category).not.toBe("safety_conduct")
   })
 
-  it.each(["that guy, he keeps touching", "someone just got pushed near the stage", "she was hit", "a girl got pushed, it was awful"])(
-    "with nobody named after it, is left for the model and never settled: %s",
-    (text) => {
-      expect(classifyWithLexicon(text)).toBeNull()
-    }
-  )
+  it.each([
+    "that guy, he keeps touching",
+    "someone just got pushed near the stage",
+    "she was hit",
+    "a girl got pushed, it was awful",
+    "she was slapped",
+    "a girl got shoved, it was awful",
+    "that guy, he keeps kicking",
+    "that guy, he keeps slapping",
+    "that guy tries to shove in",
+    "i think i got spiked",
+    // "Kick off" is a start time or a fight: one place in its room's call, never one of its own.
+    "what time does it kick off",
+    "it's kicking off outside",
+  ])("with nobody named after it, is left for the model and never settled: %s", (text) => {
+    expect(classifyWithLexicon(text)).toBeNull()
+  })
 })
