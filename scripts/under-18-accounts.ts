@@ -44,9 +44,10 @@ import { returnPhotos } from "../lib/under-18-photos"
  * with an audit row whose actor is the `app_admin` named by `--by`, carrying
  * when the account was stamped and never the date. Once that has committed,
  * the account's photo files go back to their public addresses
- * (`returnPhotos`, lib/under-18-photos.ts). A file that did not is printed and
- * the run ends with exit code 1: the private copy is kept, and the same
- * command again tries it again.
+ * (`returnPhotos`, lib/under-18-photos.ts). A file that did not is printed
+ * with why and the run ends with exit code 1: the private copy is kept, and
+ * the same command again tries it again. Not when it says the account is
+ * locked again: the same command would lift that lock too, so look first.
  *
  * Output is counts, user ids and photo storage keys only: no name, email,
  * phone or birth date.
@@ -297,7 +298,7 @@ async function main() {
       const photos = await correctRun(db, { ...command }, now)
       console.log(`corrected: ${command.userId} (birth date set, stamp cleared, audit row written)`)
       printIds("photo files back at their public address", photos.returned)
-      printIds("photo files NOT back (run the same command again)", photos.failed)
+      printIds("photo files NOT back (see --correct in the header before running it again)", photos.failed)
       if (photos.failed.length > 0) process.exitCode = 1
       return
     }
