@@ -481,6 +481,7 @@ describe("the words for harm done to somebody are cues, and their everyday uses 
     "he keeps touchin my friend",
     "he keeps slappin people",
     "he keeps slappin' people",
+    "he keeps slappin’ people",
     "he keeps draggin girls out",
     "he keeps hittin on me",
     "don't like him touchin my waist",
