@@ -781,7 +781,7 @@ registry.registerPath({
   tags: ["Mobile Notifications"],
   summary: "Register push notification token",
   description:
-    "`channelSet: 2` says this build has the Android channels `matches`, `crew` and `after-the-night`; a push to it is filed under one channel per kind, and `event_changed` is sent as itself. Without it the push is exactly what it always was (`event_changed` goes as `event_update`).",
+    "The token is stored only for a session that is still good at that moment; otherwise it is a 401 and nothing is stored. `channelSet: 2` says this build has the Android channels `matches`, `crew` and `after-the-night`; a push to it is filed under one channel per kind, and `event_changed` is sent as itself. Without it the push is exactly what it always was (`event_changed` goes as `event_update`).",
   security: bearerAuth,
   request: {
     body: { content: { "application/json": { schema: NotificationTokenRequestSchema } } },

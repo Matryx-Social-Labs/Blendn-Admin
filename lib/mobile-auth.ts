@@ -607,11 +607,11 @@ export function extractBearerToken(
 
 /**
  * Get authenticated user from request
- * Returns null if not authenticated
+ * Returns null if not authenticated. `issuedAt` is the access token's `iat`, in seconds.
  */
 export async function getAuthenticatedUser(
   request: Request
-): Promise<{ userId: string; email: string } | null> {
+): Promise<{ userId: string; email: string; issuedAt: number } | null> {
   const authHeader = request.headers.get("Authorization")
   const token = extractBearerToken(authHeader)
 
@@ -650,6 +650,7 @@ export async function getAuthenticatedUser(
   return {
     userId: decoded.userId,
     email: decoded.email,
+    issuedAt: decoded.iat,
   }
 }
 

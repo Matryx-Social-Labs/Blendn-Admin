@@ -2,6 +2,7 @@ import { Expo } from "expo-server-sdk"
 
 import { db } from "./db"
 import { logger } from "./logger"
+import { accountBlockReason } from "./mobile-auth"
 import { hit, StoreUnavailable } from "./rate-limit-store"
 
 /**
@@ -39,7 +40,7 @@ const MOVE_WINDOW_MS = 60 * 60 * 1000
 /** No real Expo token is near this. */
 const MAX_TOKEN_CHARS = 200
 
-export type Registered = { ok: true } | { ok: false; reason: "not_a_token" | "too_many_moves" | "unavailable" }
+export type Registered = { ok: true } | { ok: false; reason: "not_a_token" | "session_ended" | "too_many_moves" | "unavailable" }
 
 /** The two spellings Expo issues, with something inside the brackets. */
 const EXPO_TOKEN_SHAPE = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/
@@ -50,7 +51,8 @@ export function isRegisterableToken(token: string): boolean {
 }
 
 export async function registerPushToken(
-  userId: string,
+  /** Whose session registers it, and when its access token was issued (`getAuthenticatedUser`). */
+  { userId, issuedAt }: { userId: string; issuedAt: number },
   token: string,
   platform: "ios" | "android",
   /** Which Android channels this install created; only written when the app says (an older build must not lose it). */
@@ -68,9 +70,31 @@ export async function registerPushToken(
    *   2. Otherwise lock the holder's row. Own row: refresh it. Somebody else's:
    *      that is a move -- limited per caller, and refused with the row
    *      untouched when over.
+   *
+   * And only for a session that is still good, read under the account's row first
+   * (SCRUM-1873). Signing out everywhere, a password change, a suspension and an
+   * erasure take that row before they delete push tokens, so one of two holds:
+   * this committed first and they delete the row it stored, or they did, and
+   * nothing is stored. A token issued in the second of the stamp is refused, as
+   * `recentlyBlocked` refuses it.
    */
   const outcome: Registered & { movedFrom?: string } = await db
     .$transaction(async (tx): Promise<Registered & { movedFrom?: string }> => {
+    await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId} FOR SHARE`
+    const account = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        deletedAt: true,
+        suspended_at: true,
+        role: true,
+        mobile_sessions_revoked_at: true,
+        profile: { select: { under_18_since: true } },
+      },
+    })
+    const endedAt = account?.mobile_sessions_revoked_at
+    if (accountBlockReason(account) || (endedAt && issuedAt * 1000 <= endedAt.getTime())) return { ok: false, reason: "session_ended" }
+
     const now = new Date()
     for (let attempt = 0; attempt < 3; attempt++) {
       const created = await tx.$queryRaw<{ id: string }[]>`
