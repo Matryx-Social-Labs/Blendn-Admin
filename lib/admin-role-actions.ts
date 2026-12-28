@@ -20,7 +20,8 @@ import {
 import { canPublish } from "@/lib/geofence-input"
 import { updateEventTracked } from "@/lib/event-change"
 import { notifyEventCancelled } from "@/lib/services/event-notifications.service"
-import type { user_role, event_status } from "@prisma/client"
+import { event_status, type user_role } from "@prisma/client"
+import { enumFrom } from "@/lib/decision"
 import { realEventsWhere } from "./event-kind"
 
 export interface RoleUser {
@@ -242,8 +243,9 @@ export async function createRoleUser(
   return { name, email: address, password: plainPassword }
 }
 
-export async function updateEventStatus(eventId: string, status: event_status) {
+export async function updateEventStatus(eventId: string, statusArg: event_status) {
   const admin = await requireAdmin()
+  const status = enumFrom(event_status, statusArg, "Choose a status from the list.")
 
   const before = await db.events.findUnique({
     where: { id: eventId },

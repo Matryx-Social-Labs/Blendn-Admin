@@ -122,7 +122,8 @@ Value  blendn-verify=<token>
 ```
 
 The email fallback exists for venues who cannot edit their own DNS: a token
-sent to `admin@` / `postmaster@` / `webmaster@` / `hostmaster@` at that domain.
+sent to `admin@` / `postmaster@` / `webmaster@` / `hostmaster@` at that domain,
+at most 5 a day per domain and 20 a day per organisation.
 Weaker, but those addresses are not self-serve either. It will **only** ever
 target a role address — sending to an address the claimant types in would
 verify nothing at all.
@@ -161,7 +162,9 @@ company, not a way to mint a login.
 ## Request to join
 
 Someone with an address on a verified domain can ask for access. **The org's
-own admin approves**, not the platform, and always at `staff`.
+own admin approves**, not the platform, and always at `staff`. The address has to
+be confirmed (`User.emailVerified`), both to ask and to be approved; anyone else
+comes in by an emailed invite.
 
 Auto-join was rejected: a verified domain proves the company owns the domain,
 not that every address on it should reach the dashboard. Granting more than

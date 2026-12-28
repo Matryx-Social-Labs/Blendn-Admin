@@ -32,7 +32,8 @@ import {
   domainVerifyEmail,
   emailConfigured,
 } from "@/lib/email"
-import type { org_role } from "@prisma/client"
+import { org_role } from "@prisma/client"
+import { enumFrom } from "@/lib/decision"
 import { activeMembership } from "@/lib/org-membership"
 import { endMembership } from "@/lib/membership-end"
 import { hit } from "@/lib/rate-limit-store"
@@ -249,6 +250,10 @@ const INVITES_PER_HOUR = { max: 20, windowMs: 60 * 60 * 1000 }
 const INVITES_PER_DAY = { max: 50, windowMs: 24 * 60 * 60 * 1000 }
 /** And per organisation: its admins' windows add up, and an admin can make more admins. */
 const ORG_INVITES_PER_DAY = { max: 100, windowMs: 24 * 60 * 60 * 1000 }
+/** Domain verification emails, per domain and per organisation: they go to a mailbox nobody has proved is theirs. */
+const DOMAIN_EMAILS_PER_DAY = { max: 5, windowMs: 24 * 60 * 60 * 1000 }
+const ORG_DOMAIN_EMAILS_PER_DAY = { max: 20, windowMs: 24 * 60 * 60 * 1000 }
+const NOT_A_ROLE = "Choose owner, admin or staff."
 /** Unanswered invites one organisation may have out at once. */
 const MAX_PENDING_INVITES = 50
 
@@ -285,10 +290,11 @@ export interface InviteResult {
 export async function inviteMember(
   orgId: string,
   email: string,
-  role: org_role,
+  roleArg: org_role,
   reason?: string
 ): Promise<InviteResult> {
   const { user, role: myRole } = await requireOrgRole(orgId, (p) => p.canManageMembers)
+  const role = enumFrom(org_role, roleArg, NOT_A_ROLE)
   // Razorpay's reviewer emails nobody (lib/review-demo-org.ts).
   if (await isRazorpayReviewOrg(orgId)) throw new Refusal(REVIEW_ORG_REFUSAL)
 
@@ -451,8 +457,10 @@ export async function revokeInvite(orgId: string, inviteId: string): Promise<voi
   revalidatePath("/dashboard/organisation")
 }
 
-export async function setMemberRole(orgId: string, memberId: string, role: org_role): Promise<void> {
+export async function setMemberRole(orgId: string, memberId: string, roleArg: org_role): Promise<void> {
   const { user, role: myRole } = await requireOrgRole(orgId, (p) => p.canManageMembers)
+  if (!isUuid(memberId)) throw new Refusal("Not a member of this organisation")
+  const role = enumFrom(org_role, roleArg, NOT_A_ROLE)
 
   const member = await db.organisation_members.findFirst({
     where: { id: memberId, org_id: orgId },
@@ -669,6 +677,15 @@ export async function sendDomainVerifyEmail(
     return { ok: false, message: "Email is not configured. Use the DNS record instead." }
   }
 
+  // Counted here, after every refusal that sends nothing. By domain, not claim, so removing and claiming it again
+  // starts no new window.
+  if (
+    (await hit(`domain-email:domain-day:${row.domain}`, DOMAIN_EMAILS_PER_DAY.windowMs)).count > DOMAIN_EMAILS_PER_DAY.max ||
+    (await hit(`domain-email:org-day:${orgId}`, ORG_DOMAIN_EMAILS_PER_DAY.windowMs)).count > ORG_DOMAIN_EMAILS_PER_DAY.max
+  ) {
+    return { ok: false, message: "That’s all the verification emails for today. Try again tomorrow, or use the DNS record." }
+  }
+
   /*
    * A fresh secret, never the TXT value.
    *
@@ -740,9 +757,13 @@ export async function decideJoinRequest(
 
   const request = await db.organisation_join_requests.findFirst({
     where: { id: requestId, org_id: orgId, status: "pending" },
-    select: { id: true, user_id: true },
+    select: { id: true, user_id: true, user: { select: { emailVerified: true } } },
   })
   if (!request) throw new Refusal("Request not found")
+  // Asked again here: a request can be older than the check at the door.
+  if (approve && !request.user.emailVerified) {
+    throw new Refusal("They haven’t confirmed that email address. Decline this and invite them by email instead.")
+  }
 
   await db.$transaction(async (tx) => {
     await tx.organisation_join_requests.update({

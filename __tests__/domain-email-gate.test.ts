@@ -23,12 +23,14 @@ jest.mock("@/lib/email", () => ({
 }))
 
 import { sendDomainVerifyEmail } from "@/lib/org-actions"
+import { resetMemoryStore } from "@/lib/rate-limit-store"
 
 const ORG = "11111111-1111-4111-8111-111111111111"
 const DOMAIN = { id: "dom_1", domain: "acme.com", verified_at: null }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  resetMemoryStore()
   mockAuth.mockResolvedValue({ user: { id: "u1", role: "organizer" } })
   mockDb.organisation_members.findFirst.mockResolvedValue({ org_id: ORG, role: "owner" })
   mockDb.organisation_members.findUnique.mockResolvedValue({ role: "owner" })
