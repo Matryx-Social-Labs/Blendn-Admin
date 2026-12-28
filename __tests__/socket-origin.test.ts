@@ -26,4 +26,22 @@ describe("socketOriginAllowed", () => {
     expect(socketOriginAllowed("null", "x.test", allowed)).toBe(false)
     expect(socketOriginAllowed("https://x.test", undefined, allowed)).toBe(false)
   })
+
+  // SCRUM-1837. The same-host rule also compares the scheme.
+  it.each<[page: string, forwardedProto: string | undefined, passes: boolean]>([
+    ["https", "https", true],
+    ["http", "https", false],
+    ["http", "HTTPS", false],
+    ["http", "https,http", false],
+    ["http", "https , http", false],
+    ["http", "http,https", true],
+    ["http", "http", true],
+    ["https", "http", true],
+    ["http", undefined, true],
+  ])("own host, %s page, x-forwarded-proto %s: %s", (page, forwardedProto, passes) => {
+    expect(socketOriginAllowed(`${page}://x.test`, "x.test", allowed, forwardedProto)).toBe(passes)
+  })
+  it("asks the allow-list first, whatever the scheme", () => {
+    expect(socketOriginAllowed("http://localhost:3000", "localhost:3000", ["http://localhost:3000"], "https")).toBe(true)
+  })
 })
