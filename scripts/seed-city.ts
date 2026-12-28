@@ -176,7 +176,7 @@ export type Retirable = { id: string; slug: string; title: string; status: strin
 /** Of `eventIds`, those a real person (`realPersonWhere`) checked in to, RSVPed to or wrote in the room of. */
 export async function eventsWithRealGuests(db: Omit<RetireDb, "events">, eventIds: string[]): Promise<string[]> {
   if (eventIds.length === 0) return []
-  const user = realPersonWhere
+  const user = realPersonWhere()
   const [checkIns, rsvps, rooms] = await Promise.all([
     db.event_check_ins.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),
     db.event_rsvps.findMany({ where: { event_id: { in: eventIds }, user }, select: { event_id: true }, distinct: ["event_id"] }),

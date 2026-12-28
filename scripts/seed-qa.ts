@@ -11,7 +11,7 @@ import { seedMatrixMarkers, seedTaxonomy } from "./seed-admin-world"
 import { describeLive, describeRefresh, refreshSeededEvent } from "./seed-occurrences"
 import { leaveOtherRooms } from "./seed-one-room"
 import { cover, mirrorToTigris, RETIRED_COVER_HOST, revivedCover, SEED_BUCKET, stayedHotlinked } from "./seed-media"
-import { ensureTestAccounts, environmentRefusal, TEST_ACCOUNTS, upsertOrg } from "./test-accounts"
+import { ensureTestAccounts, environmentRefusal, staffAccounts, TEST_ACCOUNTS, upsertOrg } from "./test-accounts"
 import { realEventsWhere } from "../lib/event-kind"
 import { closeDb } from "../lib/db"
 
@@ -498,6 +498,8 @@ async function main() {
       process.exitCode = 1
       return
     }
+    // The staff list decides who counts as a real guest. Without it: refused on staging, one reported line on a local database. Asked before anything is uploaded or moved.
+    staffAccounts()
     await refreshTimes()
     return
   }

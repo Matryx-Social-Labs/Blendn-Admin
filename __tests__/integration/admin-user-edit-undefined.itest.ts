@@ -50,7 +50,7 @@ async function editUser(
   return db.user.update({
     where: { id },
     data: {
-      name: "Sagar Kishore",
+      name: "Priya Nair",
       profile: {
         upsert: {
           create: {
@@ -86,7 +86,7 @@ describe("an admin editing a user", () => {
      */
     const user = await editUser(id, { phone: null, age: 24, location: null, onboarded: true })
 
-    expect(user.name).toBe("Sagar Kishore")
+    expect(user.name).toBe("Priya Nair")
     expect(user.profile?.age).toBe(24)
     expect(user.profile?.onboarded).toBe(true)
   })

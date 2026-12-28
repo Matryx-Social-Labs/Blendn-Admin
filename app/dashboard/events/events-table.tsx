@@ -92,13 +92,9 @@ export function EventsTable({
             <span className="font-medium">{row.title}</span>
             <span className="text-[0.75rem] text-muted-foreground">
               {/*
-                A curated event has no host, and naming one is the leak T83 fixed
-                on the mobile side: `organizer_id` on a curated row is the ADMIN
-                who curated it, so rendering it under the title reads as "Sagar
-                Kishore hosts this". Here that is merely wrong; on the client it
-                put a founder's real name and avatar on every curated event in a
-                city feed. Same column, same wrong inference, so it is named
-                rather than shown.
+                A curated event has no host: `organizer_id` on its row is the
+                ADMIN who curated it, so a name under the title would read as
+                the host's. It says "Listed by us" instead.
               */}
               {[row.when, row.where, row.curation === "curated_open" ? "Listed by us" : row.host]
                 .filter(Boolean)

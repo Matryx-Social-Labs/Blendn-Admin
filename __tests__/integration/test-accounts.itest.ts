@@ -28,7 +28,7 @@ const PASSWORD = "correct-horse-battery-2026"
 const tags: string[] = []
 const eventIds: string[] = []
 
-function worldFor(label: string): TestAccountsWorld {
+function worldFor(label: string): TestAccountsWorld & { staff: string[] } {
   const tag = testId(label)
   tags.push(tag)
   return {
@@ -92,8 +92,11 @@ describe("environmentRefusal — an allow-list, not a deny-list", () => {
 })
 
 describe("skipReason — when the pre-deploy step writes nothing", () => {
+  // Without it staging fails rather than skips: `staff-accounts-variable.test.ts` runs the step in every such state.
+  const STAFF_ACCOUNT_EMAILS = "one@example.com"
+
   it("skips without a password, so an environment that never set one is untouched", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB })).toMatch(/SEED_PASSWORD/)
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, STAFF_ACCOUNT_EMAILS })).toMatch(/SEED_PASSWORD/)
     expect(skipReason({ DATABASE_URL: LOCAL_DB, SEED_PASSWORD: "   " })).toMatch(/SEED_PASSWORD/)
   })
 
@@ -102,8 +105,8 @@ describe("skipReason — when the pre-deploy step writes nothing", () => {
     expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "blendn-pr-42", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD })).toMatch(/pr-42/)
   })
 
-  it("runs on staging with a password", () => {
-    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD })).toBeNull()
+  it("runs on staging with a password and the staff list", () => {
+    expect(skipReason({ RAILWAY_ENVIRONMENT_NAME: "staging", DATABASE_URL: REMOTE_DB, SEED_PASSWORD: PASSWORD, STAFF_ACCOUNT_EMAILS })).toBeNull()
   })
 
   it("skips staging with a password and no database URL, and says which is missing", () => {
@@ -474,6 +477,17 @@ describe("ensureTestAccounts", () => {
         if (saved === undefined) delete process.env.RAILWAY_ENVIRONMENT_NAME
         else process.env.RAILWAY_ENVIRONMENT_NAME = saved
       }
+
+      expect(await read(shared)).toEqual(before)
+    })
+
+    it("is left alone when a local database has no staff list", async () => {
+      const world = worldFor("staffunnamed")
+      const [shared] = world.staff
+      await signedIn(shared, PASSWORD)
+      const before = await read(shared)
+
+      await ensureTestAccounts(db, PASSWORD, { ...world, staff: null })
 
       expect(await read(shared)).toEqual(before)
     })

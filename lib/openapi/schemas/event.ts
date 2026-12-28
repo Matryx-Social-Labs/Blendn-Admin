@@ -544,7 +544,7 @@ export const CheckinResponseSchema = z
      * Offer to name them here — a *suggestion*, never a state.
      *
      * True when `profiles.reveal_by_default` is set. Check-in always creates
-     * `revealed: false`; the app asks "you usually join as Sagar, do that
+     * `revealed: false`; the app asks "you usually join as Priya, do that
      * here?" and a tap applies it.
      */
     revealSuggestion: z.boolean(),

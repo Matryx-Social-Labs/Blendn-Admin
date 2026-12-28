@@ -453,7 +453,7 @@ export async function seatAtTheDoor(input: SeatInput) {
      *
      * True when this person has `reveal_by_default` set — which used to mean
      * they were silently revealed here. Now it means the app should ask:
-     * "you usually join as Sagar, do that here?" A tap turns it on.
+     * "you usually join as Priya, do that here?" A tap turns it on.
      *
      * Sent on the check-in response rather than fetched separately so the
      * prompt can be shown immediately, and because a second round trip is a

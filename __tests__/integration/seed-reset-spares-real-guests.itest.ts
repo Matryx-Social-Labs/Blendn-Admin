@@ -1,5 +1,4 @@
 import { resetSeededSocial } from "../../scripts/seed-reset"
-import { STAFF_ACCOUNTS } from "../../scripts/test-accounts"
 
 import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
 
@@ -9,8 +8,12 @@ import { db, cleanup, closeDb, makeUser, makeEvent, testId } from "./helpers"
  * of the seed's accounts and the QA set only, keeps a room a real person is in, and says how many rows it left
  * (SCRUM-1599). Real is `realPersonWhere` (scripts/test-accounts.ts), as for the delete guard (SCRUM-1596).
  * The staff accounts older seeds put on these nights are on no list the seed passes, so the reset names them itself
- * (SCRUM-1650).
+ * (SCRUM-1650), from `STAFF_ACCOUNT_EMAILS`; made up here.
  */
+const STAFF = [1, 2, 3].map((n) => `${testId(`reset_staff_${n}`)}@example.com`)
+beforeEach(() => {
+  process.env.STAFF_ACCOUNT_EMAILS = STAFF.join(",")
+})
 
 const users: string[] = []
 const events: string[] = []
@@ -128,17 +131,19 @@ it("clears every row older seeds wrote as a staff account on this night, by exac
   const n = await night()
   const otherNight = await night()
   const staff: string[] = []
-  for (const email of STAFF_ACCOUNTS) {
+  for (const email of STAFF) {
     const id = testId("reset_staff")
     await db.user.create({ data: { id, email, name: "Staff" } })
     users.push(id)
     staff.push(id)
     await everyKind(n, id)
+    // In the QA set too, or the room below would be kept as one a real person is in.
+    await db.chat_messages.create({ data: { chat_group_id: n.roomId, user_id: id, content: "hi", type: "text" } })
   }
   await db.event_rsvps.create({ data: { event_id: otherNight.id, user_id: staff[0], status: "going" } })
   // A real person on the same mail domain: the list is addresses, never a pattern.
   const guest = testId("reset_guest_same_domain")
-  await db.user.create({ data: { id: guest, email: `${guest}@blendn.app`, name: "Guest" } })
+  await db.user.create({ data: { id: guest, email: `${guest}@example.com`, name: "Guest" } })
   users.push(guest)
   await everyKind(n, guest)
   const before = await everyKindOf(n.id, [guest])
@@ -149,4 +154,27 @@ it("clears every row older seeds wrote as a staff account on this night, by exac
   expect(await everyKindOf(n.id, [guest])).toEqual(before)
   expect(await db.event_rsvps.count({ where: { event_id: otherNight.id, user_id: staff[0] } })).toBe(1)
   expect(result).toEqual({ roomId: null, left: { rsvps: 1, going: 1, checkIns: 1, members: 0, messages: 0 } })
+})
+
+it("keeps what a staff account wrote, and counts it as a real person's, when a local database has no list", async () => {
+  const n = await night()
+  const id = testId("reset_staff_unnamed")
+  const email = `${id}@example.com`
+  await db.user.create({ data: { id, email, name: "Staff" } })
+  users.push(id)
+  await attend(n, id, "Old Otter")
+  const before = await rowsOf(n.id, n.roomId, id)
+
+  delete process.env.STAFF_ACCOUNT_EMAILS
+  const unnamed = await resetSeededSocial(db, n.id, [], n.organiser)
+
+  expect(await rowsOf(n.id, n.roomId, id)).toEqual(before)
+  expect(unnamed).toEqual({ roomId: n.roomId, left: { rsvps: 1, going: 1, checkIns: 1, members: 1, messages: 1 } })
+
+  // The same night once the list names the account.
+  process.env.STAFF_ACCOUNT_EMAILS = email
+  const named = await resetSeededSocial(db, n.id, [], n.organiser)
+
+  expect((await rowsOf(n.id, n.roomId, id)).flat()).toEqual([])
+  expect(named).toEqual({ roomId: null, left: { rsvps: 0, going: 0, checkIns: 0, members: 0, messages: 0 } })
 })
