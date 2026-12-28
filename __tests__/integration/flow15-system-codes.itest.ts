@@ -745,7 +745,7 @@ describe("refresh against sign-out-everywhere, interleaved: no session survives"
       const replaying = refresh(a.old)
       await atTheLock
       beforeLock = null
-      // The grace path has already accepted the replay and retired the successor: nothing is live to revoke.
+      // The grace path has already accepted the replay; the successor is live until this ends it.
       await end(how, a)
       go()
       const replay = await replaying
@@ -772,7 +772,8 @@ describe("refresh against sign-out-everywhere, interleaved: no session survives"
     go()
     const replay = await replaying
     expect(replay.status).toBe(401)
-    expect(await live(a.id)).toBe(0)
+    // Nothing is stored: the token and its successor, and no third row.
+    expect(await db.mobile_refresh_tokens.count({ where: { user_id: a.id } })).toBe(2)
   })
 
   it.each([
