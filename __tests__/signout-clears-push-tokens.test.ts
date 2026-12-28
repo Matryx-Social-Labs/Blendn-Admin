@@ -55,6 +55,7 @@ jest.mock("@/lib/audit-log", () => ({
 import { NextRequest } from "next/server"
 
 import { POST } from "@/app/api/mobile/auth/signout/route"
+import { auditLog } from "@/lib/audit-log"
 
 const USER = "11111111-1111-1111-1111-111111111111"
 const DEVICE = "ExponentPushToken[this-phone]"
@@ -135,6 +136,43 @@ describe("signing out clears the push token", () => {
     const res = await POST(req({ pushToken: DEVICE }))
 
     expect(res.status).toBe(401)
+    expect(mockDb.push_tokens.deleteMany).not.toHaveBeenCalled()
+  })
+})
+
+describe("a sign-out that did not end the session", () => {
+  it("clears this device's push token whatever the answer", async () => {
+    // The push token goes whatever became of the session, and before the answer.
+    mockRevokeOne.mockRejectedValueOnce(new Error("connection lost"))
+
+    const res = await POST(req({ refreshToken: "rt-abc", pushToken: DEVICE }))
+
+    expect(mockDb.push_tokens.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER, token: DEVICE } })
+    expect(res.status).toBe(500)
+    // The session may still be live, so nobody has left the room and no sign-out is recorded.
+    expect(mockDb.mobile_refresh_tokens.count).not.toHaveBeenCalled()
+    expect(mockDb.event_check_ins.findFirst).not.toHaveBeenCalled()
+    expect(auditLog).not.toHaveBeenCalled()
+  })
+
+  it("logs a push token it could not clear as well", async () => {
+    // The session's own failure is logged where it happens (`revokeRefreshToken`, revoke-jti-and-probe-token.test.ts).
+    mockRevokeOne.mockRejectedValueOnce(new Error("the session"))
+    mockDb.push_tokens.deleteMany.mockRejectedValue(new Error("the push token"))
+
+    const res = await POST(req({ refreshToken: "rt-abc", pushToken: DEVICE }))
+
+    expect(mockLogError.mock.calls).toEqual([["Signout error", { error: "the push token" }]])
+    expect(res.status).toBe(500)
+  })
+
+  it("clears no push token unless every session ended", async () => {
+    // Signing out everywhere is all or nothing, push tokens included.
+    mockEndPhones.mockRejectedValueOnce(new Error("connection lost"))
+
+    const res = await POST(req({}))
+
+    expect(res.status).toBe(500)
     expect(mockDb.push_tokens.deleteMany).not.toHaveBeenCalled()
   })
 })
