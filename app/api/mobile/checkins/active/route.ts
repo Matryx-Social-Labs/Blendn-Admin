@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
      * Whether *this* person is named in each of these rooms.
      *
      * The app shows a chip — "You're anonymous here" / "You're visible as
-     * Sagar" — and nothing else could tell it which. The roster returns
+     * Priya" — and nothing else could tell it which. The roster returns
      * pseudonyms by design, `/matches` never includes the viewer, and there is
      * no GET for per-event preferences. Without this the chip would have to
      * assume, and a chip that is wrong about your own anonymity is worse than

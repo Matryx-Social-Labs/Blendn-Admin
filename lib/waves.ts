@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { chatWindowState } from "@/lib/chat-window"
 import { firstName } from "@/lib/conversation-identity"
 import { db } from "@/lib/db"
+import { readAll } from "@/lib/db-reads"
 import { createdBefore, decodeKeyset, keysetPage, NEWEST_FIRST } from "@/lib/pagination"
 import { pseudonymsForEvent } from "@/lib/anonymous-names"
 import { logCapHit } from "@/lib/rate-limit"
@@ -70,17 +71,17 @@ type Reader = Pick<Prisma.TransactionClient, "event_waves" | "user" | "$queryRaw
  */
 export async function waveCapFor(fromId: string, eventId: string, now: Date = new Date(), client: Reader = db): Promise<WaveCap | null> {
   const since = new Date(now.getTime() - DAY_MS)
-  const [user, sent, unanswered] = await Promise.all([
-    client.user.findUnique({ where: { id: fromId }, select: { createdAt: true } }),
+  const [user, sent, unanswered] = await readAll(client, [
+    () => client.user.findUnique({ where: { id: fromId }, select: { createdAt: true } }),
     // Bounded by the caps themselves: nobody stores more than PER_DAY in a day.
-    client.event_waves.findMany({
+    () => client.event_waves.findMany({
       where: { from_id: fromId, created_at: { gt: since } },
       orderBy: { created_at: "desc" },
       select: { event_id: true, created_at: true },
       take: WAVE_LIMITS.PER_DAY + 1,
     }),
     // Unanswered: no wave back in that room, and no hidden like back either (a like back made it mutual).
-    client.$queryRaw<{ n: number }[]>`
+    () => client.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM event_waves w
       WHERE w.from_id = ${fromId} AND w.created_at > ${since}
         AND NOT EXISTS (SELECT 1 FROM event_waves b WHERE b.event_id = w.event_id AND b.from_id = w.to_id AND b.to_id = w.from_id)

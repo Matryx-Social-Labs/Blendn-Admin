@@ -88,9 +88,9 @@ export async function friendsOf(viewerId: string, client: Pick<Prisma.Transactio
  */
 export async function notStrangersTo(viewerId: string, client: FriendReader = db): Promise<Set<string>> {
   const where = { OR: [{ user1_id: viewerId }, { user2_id: viewerId }] }
-  const [friends, ended] = await Promise.all([
-    client.friendships.findMany({ where, select: { user1_id: true, user2_id: true } }),
-    client.ended_friendships.findMany({ where: { ...where, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
+  const [friends, ended] = await readAll(client, [
+    () => client.friendships.findMany({ where, select: { user1_id: true, user2_id: true } }),
+    () => client.ended_friendships.findMany({ where: { ...where, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
   ])
   return new Set([...friends, ...ended].map((r) => (r.user1_id === viewerId ? r.user2_id : r.user1_id)))
 }
@@ -99,9 +99,9 @@ export async function notStrangersTo(viewerId: string, client: FriendReader = db
 export async function notStrangersToMany(viewerIds: readonly string[], client: FriendReader = db): Promise<Map<string, Set<string>>> {
   const ids = new Set(viewerIds)
   const where = { OR: [{ user1_id: { in: [...ids] } }, { user2_id: { in: [...ids] } }] }
-  const [friends, ended] = await Promise.all([
-    client.friendships.findMany({ where, select: { user1_id: true, user2_id: true } }),
-    client.ended_friendships.findMany({ where: { ...where, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
+  const [friends, ended] = await readAll(client, [
+    () => client.friendships.findMany({ where, select: { user1_id: true, user2_id: true } }),
+    () => client.ended_friendships.findMany({ where: { ...where, ended_at: { gt: endedSince() } }, select: { user1_id: true, user2_id: true } }),
   ])
   const byViewer = new Map<string, Set<string>>([...ids].map((id) => [id, new Set<string>()]))
   for (const r of [...friends, ...ended]) {
@@ -168,9 +168,9 @@ export async function viewersHiddenFromMany(userIds: readonly string[]): Promise
 export async function knownToEachOther(a: string, b: string, client: FriendReader = db): Promise<boolean> {
   if (a === b) return false
   const pair = { OR: [{ user1_id: a, user2_id: b }, { user1_id: b, user2_id: a }] }
-  const [friends, ended] = await Promise.all([
-    client.friendships.findFirst({ where: pair, select: { id: true } }),
-    client.ended_friendships.findFirst({ where: { ...pair, ended_at: { gt: endedSince() } }, select: { ended_at: true } }),
+  const [friends, ended] = await readAll(client, [
+    () => client.friendships.findFirst({ where: pair, select: { id: true } }),
+    () => client.ended_friendships.findFirst({ where: { ...pair, ended_at: { gt: endedSince() } }, select: { ended_at: true } }),
   ])
   return friends !== null || ended !== null
 }

@@ -213,7 +213,7 @@ describe("who to show as the host", () => {
     const host = eventHost({
       curated_at: new Date(),
       organizer_org: null,
-      organizer: { name: "Sagar" },
+      organizer: { name: "Priya" },
     })
     expect(host.name).toBe(PLATFORM_HOST)
     expect(host.isPlatform).toBe(true)
@@ -293,7 +293,7 @@ describe("the host resolver is actually wired to something", () => {
     const curated = eventHost({
       curated_at: new Date(),
       organizer_org: null,
-      organizer: { name: "Sagar Kishore Kumar" },
+      organizer: { name: "Priya Menon" },
     })
     expect(curated.name).toBe(PLATFORM_HOST)
     expect(curated.isPlatform).toBe(true)

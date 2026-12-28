@@ -19,8 +19,9 @@ One account per dashboard role, written on **every staging deploy** by
 `SEED_PASSWORD` variable on the staging `Blendn-Admin` service — read it with
 `railway variables --environment staging --service Blendn-Admin`, never copy it
 into a file. Change the variable to rotate it; Railway redeploys. To re-seed
-staging from a laptop, `RAILWAY_ENVIRONMENT_NAME=staging` must be set as well —
-the seed refuses any database that is not staging or `localhost`.
+staging from a laptop, `RAILWAY_ENVIRONMENT_NAME=staging` and the service's
+`STAFF_ACCOUNT_EMAILS` must be set as well (`docs/agents/TEST-PLAN.md` § 4) — the
+seed refuses without the list, and any database that is not staging or `localhost`.
 
 This repo is public, so its docs name the accounts by role, never by address.
 The addresses are in the script that defines each one:

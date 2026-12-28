@@ -5,7 +5,7 @@ import { openSession } from "../lib/presence-sessions"
 import { ensureOrgBrand } from "./seed-brand"
 import { describeLive, describeRefresh, holdSeedOccurrences, realGuestHolds, refreshSeededEvent } from "./seed-occurrences"
 import { mirrorToTigris, SEED_BUCKET, stayedHotlinked } from "./seed-media"
-import { environmentRefusal, TEST_ORG_NAMES } from "./test-accounts"
+import { environmentRefusal, staffAccounts, TEST_ORG_NAMES } from "./test-accounts"
 import { CROWD_CHAT, CROWD_REVIEWS, CROWD_SIZE, ensureCrowd } from "./seed-blr-crowd"
 import PHOTOS from "./seed-blr-photos.json"
 import { realEventsWhere } from "../lib/event-kind"
@@ -1456,6 +1456,8 @@ async function main() {
     process.exitCode = 1
     return
   }
+  // The staff list decides who counts as a real guest. Without it: refused on staging, one reported line on a local database. Asked before the first query, in every mode.
+  staffAccounts()
   const run = await cityRun()
   if (!run) {
     console.error(`REFUSING: no city "${CITY_SLUG ?? ""}" in the catalogue — add it at /dashboard/markets (or in a migration) first; --city takes its slug.`)
@@ -1778,7 +1780,7 @@ function detailsOf(spec: EventSpec) {
 /**
  * RSVPs, interest, check-ins, ratings, the room and its sponsor — the rows that
  * make a card say something. Only these events' rows for the seeded people are
- * replaced; a tester's own account is left alone, the accounts in `STAFF_ACCOUNTS` apart.
+ * replaced; a tester's own account is left alone, the accounts in `staffAccounts()` apart.
  */
 /** Crowd people already inside a live room this run: each live room gets its own (`seedSocial`). */
 const SEATED_INSIDE = new Set<string>()

@@ -1,6 +1,7 @@
 import { PrismaClient, type Prisma, type organisations, type user_role } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import bcrypt from "bcryptjs"
+import { z } from "zod"
 import { checkPassword } from "../lib/password"
 import { realEventsWhere } from "../lib/event-kind"
 import { CROWD_DOMAIN } from "./seed-blr-crowd"
@@ -161,19 +162,47 @@ export const SEED_PERSONAS: readonly string[] = [
   "kabir.venue@blendn.app",
 ]
 
+/** Why `piece` of the staff list is not a staff account's address, or null when it is. */
+function pieceProblem(piece: string): string | null {
+  if (!piece) return "is empty"
+  if (!z.string().email().safeParse(piece).success) return "is not an address"
+  const keepsPassword =
+    TEST_ACCOUNTS.some((a) => a.email === piece) ||
+    SEED_PERSONAS.includes(piece) ||
+    (piece.startsWith(STANDING_QA_ATTENDEES.startsWith) && piece.endsWith(STANDING_QA_ATTENDEES.endsWith))
+  return keepsPassword ? "is an account that keeps the shared password" : null
+}
+
+let staffUnknownReported = false
+
 /**
- * Staff members' own accounts, which `seed-qa` made until SCRUM-1415. No seed
- * writes them now: the deploy step takes the shared password off them, and they
- * set their own through "Forgot password". Still in the QA set below, so a night
- * the seeds once put them on does not read as a real guest's.
+ * Staff members' own accounts, which `seed-qa` made until SCRUM-1415, from `STAFF_ACCOUNT_EMAILS` (addresses
+ * separated by commas). No seed writes them now: the deploy step takes the shared password off them, and they set
+ * their own through "Forgot password". Still in the QA set below, so a night the seeds once put them on does not
+ * read as a real guest's.
+ *
+ * A list that is missing or does not read whole is never "nobody". It throws, saying which piece and never what it
+ * holds; on a local database it is `null`, not known, and one line. Every entry point asks before its first query.
  *
  * Disposable, like `RETIRED_TEST_ACCOUNTS`.
  */
-export const STAFF_ACCOUNTS: readonly string[] = [
-  "sagar.kishore@blendn.app",
-  "hemanth.ramesh@blendn.app",
-  "likhith.gowda@blendn.app",
-]
+export function staffAccounts(env: Env = process.env): string[] | null {
+  const pieces = (env.STAFF_ACCOUNT_EMAILS ?? "").split(",").map((piece) => piece.trim().toLowerCase())
+  const at = pieces.findIndex((piece) => pieceProblem(piece) !== null)
+  if (at === -1) return pieces
+
+  const problem = env.STAFF_ACCOUNT_EMAILS?.trim() ? `piece ${at + 1} ${pieceProblem(pieces[at])}` : "it is not set"
+  const message = `STAFF_ACCOUNT_EMAILS does not list the staff accounts: ${problem}.`
+  if (env.RAILWAY_ENVIRONMENT_NAME || environmentRefusal(env)) {
+    throw new Error(`REFUSING: ${message} Set every address, separated by commas; staging's value is on its Railway service.`)
+  }
+  if (!staffUnknownReported) {
+    staffUnknownReported = true
+    // Out of the QA set they count as real people, so a reset spares more than it would with the list, never less.
+    console.log(`  ${message} Staff accounts are left alone and count as real people.`)
+  }
+  return null
+}
 
 /**
  * The standing QA attendees: `seed-audit-fixtures.ts` writes `qa.auditfx.N@blendn.app` once, with the seed
@@ -184,19 +213,20 @@ export const STAFF_ACCOUNTS: readonly string[] = [
 export const STANDING_QA_ATTENDEES = { startsWith: "qa.auditfx.", endsWith: "@blendn.app" } as const
 
 /** The QA set: the accounts above and the seeds' crowd (`*crowd.blendn.invalid`, every city's). The only rows a seed resets. */
-export const qaAccountWhere = {
-  OR: [
-    { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...STAFF_ACCOUNTS, ...RETIRED_TEST_ACCOUNTS] } },
-    { email: { endsWith: CROWD_DOMAIN } },
-    { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
-  ],
-} satisfies Prisma.UserWhereInput
+export const qaAccountWhere = () =>
+  ({
+    OR: [
+      { email: { in: [...TEST_ACCOUNTS.map((a) => a.email), ...SEED_PERSONAS, ...(staffAccounts() ?? []), ...RETIRED_TEST_ACCOUNTS] } },
+      { email: { endsWith: CROWD_DOMAIN } },
+      { AND: [{ email: { startsWith: STANDING_QA_ATTENDEES.startsWith } }, { email: { endsWith: STANDING_QA_ATTENDEES.endsWith } }] },
+    ],
+  }) satisfies Prisma.UserWhereInput
 
 /**
  * A real person: any account outside the QA set. What a seed must never soft-delete a night under, push to, or reset
  * (D-063, D-077). A sign-up throwaway or the App Store reviewer counts as real, so the seed errs towards keeping.
  */
-export const realPersonWhere = { NOT: qaAccountWhere } satisfies Prisma.UserWhereInput
+export const realPersonWhere = () => ({ NOT: qaAccountWhere() }) satisfies Prisma.UserWhereInput
 
 export interface TestAccountsWorld {
   accounts: readonly TestAccount[]
@@ -204,7 +234,8 @@ export interface TestAccountsWorld {
   retired: readonly string[]
   personas: readonly string[]
   standingAttendees: { startsWith: string; endsWith: string }
-  staff: readonly string[]
+  /** `null`: not known (`staffAccounts`), so nothing is asked about them. */
+  staff: readonly string[] | null
 }
 
 export const WORLD: TestAccountsWorld = {
@@ -213,7 +244,10 @@ export const WORLD: TestAccountsWorld = {
   retired: RETIRED_TEST_ACCOUNTS,
   personas: SEED_PERSONAS,
   standingAttendees: STANDING_QA_ATTENDEES,
-  staff: STAFF_ACCOUNTS,
+  // Read when it is asked for: a script that only imports this file needs no list.
+  get staff() {
+    return staffAccounts()
+  },
 }
 
 /** Same cost as `create-dashboard-user.ts` and `seed-qa.ts`. */
@@ -251,9 +285,15 @@ export function environmentRefusal(env: Env): string | null {
   )
 }
 
-/** Why the pre-deploy step should write nothing, or null to go ahead. */
+/**
+ * Why the pre-deploy step should write nothing, or null to go ahead. In this order: an environment that is not its own
+ * is skipped without reading the staff list; staging without that list throws, whatever the password; then the password.
+ */
 export function skipReason(env: Env): string | null {
-  return environmentRefusal(env) ?? (env.SEED_PASSWORD?.trim() ? null : "SEED_PASSWORD is not set")
+  const refusal = environmentRefusal(env)
+  if (refusal) return refusal
+  staffAccounts(env)
+  return env.SEED_PASSWORD?.trim() ? null : "SEED_PASSWORD is not set"
 }
 
 /**
@@ -271,6 +311,8 @@ export async function ensureTestAccounts(
 ): Promise<{ users: Record<AccountKey, string>; orgs: Record<OrgKey, organisations> }> {
   const refusal = environmentRefusal(process.env)
   if (refusal) throw new Error(`REFUSING to write test accounts: ${refusal}`)
+  // Asked here, before the first write: it throws when the list is missing.
+  const { staff } = world
 
   for (const account of world.accounts) {
     const check = checkPassword(password, account.email)
@@ -311,7 +353,7 @@ export async function ensureTestAccounts(
 
   await retire(db, world.retired, users.organiser, orgs.events.id)
   await reassertPersonaPasswords(db, world, password)
-  await clearSharedStaffPasswords(db, world, password)
+  if (staff) await clearSharedStaffPasswords(db, staff, password)
 
   return { users, orgs }
 }
@@ -353,9 +395,9 @@ async function reassertPersonaPasswords(db: PrismaClient, world: TestAccountsWor
  * and a second run finds nothing. It must have run on one deploy before
  * SEED_PASSWORD next changes, or it matches nothing.
  */
-async function clearSharedStaffPasswords(db: PrismaClient, world: TestAccountsWorld, password: string) {
+async function clearSharedStaffPasswords(db: PrismaClient, emails: readonly string[], password: string) {
   const staff = await db.user.findMany({
-    where: { email: { in: [...world.staff] }, password: { not: null } },
+    where: { email: { in: [...emails] }, password: { not: null } },
     select: { id: true, password: true },
   })
   let cleared = 0

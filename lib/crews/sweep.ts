@@ -6,6 +6,7 @@ import type { Prisma } from "@prisma/client"
 
 import { CREW } from "../constants"
 import { db } from "../db"
+import { readAll } from "../db-reads"
 import { logger } from "../logger"
 import { closeRoomSockets } from "../room-close"
 import { OWNER_ROOM_HOURS } from "../room-kind"
@@ -145,10 +146,10 @@ export async function settleLocked(
  */
 async function waitingOnInvites(tx: Prisma.TransactionClient, crewId: string, activeIds: string[]): Promise<boolean> {
   const since = new Date(Date.now() - CREW.INVITE_TTL_MS)
-  const [rows, young, open] = await Promise.all([
-    tx.crew_members.count({ where: { crew_id: crewId } }),
-    tx.crews.count({ where: { id: crewId, created_at: { gt: since } } }),
-    tx.crew_invites.count({
+  const [rows, young, open] = await readAll(tx, [
+    () => tx.crew_members.count({ where: { crew_id: crewId } }),
+    () => tx.crews.count({ where: { id: crewId, created_at: { gt: since } } }),
+    () => tx.crew_invites.count({
       where: { crew_id: crewId, invited_by: { in: activeIds }, declined_at: null, removed_at: null, created_at: { gt: since } },
     }),
   ])

@@ -168,9 +168,20 @@ under whoever is testing. (It no longer soft-deletes other events: only its own
 retired `blr-*` scenarios, and it refuses if a real person is on one, SCRUM-1596.)
 
 ```bash
+RV="$(railway variables --environment staging --service Blendn-Admin --json)"
+STAFF_ACCOUNT_EMAILS="$(jq -r .STAFF_ACCOUNT_EMAILS <<<"$RV")" \
 RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
-  npx tsx scripts/seed-blr-scenarios.ts --refresh-times
+  npx tsx scripts/seed-blr-scenarios.ts --refresh-times; unset RV
 ```
+
+**Three seeds read `STAFF_ACCOUNT_EMAILS`: `scripts/seed-blr-scenarios.ts` in every
+mode, `scripts/seed-qa.ts` with `--apply` or `--refresh-times`, and
+`prisma/seed.ts`**, and so do the helpers they load (`seed-reset.ts` among them). For
+a run against staging, take it from the staging service on Railway, for that one
+process: never shown, never in the command's arguments, and never written to a file
+on this machine. The service holds the only copy, and the pre-deploy step
+(`scripts/test-accounts.ts`) reads it there. Started by hand against staging
+without it, each of the three refuses, and that is intended.
 
 It moves every scenario event back to its offset from now, re-syncs its days,
 and reopens a room the archive sweep closed. It ends with `live now: …` and
@@ -185,7 +196,7 @@ SCRUM-208.
 "(test)" names, times in its own zone, its own crowd. Its `--apply` removes
 that city's other events only and never checks anyone out of Bengaluru's
 rooms. A new one is a catalogue row first (`/dashboard/markets`, or a
-migration), then:
+migration), then, with `STAFF_ACCOUNT_EMAILS` taken as above on each staging line:
 
 ```bash
 DATABASE_URL=... npx tsx scripts/seed-blr-scenarios.ts --city toronto                       # dry run
@@ -206,6 +217,7 @@ clips put back on the seed's current source:
 RV="$(railway variables --environment staging --service Blendn-Admin --json)"
 TIGRIS_ENDPOINT="$(jq -r .TIGRIS_ENDPOINT <<<"$RV")" TIGRIS_REGION="$(jq -r .TIGRIS_REGION <<<"$RV")" \
 TIGRIS_ACCESS_KEY="$(jq -r .TIGRIS_ACCESS_KEY <<<"$RV")" TIGRIS_SECRET_KEY="$(jq -r .TIGRIS_SECRET_KEY <<<"$RV")" \
+STAFF_ACCOUNT_EMAILS="$(jq -r .STAFF_ACCOUNT_EMAILS <<<"$RV")" \
 RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
   npx tsx scripts/seed-qa.ts --refresh-times; unset RV
 ```
@@ -221,7 +233,7 @@ event* view), and log it on SCRUM-208 with `npm run -s qa world` from after:
 
 ```bash
 RV="$(railway variables --environment staging --service Blendn-Admin --json)"
-SEED_PASSWORD="$(jq -r .SEED_PASSWORD <<<"$RV")" \
+SEED_PASSWORD="$(jq -r .SEED_PASSWORD <<<"$RV")" STAFF_ACCOUNT_EMAILS="$(jq -r .STAFF_ACCOUNT_EMAILS <<<"$RV")" \
 TIGRIS_ENDPOINT="$(jq -r .TIGRIS_ENDPOINT <<<"$RV")" TIGRIS_REGION="$(jq -r .TIGRIS_REGION <<<"$RV")" \
 TIGRIS_ACCESS_KEY="$(jq -r .TIGRIS_ACCESS_KEY <<<"$RV")" TIGRIS_SECRET_KEY="$(jq -r .TIGRIS_SECRET_KEY <<<"$RV")" \
 RAILWAY_ENVIRONMENT_NAME=staging \

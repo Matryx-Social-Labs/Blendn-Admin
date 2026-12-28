@@ -4,6 +4,7 @@ import { cancelEventRefundAll, refundOrder } from "@/lib/ticket-refunds"
 import { createPayoutTransfer, executeRefund } from "@/lib/ticket-settle"
 
 import { closeDb, db, makeUser, testId } from "./helpers"
+import { startedWhileBusy } from "./one-query"
 import {
   buyer,
   capturedDelivery,
@@ -70,6 +71,17 @@ describe("a captured payment", () => {
     expect(rsvp?.status).toBe("going")
     const tickets = await db.tickets.findMany({ where: { order_id: o.orderId } })
     expect(tickets.every((t) => t.holder_id === o.buyerId)).toBe(true)
+  })
+
+  // A transaction is one connection, which runs one query at a time (`readAll`; one-query-on-a-transaction.itest.ts has the rest).
+  it("is settled with the transaction's reads one after the other", async () => {
+    const o = await boughtOrder(1)
+    const payment = rzp.capture(o.orderRef)
+    const early = await startedWhileBusy(async () => {
+      expect((await deliver(capturedDelivery("payment.captured", payment))).body).toMatchObject({ applied: true })
+      await settled()
+    })
+    expect(early).toEqual([])
   })
 
   it("transfers the organizer's share to the linked account, held until three days after the event ends", async () => {
