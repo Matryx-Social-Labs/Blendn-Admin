@@ -172,7 +172,7 @@ registry.registerPath({
   description:
     "Revoke the current refresh token. Optionally pass a specific refresh token to revoke. With none, every phone " +
     "session of the account ends (refresh tokens, push tokens, earlier access tokens, live sockets) and the other " +
-    "phones' next refresh answers 401 `SESSION_REVOKED_ELSEWHERE`.",
+    "phones' next refresh answers 401 `SESSION_REVOKED_ELSEWHERE`. When no phone session is left, the open check-in ends too.",
   security: [{ BearerAuth: [] }],
   request: {
     body: {

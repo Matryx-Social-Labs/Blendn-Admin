@@ -15,6 +15,7 @@ import { db } from "@/lib/db"
 import {
   EVENT_TIMES_ORDER_SENTENCE,
   EventDelistedError,
+  EventLiveDayError,
   EventStatusMovedError,
   EventTimesOrderError,
   EventTimesRefusedError,
@@ -474,6 +475,7 @@ export async function PATCH(req: Request, { params }: RouteContext) {
         error instanceof EventStatusMovedError ||
         error instanceof EventTimesOrderError ||
         error instanceof EventTimesRefusedError ||
+        error instanceof EventLiveDayError ||
         error instanceof EventDelistedError
       )
         return error
@@ -482,6 +484,7 @@ export async function PATCH(req: Request, { params }: RouteContext) {
     if (updatedEvent instanceof EventDelistedError) return errorResponse(updatedEvent.message, 403)
     if (updatedEvent instanceof EventStatusMovedError) return errorResponse(updatedEvent.message, 409)
     if (updatedEvent instanceof EventTimesOrderError) return errorResponse(EVENT_TIMES_ORDER_SENTENCE, 400)
+    if (updatedEvent instanceof EventLiveDayError) return errorResponse(updatedEvent.message, 400)
     if (updatedEvent instanceof EventTimesRefusedError) return errorResponse(updatedEvent.refusal.sentence, 409, updatedEvent.refusal.code)
 
     // Who published, cancelled or moved it, with the material changes the
