@@ -118,11 +118,11 @@ it("two crews' waves, and the Mix they open", async () => {
 
 it("a member taken out of a crew, and a crew of one still waiting on its friends", async () => {
   const [owner, mate, cam] = [await person("oq-u"), await person("oq-v"), await person("oq-w")]
-  const { crewId } = await crewOf(owner, [mate, cam])
+  const { crewId, roomId } = await crewOf(owner, [mate, cam])
   const waiting = (await api.create(owner, { name: "Slow Lot" })).body.data.crewId as string
 
   const early = await startedWhileBusy(async () => {
-    expect(await api.remove(owner, crewId, cam.id)).toMatchObject({ status: 200, body: { data: { dissolved: false } } })
+    expect((await api.remove(owner, crewId, roomHandle({ kind: "crew", groupId: roomId }, cam.id))).body.data).toEqual({ dissolved: false })
     expect(await settleCrew(waiting, { graceWhileInviting: true })).toEqual({ dissolved: false })
   })
   expect(await db.crew_members.count({ where: { crew_id: crewId } })).toBe(2)
