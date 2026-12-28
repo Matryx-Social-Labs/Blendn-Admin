@@ -51,7 +51,7 @@ registry.registerPath({
   tags: ["Mobile Auth"],
   summary: "Sign in with email and password",
   description:
-    "Authenticate with credentials. Rate limited per email address, wrong passwords only: 5 per 15 minutes on one " +
+    "Authenticate with credentials. Rate limited per email address, every try but an attendee's right password: 5 per 15 minutes on one " +
     "network address and 10 from any. And per network address, every try: 30 a minute and 300 per 15 minutes. 403 `FORBIDDEN` with `reasonCode` `ACCOUNT_SUSPENDED` or `AGE_RESTRICTED` (stamped as known to be under 18; and the sentence " +
     "to show), checked after the password. A deleted account is the generic 401 `UNAUTHORIZED`: a password " +
     "sign-in never confirms an account existed. So is any account whose role is not `attendee`, whatever the password, and " +

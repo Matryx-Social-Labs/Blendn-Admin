@@ -111,8 +111,8 @@ export async function settleSigninSuccess(keys: Pick<SigninKeys, "account" | "ac
 }
 
 /**
- * The mobile door's own per-account window (10 in 15 minutes): its `rateLimit` key (stored under `rl:`). Failures only:
- * a right password gives its attempt back (`releaseMobileAccountAttempt`), and a reset forgets it (SCRUM-944 part 1).
+ * The mobile door's own per-account window (10 in 15 minutes): its `rateLimit` key (stored under `rl:`). Every try but an
+ * attendee's right password, which gives its attempt back (`releaseMobileAccountAttempt`), and a reset forgets it (SCRUM-944 part 1).
  */
 /** The account's window, or with `phone` the window of one known phone on it (owner ruling A-18 (1)). */
 export const mobileAccountKey = (email: string, phone?: string) =>

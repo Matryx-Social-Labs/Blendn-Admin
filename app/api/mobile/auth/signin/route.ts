@@ -132,12 +132,12 @@ export async function POST(request: NextRequest) {
     // The app is for attendees (SCRUM-198): any other account gets one answer and stays counted, whatever was typed. After
     // the comparison, so it takes as long.
     if (!user?.password || !isValidPassword || user.role !== "attendee") {
-      // A wrong password from a phone that holds a valid proof is either its owner mistyping or a lifted proof: worth
-      // seeing at the account level, since it is counted in the phone's windows, not the account's.
-      if (knownPhone) logger.warn("Wrong password from a known phone", { userId: user?.id ?? null })
+      // A refusal to a phone that holds a valid proof is its owner mistyping, a lifted proof, or an account that is no
+      // longer an attendee's: worth seeing at the account level, since it is counted in the phone's windows, not the account's.
+      if (knownPhone) logger.warn("Sign-in refused from a known phone", { userId: user?.id ?? null })
       return unauthorizedResponse("Invalid email or password")
     }
-    // Only wrong passwords stay counted, in every window of the account (SCRUM-944 part 1, owner row A-18).
+    // Every try but an attendee's right password stays counted, in every window of the account (SCRUM-944 part 1, owner row A-18).
     // A known phone took a slot only in its own window, so that is the one it gives back.
     const network = clientNetworkFrom(request.headers)
     if (knownPhone) await Promise.all([releaseMobileAccountAttempt(email, network, knownPhone), releaseKnownPhoneDay(email, knownPhone)])
