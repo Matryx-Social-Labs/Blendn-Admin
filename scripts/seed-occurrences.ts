@@ -70,8 +70,8 @@ export async function realGuestHolds(
 ): Promise<{ reminded_at?: Date; rating_requested_at?: Date }> {
   const [interested, attended] = await Promise.all([
     // The reminder's audience (`sendEventReminders`) and the rating request's (`rateRequestAudience`).
-    db.event_rsvps.count({ where: { event_id: eventId, status: { in: ["going", "maybe"] }, user: realPersonWhere } }),
-    db.event_check_ins.count({ where: { event_id: eventId, user: realPersonWhere } }),
+    db.event_rsvps.count({ where: { event_id: eventId, status: { in: ["going", "maybe"] }, user: realPersonWhere() } }),
+    db.event_check_ins.count({ where: { event_id: eventId, user: realPersonWhere() } }),
   ])
   const now = new Date()
   return { ...(interested > 0 && { reminded_at: now }), ...(attended > 0 && { rating_requested_at: now }) }

@@ -157,7 +157,7 @@ export async function moderateMessage(
      * `events/[eventId]/chat` runs `checkKeywords` itself before saving, and on
      * a hide it writes the row, flags it and returns -- so `moderateMessage` is
      * never called and nothing below runs. Measured: "retard, telegram me
-     * @sagar_k on 9812345678" produces one flag, for profanity, and no contact
+     * @priya_k on 9812345678" produces one flag, for profanity, and no contact
      * flag. That is pre-existing route behaviour rather than a consequence of
      * this ordering, and closing it means either duplicating the check in the
      * route (the thing just deleted from the group route) or restructuring that

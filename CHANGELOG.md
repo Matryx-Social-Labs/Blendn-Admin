@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`GET /checkins/active` returns whether you are named in each room.** The app
-  shows a chip — "You're anonymous here" / "You're visible as Sagar" — and
+  shows a chip — "You're anonymous here" / "You're visible as Priya" — and
   nothing could tell it which: the roster returns pseudonyms by design,
   `/matches` never includes the viewer, and there is no GET for per-event
   preferences.

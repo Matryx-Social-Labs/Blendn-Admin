@@ -633,7 +633,7 @@ export async function verifyDomain(orgId: string, domainId: string): Promise<{ o
  *
  * `postmaster@`, `admin@` and their siblings are addresses an individual
  * employee does not get to own — that is the whole basis of this proof. Sending
- * to `sagar@acme.com` would verify that Sagar works at Acme, which is not the
+ * to `priya@acme.com` would verify that Priya works at Acme, which is not the
  * same claim, and is the claim an attacker with any mailbox at a large company
  * would like to make.
  *

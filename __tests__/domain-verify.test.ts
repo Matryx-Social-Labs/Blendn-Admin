@@ -101,9 +101,9 @@ describe("the email fallback only ever targets role addresses", () => {
 
   it("refuses an ordinary address at the claimed domain", () => {
     // This is the whole point of the fallback: anyone can have
-    // sagar@acme.com at a company they merely work for. Only the role
+    // priya@acme.com at a company they merely work for. Only the role
     // addresses imply control of the domain.
-    expect(isRoleAddressFor("sagar@acme.com", "acme.com")).toBe(false)
+    expect(isRoleAddressFor("priya@acme.com", "acme.com")).toBe(false)
   })
 
   it("refuses a role address at a different domain", () => {

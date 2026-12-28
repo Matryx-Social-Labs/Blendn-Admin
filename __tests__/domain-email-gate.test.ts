@@ -48,7 +48,7 @@ beforeEach(() => {
  */
 describe("who may receive a domain verification link", () => {
   it("refuses a personal address", async () => {
-    const result = await sendDomainVerifyEmail(ORG, "dom_1", "sagar@acme.com")
+    const result = await sendDomainVerifyEmail(ORG, "dom_1", "priya@acme.com")
     expect(result.ok).toBe(false)
     expect(mockSend).not.toHaveBeenCalled()
     expect(mockDb.domain_email_tokens.create).not.toHaveBeenCalled()
