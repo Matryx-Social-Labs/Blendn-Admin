@@ -115,14 +115,11 @@ async function main() {
     return "401"
   })
 
-  await check("OpenAPI spec is served and parses", async () => {
-    const { res, body } = await fetchJson("/api/docs")
-    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}`)
-    const spec = body as { openapi?: string; paths?: Record<string, unknown> }
-    if (!spec?.openapi) throw new Error("not an OpenAPI document")
-    const count = Object.keys(spec.paths ?? {}).length
-    if (count === 0) throw new Error("spec has zero paths")
-    return `${count} paths`
+  await check("the OpenAPI spec is hidden from a stranger", async () => {
+    // Admins only (middleware.ts), and a 404: a 401 would say a spec lives here.
+    const { res } = await fetchJson("/api/docs")
+    if (res.status !== 404) throw new Error(`expected 404, got ${res.status}`)
+    return "404"
   })
 
   await check("login page renders", async () => {
