@@ -22,6 +22,7 @@ import { blockAccountNow } from "@/lib/account-blocklist"
 import { notifyReportActioned } from "@/lib/push-notifications"
 import { applySuspension, liftSuspension, suspensionCategory } from "@/lib/suspension"
 import { tellCheckedOut, type WrittenCheckouts } from "@/lib/checkout"
+import { logger } from "@/lib/logger"
 import { clipCharacters } from "@/lib/utils"
 
 /**
@@ -806,7 +807,11 @@ export async function resolveReport(
     // Their access token stops working now, not one lifetime from now.
     blockAccountNow(subjectId)
   }
-  if (checkedOut) await tellCheckedOut(checkedOut)
+  if (checkedOut) {
+    await tellCheckedOut(checkedOut).catch((error: unknown) =>
+      logger.error("Telling the room after a suspension failed", { reportId, error: error instanceof Error ? error.message : String(error) })
+    )
+  }
 
   /*
    * Tell the person who reported it, when it led to action. After the commit, and
