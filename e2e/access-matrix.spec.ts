@@ -470,7 +470,10 @@ test.describe("the roles that must not be here", () => {
     const admin = await contextFor(baseURL, "admin")
     const res = await admin.get("/api/docs")
     expect(res.status(), "an admin must still be able to read it — or this is not a gate, it is a deletion").toBe(200)
-    expect((await res.json()).openapi, "and it must still be a spec").toBeTruthy()
+    const spec = await res.json()
+    expect(spec.openapi, "and it must still be a spec").toBeTruthy()
+    // The built server's: a bundle that dropped lib/openapi/document.ts's imports would serve an empty one.
+    expect(Object.keys(spec.paths ?? {}).length, "with its paths in it").toBeGreaterThan(0)
     await admin.dispose()
   })
 
