@@ -185,9 +185,9 @@ let offset = 0
 
 /**
  * One pass over the locked accounts, longest locked first, at most `limit`: what
- * `withdrawPhotos` could not finish, what was sent on an upload link from before
- * the lock, and the accounts locked by `scripts/under-18-accounts.ts` or before
- * this existed. An account with nothing public costs one listing.
+ * `withdrawPhotos` could not finish, what arrived on an upload link given out
+ * before the lock, and the accounts `scripts/under-18-accounts.ts` locked. An
+ * account with nothing public costs one listing.
  */
 export async function withdrawLockedPhotos(limit = ACCOUNTS_PER_PASS): Promise<void> {
   if (!isConfigured()) return
