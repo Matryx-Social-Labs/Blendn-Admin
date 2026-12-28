@@ -1456,7 +1456,7 @@ async function main() {
     process.exitCode = 1
     return
   }
-  // Throws without the staff list, which decides who counts as a real guest: before the first query, in every mode.
+  // The staff list decides who counts as a real guest. Without it: refused on staging, one reported line on a local database. Asked before the first query, in every mode.
   staffAccounts()
   const run = await cityRun()
   if (!run) {

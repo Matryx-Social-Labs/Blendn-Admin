@@ -171,9 +171,11 @@ there, and they set their own through "Forgot password".
   function, so `seed:qa` and `db:seed` refuse the same way.
 - **`STAFF_ACCOUNT_EMAILS` missing, or with a piece that is not a staff address,
   fails staging's deploy** (`staffAccounts`), whether or not `SEED_PASSWORD` is
-  set. The log says which piece and what is wrong with it, never what it holds. No
-  other environment reads it, and on a `localhost` database it is one line and the
-  staff accounts are left alone.
+  set. The log says which piece and what is wrong with it, never what it holds. On
+  any other Railway environment the step stops before it reads the list. A seed
+  without the list refuses too when `RAILWAY_ENVIRONMENT_NAME` is set or `environmentRefusal`
+  refuses the database; only on a local database with no environment name is it one
+  reported line, and the staff accounts are left alone.
 - **From a laptop**, only a `localhost` database passes. To seed staging through
   its public URL, say so with `RAILWAY_ENVIRONMENT_NAME=staging`, and take
   `SEED_PASSWORD` and `STAFF_ACCOUNT_EMAILS` from the staging service for that one

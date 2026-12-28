@@ -174,10 +174,14 @@ RAILWAY_ENVIRONMENT_NAME=staging DATABASE_URL="$(cat ~/.blendn-qa/pgurl)" \
   npx tsx scripts/seed-blr-scenarios.ts --refresh-times; unset RV
 ```
 
-**Every seed run against staging takes `STAFF_ACCOUNT_EMAILS` from the staging
-service on Railway**, for that one process: never shown, never in the command's
-arguments, and never written to a file on this machine. The service holds the
-only copy. A seed started by hand without it refuses, and that is intended.
+**Three seeds read `STAFF_ACCOUNT_EMAILS`: `scripts/seed-blr-scenarios.ts` in every
+mode, `scripts/seed-qa.ts` with `--apply` or `--refresh-times`, and
+`prisma/seed.ts`**, and so do the helpers they load (`seed-reset.ts` among them). For
+a run against staging, take it from the staging service on Railway, for that one
+process: never shown, never in the command's arguments, and never written to a file
+on this machine. The service holds the only copy, and the pre-deploy step
+(`scripts/test-accounts.ts`) reads it there. Started by hand against staging
+without it, each of the three refuses, and that is intended.
 
 It moves every scenario event back to its offset from now, re-syncs its days,
 and reopens a room the archive sweep closed. It ends with `live now: …` and

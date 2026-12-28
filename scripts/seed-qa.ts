@@ -498,7 +498,7 @@ async function main() {
       process.exitCode = 1
       return
     }
-    // Throws without the staff list, which decides who counts as a real guest: before anything is uploaded or moved.
+    // The staff list decides who counts as a real guest. Without it: refused on staging, one reported line on a local database. Asked before anything is uploaded or moved.
     staffAccounts()
     await refreshTimes()
     return
