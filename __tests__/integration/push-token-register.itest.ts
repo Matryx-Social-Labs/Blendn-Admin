@@ -28,15 +28,27 @@ jest.mock("expo-server-sdk", () => {
   }
   return { Expo }
 })
+// Storage answers here as it does when configured: the erasure below is the database's.
+jest.mock("@/lib/tigris", () => ({
+  ...jest.requireActual("@/lib/tigris"),
+  deleteFile: jest.fn(async () => undefined),
+  deletePrefix: jest.fn(async () => 0),
+  withdrawFromPublic: jest.fn(async () => undefined),
+}))
 
+import jwt from "jsonwebtoken"
 import { NextRequest } from "next/server"
 
+import { eraseAccount } from "@/lib/account-erasure"
 import { logger } from "@/lib/logger"
 import * as limiter from "@/lib/rate-limit-store"
 import { signAccessToken } from "@/lib/mobile-auth"
 import { sendPushNotification } from "@/lib/push-notifications"
 import { MAX_TOKEN_MOVES_PER_HOUR } from "@/lib/push-token"
+import { endPhoneSessions } from "@/lib/session-end"
+import { applySuspension } from "@/lib/suspension"
 import { closeDb, db, makeUser, onboard, testId } from "./helpers"
+import { untilWaiting } from "./pair-lock"
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const route = require("@/app/api/mobile/notifications/token/route") as typeof import("@/app/api/mobile/notifications/token/route")
@@ -45,6 +57,7 @@ const users: string[] = []
 afterAll(async () => {
   await db.notifications.deleteMany({ where: { user_id: { in: users } } })
   await db.push_tokens.deleteMany({ where: { user_id: { in: users } } })
+  await db.deleted_account_records.deleteMany({ where: { user_id: { in: users } } })
   await db.profiles.deleteMany({ where: { id: { in: users } } })
   await db.user.deleteMany({ where: { id: { in: users } } })
   await closeDb()
@@ -56,13 +69,14 @@ async function person(label: string) {
   users.push(id)
   await onboard(id)
   const { email } = await db.user.findUniqueOrThrow({ where: { id }, select: { email: true } })
-  const auth = `Bearer ${signAccessToken(id, email)}`
-  const register = (token: string, platform: "ios" | "android" = "ios") =>
+  const access = signAccessToken(id, email)
+  const auth = `Bearer ${access}`
+  const register = (token: string, platform: "ios" | "android" = "ios", body: BodyInit = JSON.stringify({ token, platform })) =>
     route.POST(
       new NextRequest("http://localhost/api/mobile/notifications/token", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: auth },
-        body: JSON.stringify({ token, platform }),
+        body,
       })
     )
   const remove = (token: string) =>
@@ -72,7 +86,7 @@ async function person(label: string) {
         headers: { authorization: auth },
       })
     )
-  return { id, register, remove }
+  return { id, register, remove, issuedAt: (jwt.decode(access) as { iat: number }).iat }
 }
 
 const newToken = () => `ExponentPushToken[${testId("tok")}]`
@@ -335,5 +349,97 @@ describe("what may be registered, and what a move costs (SCRUM-668 review)", () 
       hit.mockRestore()
     }
     expect(await holders(token)).toEqual([a.id])
+  })
+})
+
+/** A registration's body, there once `before` has run: it starts when the route reads the body. */
+const bodyAfter = (token: string, before: () => Promise<unknown>) =>
+  new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        await before()
+        controller.enqueue(new TextEncoder().encode(JSON.stringify({ token, platform: "ios" })))
+        controller.close()
+      },
+    },
+    { highWaterMark: 0 }
+  )
+
+const signOutEverywhere = (id: string) => db.$transaction((tx) => endPhoneSessions(tx, id, "signout_all"))
+const ENDINGS: [string, (id: string) => Promise<unknown>][] = [
+  ["a sign-out everywhere", signOutEverywhere],
+  ["a suspension", (id) => db.$transaction((tx) => applySuspension(tx, id, "itest-admin"))],
+  ["an erasure", (id) => eraseAccount(id, { ipAddress: "10.0.0.1", defer: () => undefined })],
+]
+
+describe("a push token is registered only for a session that is still good (SCRUM-1873)", () => {
+  it.each(ENDINGS)("refuses it and stores nothing once %s has committed", async (_ending, end) => {
+    const a = await person("pt-ended")
+    const token = newToken()
+    const ending = jest.fn(() => end(a.id))
+    const res = await a.register(token, "ios", bodyAfter(token, ending))
+    expect(ending).toHaveBeenCalledTimes(1)
+    expect(res.status).toBe(401)
+    expect(await holders(token)).toEqual([])
+  })
+
+  it("waits for an ending that has not committed yet, then refuses it and stores nothing", async () => {
+    const a = await person("pt-waits")
+    const token = newToken()
+    let answered = false
+    let answer!: Promise<Response>
+    await db.$transaction(
+      async (tx) => {
+        await endPhoneSessions(tx, a.id, "signout_all")
+        answer = a.register(token).finally(() => (answered = true))
+        await untilWaiting(1, () => answered)
+      },
+      { timeout: 20_000 }
+    )
+    expect((await answer).status).toBe(401)
+    expect(await holders(token)).toEqual([])
+  })
+
+  it.each(ENDINGS)("makes %s wait for the row it is storing, which the ending then deletes", async (_ending, end) => {
+    const [a, other] = [await person("pt-first"), await person("pt-first-o")]
+    const token = newToken()
+    let answered = false
+    let ended = false
+    let answer!: Promise<Response>
+    let ending!: Promise<unknown>
+    // A third transaction holds the token without ever storing it, so the registration stands in its own, about to store.
+    await db.$transaction(
+      async (third) => {
+        await third.push_tokens.create({ data: { user_id: other.id, token, platform: "ios" } })
+        answer = a.register(token).finally(() => (answered = true))
+        await untilWaiting(1, () => answered)
+        ending = end(a.id).finally(() => (ended = true))
+        await untilWaiting(2, () => ended)
+        await third.push_tokens.deleteMany({ where: { token } })
+      },
+      { timeout: 20_000 }
+    )
+    await ending
+    expect((await answer).status).toBe(200)
+    expect(await holders(token)).toEqual([])
+  })
+
+  it("goes by the account's row, not by what this process was last told", async () => {
+    const a = await person("pt-untold")
+    expect((await a.register(newToken())).status).toBe(200)
+    await signOutEverywhere(a.id) // and no `phoneSessionsEnded`: another process ended them
+    expect((await a.register(newToken())).status).toBe(401)
+    expect(await db.push_tokens.count({ where: { user_id: a.id } })).toBe(0)
+  })
+
+  it.each([
+    ["refuses it when its session was issued in the second of the stamp", 0, 401, 0],
+    ["stores it when its session was issued after the stamp", 1, 200, 1],
+  ])("%s", async (_name, msBefore, status, rows) => {
+    const a = await person("pt-stamp")
+    const token = newToken()
+    const stamp = () => db.user.update({ where: { id: a.id }, data: { mobile_sessions_revoked_at: new Date(a.issuedAt * 1000 - msBefore) } })
+    expect((await a.register(token, "ios", bodyAfter(token, stamp))).status).toBe(status)
+    expect(await holders(token)).toHaveLength(rows)
   })
 })

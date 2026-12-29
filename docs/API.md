@@ -5207,7 +5207,7 @@ not exist yet; see `docs/MODERATION_RESPONSE.md`.
 | GET | `/work-fields` | The eighteen coarse fields of work, as `{ slug, label }` |
 | POST | `/checkins/inside` | Which places am I inside — see "POST /checkins/inside" under Venues |
 | GET | `/checkins/active` | Get user's active check-ins. Each carries `kind` (`venue_day` is a Go Live: label it by `event.venueName`), `venueId` (the venue a Go Live is at, to extend or go again; null at an event), `expiresAt` (a Go Live's end; null at an event) and `stay`. A Go Live past its end is never listed, swept or not |
-| POST | `/notifications/token` | Register push token. Optional `channelSet` (2: the build has the `matches`, `crew` and `after-the-night` channels) |
+| POST | `/notifications/token` | Register push token, for a session that is still good when it is stored; otherwise 401 and nothing is stored. Optional `channelSet` (2: the build has the `matches`, `crew` and `after-the-night` channels) |
 | DELETE | `/notifications/token` | Remove push token |
 | GET | `/notifications` | The notifications centre, newest first |
 | POST | `/notifications/read` | Mark notifications read |

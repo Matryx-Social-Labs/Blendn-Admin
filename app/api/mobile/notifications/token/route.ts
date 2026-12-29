@@ -51,8 +51,9 @@ export async function POST(request: NextRequest) {
     const { token, platform, channelSet } = validation.data
 
     // One device, one account: a token moves to whoever registers it last (lib/push-token.ts).
-    const registered = await registerPushToken(user.userId, token, platform, channelSet)
+    const registered = await registerPushToken(user, token, platform, channelSet)
     if (!registered.ok) {
+      if (registered.reason === "session_ended") return unauthorizedResponse("Authentication required")
       if (registered.reason === "not_a_token") return errorResponse("Not a valid push token", 400, ErrorCode.VALIDATION_FAILED)
       if (registered.reason === "unavailable") return errorResponse("Try again in a moment", 503)
       return errorResponse("Too many devices switched accounts. Try again later.", 429, ErrorCode.RATE_LIMITED)
